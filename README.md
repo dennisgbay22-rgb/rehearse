@@ -7,6 +7,10 @@
 
 **Let AI agents do the work. Approve it before it's real.**
 
+<a href="https://dennisgbay22-rgb.github.io/rehearse/"><img src="docs/assets/button-website.png" alt="Visit the website" height="44"></a>
+&nbsp;
+<a href="https://dennisgbay22-rgb.github.io/rehearse/demo.html"><img src="docs/assets/button-demo.png" alt="Try the live demo" height="44"></a>
+
 [![tests](https://github.com/dennisgbay22-rgb/rehearse/actions/workflows/test.yml/badge.svg)](https://github.com/dennisgbay22-rgb/rehearse/actions/workflows/test.yml)
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-2C5A8F)
 ![No dependencies](https://img.shields.io/badge/dependencies-none-137347)
@@ -14,7 +18,7 @@
 ![GitHub Action](https://img.shields.io/badge/GitHub-Action-137347)
 [![Licence](https://img.shields.io/badge/licence-PolyForm%20Noncommercial-5B6864)](LICENCE.md)
 
-[**Try it in your browser**](https://dennisgbay22-rgb.github.io/rehearse/demo.html) &nbsp;|&nbsp;
+[**dennisgbay22-rgb.github.io/rehearse**](https://dennisgbay22-rgb.github.io/rehearse/) &nbsp;|&nbsp;
 [Install](#try-it-in-two-minutes) &nbsp;|&nbsp;
 [On GitHub pull requests](#on-github-pull-requests) &nbsp;|&nbsp;
 [Pricing](#pricing)

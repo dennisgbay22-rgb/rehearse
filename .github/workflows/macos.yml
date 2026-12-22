@@ -1,0 +1,22 @@
+# macOS has its own workflow: GitHub is often short of macOS runners, and a job waiting for one
+# shouldn't hold back the main test results.
+name: tests on macOS
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Run the tests
+        working-directory: tests
+        run: python -m unittest -v test_core test_rehearse test_frictions test_github

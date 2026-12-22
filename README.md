@@ -235,8 +235,8 @@ blocked.
   retry one marked "may or may not have happened". Check before you retry.
 - **Only what goes through Rehearse is staged and re-checked.** Changes made around it are shown, not prevented.
 - **GitHub applies on comments and approving reviews**, not on merge, in this version.
-- **Tested on every push:** Linux with Python 3.9 to 3.14, and Windows with Python 3.13. macOS is in the test workflow
-  too, but it hasn't run yet: GitHub has been short of macOS runners.
+- **Tested on every push:** Linux with Python 3.9 to 3.14, and Windows with Python 3.13. macOS has a workflow of
+  its own, which hasn't run yet: GitHub has been short of macOS runners.
 
 ## Tests
 

@@ -116,15 +116,42 @@ shown, nothing is applied. Changesets from forks are never applied.
 
 **Set it up** in two steps:
 
-1. Add the approval workflow: run `rehearse github init` in your repository (or copy
-   [examples/github/rehearse.yml](examples/github/rehearse.yml)), and commit it.
-2. End your agent's workflow with the publish step ([examples/github/agent.yml](examples/github/agent.yml)):
+1. Add the approval workflow, `.github/workflows/rehearse.yml` (or run `rehearse github init`):
+
+```yaml
+name: Rehearse
+on:
+  issue_comment: { types: [created, edited] }
+  pull_request_review: { types: [submitted] }
+permissions: { contents: write, pull-requests: write, issues: write, statuses: write }
+jobs:
+  rehearse:
+    if: ${{ github.event.issue.pull_request || github.event.pull_request }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: dennisgbay22-rgb/rehearse@v0
+        with:
+          license-key: ${{ secrets.REHEARSE_LICENSE_KEY }}   # not needed on public repositories
+```
+
+2. End your agent's workflow with the publish step ([a full example](examples/github/agent.yml)):
 
 ```yaml
       - uses: dennisgbay22-rgb/rehearse@v0
         with:
           mode: publish
 ```
+
+| Input | What it does | Default |
+|---|---|---|
+| `mode` | `run` reacts to `/rehearse` comments, ticked boxes and approving reviews; `publish` posts the agent's changeset | `run` |
+| `license-key` | Your licence key; free on public repositories | |
+| `apply-on` | `comment`, or `comment,review` to apply on an approving review too | `comment` |
+| `secrets` | Secrets the agent may use, one `NAME@host` per line, each sent only to its hosts | |
+| `database` | A database URL with its password, from a secret (Postgres needs Rehearse Enterprise) | |
+| `github-token` | The token for comments and the branch's record | `github.token` |
+| `session` | For `publish`: which changeset to post | the latest waiting |
+| `enterprise-path` | Where your Rehearse Enterprise package is checked out | |
 
 **Approval policies** ([Team plan](#pricing) on private repositories) set how many people must approve each kind of
 change, and who may. They're read from the base branch, so a pull request can't loosen its own rules:

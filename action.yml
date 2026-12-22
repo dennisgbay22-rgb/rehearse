@@ -1,5 +1,5 @@
-name: Rehearse for AI agents
-description: Review everything an AI agent wants to do on the pull request, then apply exactly what you approve, once.
+name: 'Rehearse: Approve AI Agent Changes'
+description: "Your AI agent's changes become one checklist on the pull request. Approve with /rehearse apply: real, in order, exactly once."
 author: Dennis Norman Brown
 branding:
   icon: check-square

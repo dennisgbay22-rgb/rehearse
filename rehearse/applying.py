@@ -29,11 +29,12 @@ import time
 import urllib.error
 from email.message import EmailMessage
 
+from . import events
 from .conditions import ConditionError, evaluate as evaluate_condition
 from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, MASK, PENDING, SECRET_HEADERS, SKIPPED, UNKNOWN,
                    SecretError, Unresolved, as_text, atomic_write, fetch, fill_email, fill_request, fill_secrets,
                    fill_sql, mask_secrets, read_rows, refs_in, sha, split_ref, sqlite_authorizer, sqlite_ro,
-                   substitute)
+                   substitute, tls_context)
 from .mcpclient import UpstreamError, result_text, result_value
 from .schema import validate
 
@@ -135,6 +136,16 @@ def _file_text(path):
         return None
 
 
+def _short_result(result):
+    """A result as a notice carries it: the fields that identify what happened, not whole bodies."""
+    if not isinstance(result, dict):
+        return None
+    keep = ("id", "url", "location", "number", "path", "sha256", "deleted", "database", "changes", "committed",
+            "status", "message_id", "accepted")
+    out = {k: result[k] for k in keep if k in result and not isinstance(result[k], (dict, list))}
+    return out or None
+
+
 def _udiff(a, b, before, after, limit=80):
     lines = list(difflib.unified_diff((a or "").splitlines(True), (b or "").splitlines(True), before, after, n=2))
     text = "".join(x if x.endswith("\n") else x + "\n" for x in lines[:limit])
@@ -224,6 +235,8 @@ class Applying:
                         "message": "%s has changed since the agent read it." % r["path"] if now else
                         "%s has been deleted since the agent read it." % r["path"], "diff": diff, "diffs": []}
             if src == "sql":
+                if self.db_backend is not None:
+                    return self.db_backend.recheck(r)
                 conn = sqlite_ro(self.sqlite)
                 try:
                     _, rows, digest, n = read_rows(conn.execute(r["sql"], r["params"]))
@@ -317,6 +330,8 @@ class Applying:
         their placeholder text, exactly as in the rehearsal, so the replay still shows whether the database has
         moved; that transaction is always rolled back.
         """
+        if self.db_backend is not None:
+            return self.db_backend.replay(u, resolve, force=force, dry=dry)
         p = u["payload"]
         db = p["database"]
         if p.get("base") == "present" and not os.path.exists(db):
@@ -439,7 +454,11 @@ class Applying:
 
     # doing it
 
-    def apply(self, ids, accept=(), force=(), request=None):
+    def apply(self, ids, accept=(), force=(), request=None, actor=None):
+        with events.acting(actor or events.current() or events.person()):
+            return self._apply(ids, accept, force, request)
+
+    def _apply(self, ids, accept=(), force=(), request=None):
         accept, force = set(accept or ()), set(force or ())
         with self.lock:
             if request:  # the agent asked for these now: apply them, and whatever they need
@@ -452,8 +471,15 @@ class Applying:
                       "problems": None, "stopped": None, "not_applied": []}
             if not order:
                 return report
+            sid = self.state["session"]
+            events.emit("apply.started", session=sid, changes=[self.units[i]["n"] for i in order],
+                        accepted=sorted(accept) or None, forced=sorted(force) or None, request=request)
             problems, conns = self._preflight(order, accept, force)
             if problems["units"] or any(not d["accepted"] for d in problems["drift"]):
+                events.emit("apply.stopped", session=sid, reason="something changed since the rehearsal",
+                            drift=[d["message"] for d in problems["drift"] if not d["accepted"]][:20] or None,
+                            problems={str(self.units[k]["n"]): v["message"] for k, v in problems["units"].items()}
+                            or None)
                 for c in conns.values():
                     c.execute("ROLLBACK")
                     c.close()
@@ -479,7 +505,7 @@ class Applying:
                 for c in conns.values():
                     try:
                         c.execute("ROLLBACK")
-                    except sqlite3.Error:
+                    except Exception:  # noqa: BLE001
                         pass
                     c.close()
                 self._after_round(bool(report["applied"]))
@@ -599,10 +625,10 @@ class Applying:
         self._underway(u)
         try:
             conn.execute("COMMIT")
-        except sqlite3.Error as e:
+        except Exception as e:  # noqa: BLE001 - SQLite's errors, or another database's
             try:
                 conn.execute("ROLLBACK")
-            except sqlite3.Error:
+            except Exception:  # noqa: BLE001
                 pass
             raise Failed("The database could not commit (%s); nothing was changed." % e)
         finally:
@@ -610,7 +636,11 @@ class Applying:
         if self.state["sql"].get("unit") == u["id"]:
             self._reset_sql()
         writes = sum(1 for s in u["payload"]["statements"] if s["kind"] == "write")
-        return {"database": u["payload"]["database"], "changes": writes, "committed": True}
+        result = {"database": u["payload"]["database"], "changes": writes, "committed": True}
+        extra = getattr(conn, "result", None)  # another database's transaction can add what it returned
+        if callable(extra):
+            result.update(extra() or {})
+        return result
 
     def _apply_web(self, u, resolve):
         req, missing = fill_request(u["payload"], resolve)
@@ -690,7 +720,7 @@ class Applying:
             self._underway(u)
             atomic_write(path, bytes(m), 0o644)
             return {"message_id": mid, "to": msg["to"], "saved_to": path}
-        ctx = ssl.create_default_context()
+        ctx = tls_context()
         try:
             if cfg["security"] == "ssl":
                 smtp = smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=30, context=ctx)
@@ -743,9 +773,9 @@ class Applying:
 
     # discarding
 
-    def discard(self, ids):
+    def discard(self, ids, actor=None):
         """Discard changes for good. A change that uses a discarded change's result goes with it."""
-        with self.lock:
+        with self.lock, events.acting(actor or events.current() or events.person()):
             todo = [i for i in ids if i in self.units and self.units[i]["status"] in PENDING]
             gone = set()
             while todo:
@@ -777,6 +807,8 @@ class Applying:
                     r["hash"] = _file_hash(path)
                     text = _file_text(path)
                     r["blob"] = self.store.put_blob(text) if text is not None else None
+                elif r["source"] == "sql" and self.db_backend is not None:
+                    self.db_backend.rebaseline(r)
                 elif r["source"] == "sql":
                     conn = sqlite_ro(self.sqlite)
                     try:
@@ -829,3 +861,6 @@ class Applying:
                 f.write(line + "\n")
         except OSError:
             pass
+        events.emit("change." + u["status"], session=self.state["session"], change=self.notice_change(u),
+                    error=(u.get("error") or "")[:300] or None,
+                    result=_short_result(u["result"]) if u["status"] == APPLIED else None)

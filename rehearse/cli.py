@@ -11,7 +11,8 @@ import time
 import webbrowser
 
 from . import __version__
-from .core import APPLYING, PENDING, parse_secrets, ping_review
+from . import plugins
+from .core import APPLYING, PENDING, parse_secrets, ping_review, strip_password
 
 BUDGET_NAMES = {"file": "files", "files": "files", "sql": "sql", "db": "sql", "database": "sql", "web": "web",
                 "http": "web", "email": "email", "emails": "email", "tool": "tools", "tools": "tools"}
@@ -130,6 +131,10 @@ def cmd_setup(args):
     extra = []
     if args.sqlite:
         extra += ["--sqlite", args.sqlite]
+    if args.database:  # never a password in a settings file: it goes in the entry's environment
+        extra += ["--database", strip_password(args.database)]
+        if strip_password(args.database) != args.database:
+            print("Left the database password out of the settings; put it in PGPASSWORD in the server's env.")
     for b in args.budget:
         extra += ["--budget", b]
     for sec in args.secret:
@@ -201,7 +206,8 @@ def cmd_serve(args, upstream):
     session = Session(workspace=args.workspace, sqlite=args.sqlite, upstreams=ups, upstream_env=envs,
                       budget=_budget(args.budget), read_tools=args.read_tool, write_tools=args.write_tool,
                       http=not args.no_http, email=not args.no_email, new=args.new, review_port=args.port,
-                      secret_hosts=_secret_hosts(args.secret), apply_now=not args.no_apply_now)
+                      secret_hosts=_secret_hosts(args.secret), apply_now=not args.no_apply_now,
+                      database=args.database or os.environ.get("REHEARSE_DATABASE") or None, plugin_args=args)
     if args.open:
         _open(session.review.url)
     serve(session)
@@ -232,7 +238,7 @@ def cmd_review(args):
     from .session import Session
     envs = _servers(args.servers)[1] if args.servers else {}
     session = Session(home=home, session_dir=target, upstream_env=envs, review_port=args.port,
-                      log=lambda m: None, secret_hosts=_secret_hosts([]))
+                      log=lambda m: None, secret_hosts=_secret_hosts([]), plugin_args=args)
     print("Reviewing %s" % target)
     print(session.review.url)
     print("Press Ctrl+C when you are done.")
@@ -313,7 +319,9 @@ def main(argv=None):
         prog="rehearse",
         description="A dress rehearsal for everything your AI agent does: its changes are staged, you review "
                     "them, and only what you approve happens, exactly once.")
-    parser.add_argument("--version", action="version", version="rehearse " + __version__)
+    api = plugins.load()
+    parser.add_argument("--version", action="version", version="rehearse " + __version__ + (
+        " (with %s)" % ", ".join(api.names) if api.names else ""))
     sub = parser.add_subparsers(dest="cmd")
 
     s = sub.add_parser("serve", help="run as an MCP server (your agent app starts this)",
@@ -321,6 +329,9 @@ def main(argv=None):
                                    "stand in front of it.")
     s.add_argument("--workspace", "-w", help="the folder the agent may read and change (default: the current one)")
     s.add_argument("--sqlite", help="a SQLite database the agent may query and change")
+    s.add_argument("--database", metavar="URL",
+                   help="a database URL (sqlite:///file.db; postgres://... with Rehearse Enterprise). The password "
+                        "comes from the URL or PGPASSWORD, and is never stored")
     s.add_argument("--servers", help="a JSON file of MCP servers to stand in front of (the mcpServers format)")
     s.add_argument("--budget", action="append", default=[], metavar="KIND=N",
                    help="most changes per changeset, such as email=5 or web=20 (files, sql, web, email, tools)")
@@ -344,6 +355,7 @@ def main(argv=None):
     st.add_argument("client", choices=["claude-code", "cursor", "claude-desktop"])
     st.add_argument("--dir", help="the project folder (default: the current one)")
     st.add_argument("--sqlite", help="a SQLite database the agent may query and change")
+    st.add_argument("--database", metavar="URL", help="a database URL (see rehearse serve --help)")
     st.add_argument("--budget", action="append", default=[], metavar="KIND=N")
     st.add_argument("--secret", action="append", default=[], metavar="NAME@HOST")
     st.add_argument("--allow-shell", action="store_true", help="Claude Code: keep its shell tool on")
@@ -368,7 +380,15 @@ def main(argv=None):
     d.add_argument("--no-open", action="store_true")
     d.add_argument("--dir", help="where to put the demo (default: a new folder in your Rehearse home)")
 
+    for fn in api.option_hooks:
+        for name, p in (("serve", s), ("review", r), ("setup", st), ("github", g)):
+            fn(name, p)
+    for name, (help_text, setup, _) in sorted(api.commands.items()):
+        setup(sub.add_parser(name, help=help_text))
+
     args = parser.parse_args(argv)
+    if args.cmd in api.commands:
+        return api.commands[args.cmd][2](args) or 0
     if upstream and args.cmd != "serve":
         parser.error("a command after -- is only for `rehearse serve`")
     if args.cmd == "serve":

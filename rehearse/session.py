@@ -22,14 +22,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import __version__
+from . import __version__, events, plugins
 from .applying import Applying
 from .conditions import ConditionError, parse as parse_condition
 from .core import (APPLIED, as_text, APPLYING, DISCARDED, KINDS, MASK, PENDING, ROWS_KEEP, SECRET_HEADERS,
                    SECRET_RE,
                    SKIPPED, STAGED, TOKEN_RE, UNKNOWN, SecretError, Store, atomic_write, bases_in, fetch,
                    fill_email, fill_request, fill_secrets, lookup, mask_secrets, new_token, ping_review, read_rows,
-                   refs_in, sha, split_ref, sql_escape, sqlite_authorizer, sqlite_ro, substitute)
+                   refs_in, sha, split_ref, sql_escape, sqlite_authorizer, sqlite_ro, strip_password, substitute)
 from .mcpclient import MCPClient, UpstreamError, result_value
 from .outside import compare as compare_scans, scan as scan_workspace
 from .schema import relax, validate
@@ -69,6 +69,16 @@ def default_home():
     return os.environ.get("REHEARSE_HOME") or os.path.join(os.path.expanduser("~"), ".rehearse")
 
 
+def _sqlite_path(url):
+    """A SQLite database given as a URL (sqlite:///relative.db, sqlite:////absolute.db) or a plain path."""
+    if not url.lower().startswith("sqlite:"):
+        return url
+    rest = url[7:]
+    if rest.startswith("//"):
+        rest = rest[2:]
+    return rest[1:] if rest.startswith("/") else rest
+
+
 def _origin(url):
     p = urllib.parse.urlsplit(url)
     return (p.scheme.lower(), (p.hostname or "").lower(), p.port)
@@ -77,7 +87,8 @@ def _origin(url):
 class Session(Applying):
     def __init__(self, home=None, workspace=None, sqlite=None, upstreams=None, upstream_env=None, budget=None,
                  read_tools=(), write_tools=(), http=True, email=True, new=False, session_dir=None, review_port=0,
-                 start_review=True, log=None, secret_hosts=None, apply_now=True, watch_outside=True):
+                 start_review=True, log=None, secret_hosts=None, apply_now=True, watch_outside=True,
+                 database=None, plugin_args=None):
         self.lock = threading.RLock()
         self.log = log or (lambda msg: print("rehearse: " + msg, file=sys.stderr, flush=True))
         self.home = os.path.abspath(home or default_home())
@@ -105,8 +116,11 @@ class Session(Applying):
             if not os.path.isdir(root):
                 raise SystemExit("rehearse: the workspace %s is not a directory" % root)
             db = os.path.abspath(sqlite) if sqlite else None
+            if database and (database.lower().startswith("sqlite:") or "://" not in database):
+                db, database = os.path.abspath(_sqlite_path(database)), None
+            shown = strip_password(database) if database else None
             ups = {k: list(v) for k, v in (upstreams or {}).items()}
-            found = None if new else self._find_resumable(root, db, ups)
+            found = None if new else self._find_resumable(root, db, ups, shown)
             if found:
                 self.dir = found
                 self.store = Store(self.dir)
@@ -120,21 +134,34 @@ class Session(Applying):
                 os.makedirs(self.dir, mode=0o700)
                 self.store = Store(self.dir)
                 self.state = {"version": 1, "session": sid, "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-                              "workspace": root, "sqlite": db, "upstreams": ups, "budget": dict(budget or {}),
+                              "workspace": root, "sqlite": db, "database": shown, "upstreams": ups,
+                              "budget": dict(budget or {}),
                               "seq": 0, "units": {}, "tokens": {}, "reads": [],
                               "sql": {"unit": None, "shadow": False, "base": None, "pending": []}}
                 self.save()
         self.root = self.state["workspace"]
         self.sqlite = self.state["sqlite"]
+        self.database = self.state.get("database")
+        self.db_backend = None
+        if self.database:  # another kind of database, from a plugin; its password is never stored
+            env = os.environ.get("REHEARSE_DATABASE") or ""
+            full = database if database and strip_password(database) == self.database else (
+                env if env and strip_password(env) == self.database else self.database)
+            self.db_backend = plugins.database_factory(self.database)(self, full)
         self.upstream_cmds = self.state.get("upstreams") or {}
         self.state.setdefault("requests", [])
+        self.plugin_args = plugin_args
         if watch_outside and not os.path.exists(os.path.join(self.dir, "manifest.json")):
             threading.Thread(target=self._scan_baseline, daemon=True, name="rehearse-scan").start()
         self.review = None
         if start_review:
             from .review import ReviewServer
-            self.review = ReviewServer(self, review_port)
+            self.review = ReviewServer(self, review_port, guard=plugins.review_guard(self, plugin_args))
             self._publish()
+        plugins.started(self, plugin_args)
+        events.emit("session.started", session=self.state["session"], workspace=self.root,
+                    database=self.sqlite or self.database, version=__version__,
+                    review=self.review.url.split("?")[0] if self.review else None)
 
     # persistence
 
@@ -144,7 +171,7 @@ class Session(Applying):
     def save(self):
         self.store.save(self.state)
 
-    def _find_resumable(self, root, db, ups):
+    def _find_resumable(self, root, db, ups, database=None):
         sessions = os.path.join(self.home, "sessions")
         for sid in sorted(os.listdir(sessions), reverse=True):
             path = os.path.join(sessions, sid, "state.json")
@@ -153,7 +180,8 @@ class Session(Applying):
                     st = json.loads(f.read().decode("utf-8"))
             except (OSError, ValueError):
                 continue
-            if (st.get("workspace"), st.get("sqlite"), st.get("upstreams") or {}) != (root, db, ups):
+            if (st.get("workspace"), st.get("sqlite"), st.get("upstreams") or {}, st.get("database")) != (
+                    root, db, ups, database):
                 continue
             if not any(u["status"] in PENDING + (APPLYING,) for u in st.get("units", {}).values()):
                 return None
@@ -186,8 +214,12 @@ class Session(Applying):
             self.save()
 
     def _publish(self):
+        host = self.review.httpd.server_address[0]
+        host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
         info = {"session": self.state["session"], "dir": self.dir, "url": self.review.url, "port": self.review.port,
-                "key": self.review.key, "pid": os.getpid(), "workspace": self.state["workspace"]}
+                "key": self.review.key, "pid": os.getpid(), "workspace": self.state["workspace"],
+                "ping": "%s://%s:%d" % (self.review.scheme, ("[%s]" % host) if ":" in host else host,
+                                        self.review.port)}
         data = json.dumps(info, indent=1).encode("utf-8")
         atomic_write(os.path.join(self.dir, "server.json"), data)
         current = os.path.join(self.home, "current.json")
@@ -268,11 +300,15 @@ class Session(Applying):
     # references in what the agent sends
 
     @staticmethod
-    def lookup_unit(u, path):
-        """A field of a change's real result. _status is a web request's HTTP status."""
+    def lookup_unit(u, path, base=None):
+        """A field of a change's real result. _status is a web request's HTTP status. A change can give some of its
+        parts references of their own (a database's statements with RETURNING): their results are under by_token."""
         if path == ["_status"]:
             return u.get("http_status") is not None, u.get("http_status")
-        return lookup(u["result"], path)
+        result = u["result"]
+        if base and base != u.get("token") and isinstance(result, dict) and base in (result.get("by_token") or {}):
+            result = result["by_token"][base]
+        return lookup(result, path)
 
     def resolver(self):
         """Resolve references from changes that are already applied."""
@@ -281,7 +317,7 @@ class Session(Applying):
             uid = self.state["tokens"].get(base)
             if not uid or self.units[uid]["status"] != APPLIED:
                 return False, None
-            return self.lookup_unit(self.units[uid], path)
+            return self.lookup_unit(self.units[uid], path, base)
         return resolve
 
     def _check_refs(self, value):
@@ -298,7 +334,7 @@ class Session(Applying):
             if u["status"] == SKIPPED:
                 raise ToolError("%s refers to change #%d, which was skipped because its condition did not hold."
                                 % (r, u["n"]))
-            if u["status"] == APPLIED and not self.lookup_unit(u, path)[0]:
+            if u["status"] == APPLIED and not self.lookup_unit(u, path, base)[0]:
                 raise ToolError("%s: change #%d is done, but its result has no field %s. Its result: %s"
                                 % (r, u["n"], ".".join(path) or "that can stand for it",
                                    json.dumps(u["result"], ensure_ascii=False)[:600]))
@@ -451,7 +487,10 @@ class Session(Applying):
                  {"path": s}, read=True),
             tool("delete_file", "Delete a file in the workspace (staged).", {"path": s}, ["path"]),
         ]
-        if self.sqlite:
+        if self.db_backend is not None:
+            specs.append(tool("sql", self.db_backend.tool_description(),
+                              {"sql": s, "params": {"type": "array", "items": {}}}, ["sql"]))
+        elif self.sqlite:
             specs.append(tool("sql", "Run one SQL statement on the SQLite database. Reads are real; writes are "
                                      "staged, you see their effect, and they are applied together as one "
                                      "transaction when the user approves. Pass values, including references, in "
@@ -500,6 +539,7 @@ class Session(Applying):
             except ToolError as e:
                 return {"content": [{"type": "text", "text": str(e)}], "isError": True}
         with self.lock:
+            before = {u["id"]: u["updated"] for u in self.units.values()} if events.listening() else None
             try:
                 if name in {t["name"] for t in self.builtin_specs()}:
                     out = getattr(self, "tool_" + name)(**(args or {}))
@@ -512,9 +552,28 @@ class Session(Applying):
                 return {"content": [{"type": "text", "text": "bad arguments for %s: %s" % (name, e)}], "isError": True}
             except (ToolError, UpstreamError) as e:
                 return {"content": [{"type": "text", "text": str(e)}], "isError": True}
+            if before is not None:
+                self._notice_staged(before, name)
             if isinstance(out, str):
                 return {"content": [{"type": "text", "text": out}]}
             return out
+
+    def _notice_staged(self, before, tool):
+        for u in sorted(self.units.values(), key=lambda x: x["n"]):
+            if u["status"] not in PENDING:
+                continue
+            if u["id"] not in before:
+                event = "change.staged"
+            elif u["updated"] != before[u["id"]]:
+                event = "change.updated"
+            else:
+                continue
+            events.emit(event, session=self.state["session"], change=self.notice_change(u), tool=tool,
+                        actor=events.AGENT)
+
+    def notice_change(self, u):
+        """What a notice says about a change: what the review page's list shows, without details."""
+        return {"n": u["n"], "kind": u["kind"], "title": self._title(u), "status": u["status"]}
 
     # files
 
@@ -724,6 +783,8 @@ class Session(Applying):
     def _reset_sql(self):
         """After the database's changes are applied or discarded, reads go back to the real database."""
         self.state["sql"] = {"unit": None, "shadow": False, "base": None, "pending": []}
+        if self.db_backend is not None:
+            self.db_backend.reset()
         try:
             os.unlink(self._shadow())
         except OSError:
@@ -733,7 +794,7 @@ class Session(Applying):
         st = self.state["sql"]
         u = self.units.get(st["unit"]) if st["unit"] else None
         if u is None or u["status"] not in PENDING:
-            u = self._new_unit("db", "Database changes", {"database": self.sqlite, "base": st["base"],
+            u = self._new_unit("db", "Database changes", {"database": self.sqlite or self.database, "base": st["base"],
                                                           "statements": st["pending"]})
             st["pending"] = []
             st["unit"] = u["id"]
@@ -747,6 +808,8 @@ class Session(Applying):
                           default=str, ensure_ascii=False)
 
     def tool_sql(self, sql, params=None):
+        if self.db_backend is not None:
+            return self.db_backend.tool_sql(sql, params)
         if not self.sqlite:
             raise ToolError("no database is configured; start rehearse with --sqlite PATH")
         if not isinstance(sql, str) or not sql.strip():
@@ -1076,7 +1139,7 @@ class Session(Applying):
                             resolved[r] = as_text(val)
             requests = [dict(r, ns=[self.units[i]["n"] for i in r["units"] if i in self.units])
                         for r in self.state.get("requests", []) if r["status"] == "waiting"]
-            return {"session": self.state["session"], "workspace": self.root, "database": self.sqlite,
+            return {"session": self.state["session"], "workspace": self.root, "database": self.sqlite or self.database,
                     "upstreams": sorted(self.upstream_cmds), "budget": budget, "units": out, "refs": refs,
                     "resolved": resolved, "requests": requests, "version": __version__}
 
@@ -1110,6 +1173,8 @@ class Session(Applying):
                        "status": "waiting", "created": time.time()}
                 self.state["requests"].append(req)
                 self.save()
+                events.emit("apply.requested", session=self.state["session"], request=req["id"], reason=reason,
+                            changes=[self.units[i]["n"] for i in ids], actor=events.AGENT)
             event = self._events.setdefault(req["id"], threading.Event())
         event.wait(45)
         with self.lock:
@@ -1145,6 +1210,8 @@ class Session(Applying):
                 return {"ok": False}
             req["status"], req["note"] = "declined", str(note or "")[:500]
             self.save()
+            events.emit("apply.declined", session=self.state["session"], request=request_id,
+                        changes=[self.units[i]["n"] for i in req["units"] if i in self.units])
             self._events.setdefault(request_id, threading.Event()).set()
             return {"ok": True}
 

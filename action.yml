@@ -29,6 +29,14 @@ inputs:
     description: For publish, the Rehearse session folder to post (default the latest with changes waiting).
     required: false
     default: ""
+  database:
+    description: "A database URL for the sql tool, with its password, such as postgres://... from a secret (Postgres needs Rehearse Enterprise)."
+    required: false
+    default: ""
+  enterprise-path:
+    description: Folder holding the Rehearse Enterprise package (your checkout of it), for SSO, the audit trail, Postgres and offline licences.
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -41,7 +49,11 @@ runs:
         REHEARSE_APPLY_ON: ${{ inputs.apply-on }}
         REHEARSE_SESSION: ${{ inputs.session }}
         REHEARSE_MODE: ${{ inputs.mode }}
-        PYTHONPATH: ${{ github.action_path }}
+        REHEARSE_DATABASE: ${{ inputs.database }}
+        REHEARSE_ENTERPRISE_PATH: ${{ inputs.enterprise-path }}
+        ACTION_PATH: ${{ github.action_path }}
       run: |
         PY=python3; command -v python3 >/dev/null 2>&1 || PY=python
+        SEP=":"; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) SEP=";";; esac
+        export PYTHONPATH="$ACTION_PATH${REHEARSE_ENTERPRISE_PATH:+$SEP$REHEARSE_ENTERPRISE_PATH}"
         "$PY" -m rehearse github "$REHEARSE_MODE"

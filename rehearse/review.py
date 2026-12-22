@@ -4,6 +4,9 @@ The key travels in the page's address, never in a cookie, and every request that
 header, so other web pages open in the same browser cannot reach it (they can neither read the key nor send the
 header without a cross-origin preflight, which this server never grants). The Host header is checked too, against
 DNS rebinding.
+
+A plugin can put a guard in front of it (Rehearse Enterprise signs people in with the company's identity provider):
+then the page may also be served to a team over HTTPS, and every action is attributed to the person signed in.
 """
 from __future__ import annotations
 
@@ -17,23 +20,33 @@ import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from . import events
+
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "page.html")
 
 
 class ReviewServer:
-    def __init__(self, session, port=0, key=None):
+    def __init__(self, session, port=0, key=None, guard=None):
         self.session = session
+        self.guard = guard
         self.key = key or secrets.token_urlsafe(18)
         handler = self._handler()
+        host = getattr(guard, "host", None) or "127.0.0.1"  # only a guard may serve beyond this computer
         try:
-            self.httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
+            self.httpd = ThreadingHTTPServer((host, port), handler)
         except OSError:
             if not port:
                 raise
-            self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)  # that port is taken: any free one
+            self.httpd = ThreadingHTTPServer((host, 0), handler)  # that port is taken: any free one
+        tls = getattr(guard, "ssl_context", None)
+        if tls is not None:  # the handshake happens in each request's own thread
+            self.httpd.socket = tls.wrap_socket(self.httpd.socket, server_side=True, do_handshake_on_connect=False)
+        self.scheme = "https" if tls is not None else "http"
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
-        self.url = "http://127.0.0.1:%d/?key=%s" % (self.port, self.key)
+        base = getattr(guard, "public_url", None)
+        self.url = "%s/?key=%s" % (base.rstrip("/") if base else "%s://127.0.0.1:%d" % (self.scheme, self.port),
+                                   self.key)
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True, name="rehearse-review")
         self.thread.start()
 
@@ -53,7 +66,23 @@ class ReviewServer:
 
             def _host_ok(self):
                 host = (self.headers.get("Host") or "").lower()
-                return host in ("127.0.0.1:%d" % server.port, "localhost:%d" % server.port)
+                if host in ("127.0.0.1:%d" % server.port, "localhost:%d" % server.port):
+                    return True
+                return bool(server.guard is not None and server.guard.host_ok(host))
+
+            def _denied(self, reason, code=403, body=None, ctype="application/json"):
+                events.emit("review.denied", session=server.session.state["session"], reason=reason,
+                            client=self.client_address[0], path=urllib.parse.urlsplit(self.path).path,
+                            actor=self._actor(quiet=True))
+                return self._send(code, body if body is not None else {"error": reason}, ctype)
+
+            def _actor(self, quiet=False):
+                if server.guard is not None:
+                    return server.guard.identity(self)
+                return None if quiet else events.person()
+
+            def _may_act(self):
+                return server.guard is None or server.guard.may_act(self)
 
             def _key_ok(self, given):
                 return hmac.compare_digest((given or "").encode("utf-8"), server.key.encode("utf-8"))
@@ -83,13 +112,15 @@ class ReviewServer:
                     return self._send(500, {"error": "%s: %s" % (type(e).__name__, e)})
 
             def do_GET(self):
+                if server.guard is not None and server.guard.handle(self, "GET"):
+                    return None
                 url = urllib.parse.urlsplit(self.path)
                 query = urllib.parse.parse_qs(url.query)
                 if not self._host_ok():
-                    return self._send(403, {"error": "wrong host"})
+                    return self._denied("wrong host")
                 if not self._key_ok(self.headers.get("X-Rehearse-Key") or (query.get("key") or [""])[0]):
-                    return self._send(403, b"This page needs its key. Run `rehearse review` to open it.",
-                                      "text/plain")
+                    return self._denied("missing key", body=b"This page needs its key. Run `rehearse review` to "
+                                                             b"open it.", ctype="text/plain")
                 s = server.session
                 if url.path == "/":
                     with open(PAGE, "rb") as f:
@@ -97,20 +128,28 @@ class ReviewServer:
                 if url.path == "/api/ping":
                     return self._send(200, {"ok": True, "session": s.state["session"]})
                 if url.path == "/api/changes":
-                    return self._run(s.changes)
+                    if server.guard is None:
+                        return self._run(s.changes)
+                    return self._run(lambda: dict(s.changes(), viewer=self._actor(), may_act=self._may_act()))
                 if url.path == "/api/check":
                     return self._run(s.check)
                 return self._send(404, {"error": "not found"})
 
             def do_POST(self):
+                if server.guard is not None and server.guard.handle(self, "POST"):
+                    return None
                 url = urllib.parse.urlsplit(self.path)
                 if not self._host_ok():
-                    return self._send(403, {"error": "wrong host"})
+                    return self._denied("wrong host")
                 origin = (self.headers.get("Origin") or "").lower()
-                if origin and origin not in ("http://127.0.0.1:%d" % server.port, "http://localhost:%d" % server.port):
-                    return self._send(403, {"error": "wrong origin"})
+                local = ("%s://127.0.0.1:%d" % (server.scheme, server.port),
+                         "%s://localhost:%d" % (server.scheme, server.port))
+                if origin and origin not in local and not (server.guard is not None and server.guard.origin_ok(origin)):
+                    return self._denied("wrong origin")
                 if not self._key_ok(self.headers.get("X-Rehearse-Key")):
-                    return self._send(403, {"error": "missing key"})
+                    return self._denied("missing key")
+                if url.path in ("/api/apply", "/api/decline", "/api/discard") and not self._may_act():
+                    return self._denied("only approvers can do that")
                 try:
                     length = int(self.headers.get("Content-Length") or 0)
                 except ValueError:
@@ -129,13 +168,18 @@ class ReviewServer:
                     v = body.get(name) or []
                     return [str(x) for x in v] if isinstance(v, list) else []
 
+                actor = self._actor()
                 if url.path == "/api/apply":
                     req = str(body.get("request") or "") or None
-                    return self._run(lambda: s.apply(ids("ids"), ids("accept"), ids("force"), request=req))
+                    return self._run(lambda: s.apply(ids("ids"), ids("accept"), ids("force"), request=req,
+                                                     actor=actor))
                 if url.path == "/api/decline":
-                    return self._run(lambda: s.decline(str(body.get("request") or ""), str(body.get("note") or "")))
+                    def decline():
+                        with events.acting(actor):
+                            return s.decline(str(body.get("request") or ""), str(body.get("note") or ""))
+                    return self._run(decline)
                 if url.path == "/api/discard":
-                    return self._run(lambda: s.discard(ids("ids")))
+                    return self._run(lambda: s.discard(ids("ids"), actor=actor))
                 return self._send(404, {"error": "not found"})
 
         return Handler

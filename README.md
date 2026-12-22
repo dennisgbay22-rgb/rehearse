@@ -206,20 +206,42 @@ replays the recorded actions; it doesn't run the agent again, and the agent is n
 | `rehearse github init` | Add the approval workflow to a repository |
 | `rehearse sessions`, `rehearse clean` | List changesets; delete finished ones older than a week |
 
+## Rehearse Enterprise
+
+For companies that run agents against production: everything above, plus
+
+- **Sign-in with your identity provider** (Okta, Microsoft Entra ID, Google Workspace, Auth0, Keycloak and any
+  OpenID Connect provider). Serve the review page to your team over HTTPS; every approval carries the person's name,
+  and only the approvers you name can apply.
+- **An audit trail for your SIEM.** Every staged change, approval, discard, refusal, drift and sign-in, chained by
+  hashes so a missing or edited record shows, to Splunk, Datadog, Elastic, any syslog collector (JSON or CEF) or a
+  webhook.
+- **Postgres**, with writes rehearsed in transactions that are always rolled back, new ids as placeholders until
+  they are real, and one checked transaction at approval.
+- **Runs entirely inside your network**: proxies, your own certificate authority, GitHub Enterprise Server, a
+  container image, and signed licences that work with no internet access at all.
+
+It is a separate package that plugs into Rehearse, for customers only.
+[Write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) for a trial.
+
 ## Pricing
 
 Everything local is free for personal use, and everything on public repositories is free. Companies need a plan.
-Both plans start with a **7-day free trial**.
+Pro and Team start with a **7-day free trial**.
 
 | | Free | Pro | Team | Enterprise |
 |---|---|---|---|---|
-| Price | $0 | **$49** a month | **$199** a month | Let's talk |
+| Price | $0 | **$49** a month | **$299** a month | Custom, from **$1,500** a month |
 | Who | Personal and noncommercial use | Up to 5 people | Your whole company | Your whole company |
 | Local tool and review page | ✅ | ✅ commercial use | ✅ commercial use | ✅ |
 | GitHub on public repositories | ✅ | ✅ | ✅ | ✅ |
 | GitHub on private repositories | | ✅ | ✅ | ✅ |
 | Approval policies and budgets across agents | | | ✅ | ✅ |
-| Priority support | | | ✅ | ✅ custom terms |
+| Sign-in with your identity provider (SSO), team review over HTTPS | | | | ✅ |
+| Audit trail for your SIEM (Splunk, Datadog, Elastic, syslog and CEF) | | | | ✅ |
+| Postgres | | | | ✅ |
+| Runs inside your network, with licences that work offline | | | | ✅ |
+| Support | | | Priority | Custom terms |
 | | [Install](#try-it-in-two-minutes) | [**Start the free trial**](https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4) | [**Start the free trial**](https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj) | [Write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) |
 
 After checkout, your licence key is in your customer portal (Polar emails you the link). Add it to the repository as
@@ -229,7 +251,7 @@ blocked.
 ## Limits of this version
 
 - **Text files only**: UTF-8, up to 5 MB each.
-- **SQLite only.** Postgres is next.
+- **SQLite built in.** Postgres comes with Rehearse Enterprise.
 - **Placeholders can be copied, not read.** For decisions on real values, use conditions or `rehearse_apply_now`.
 - **Idempotency depends on the service.** A service that ignores `Idempotency-Key` can still do a change twice if you
   retry one marked "may or may not have happened". Check before you retry.
@@ -248,7 +270,8 @@ The tests start real Rehearse servers over MCP, with a local web API, a local ma
 stand-in GitHub, a stand-in Polar and a real git remote. They cover placeholders and causal order, partial approval,
 every kind of drift, conditions, apply-now, secrets, typed schemas, bypass detection, failures, budgets, restarts,
 crash recovery, the review page's access checks, and the GitHub flow from publishing to approval policies and
-tampering, including this repository's own demo published and applied in separate runs, as on GitHub.
+tampering, including this repository's own demo published and applied in separate runs, as on GitHub, and the hooks
+that plugins use.
 
 ## About
 

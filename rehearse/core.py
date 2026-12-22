@@ -16,6 +16,7 @@ import os
 import re
 import secrets
 import sqlite3
+import ssl
 import tempfile
 import urllib.error
 import urllib.parse
@@ -420,10 +421,42 @@ _DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 
 
+def tls_context():
+    """TLS that trusts the system's certificates, plus a company's own CA from REHEARSE_CA_BUNDLE when set."""
+    ctx = ssl.create_default_context()
+    bundle = os.environ.get("REHEARSE_CA_BUNDLE")
+    if bundle:
+        ctx.load_verify_locations(cafile=bundle)
+    return ctx
+
+
 def _opener(url):
-    """Local addresses are reached directly; everything else goes the way the user's system is set up."""
+    """Local addresses are reached directly; everything else goes the way the system is set up (HTTPS_PROXY,
+    NO_PROXY), trusting REHEARSE_CA_BUNDLE as well when it is set."""
     host = (urllib.parse.urlsplit(url).hostname or "").lower()
-    return _DIRECT if host in LOCAL_HOSTS else urllib.request.build_opener()
+    if host in LOCAL_HOSTS:
+        return _DIRECT
+    if os.environ.get("REHEARSE_CA_BUNDLE"):
+        return urllib.request.build_opener(urllib.request.HTTPSHandler(context=tls_context()))
+    return urllib.request.build_opener()
+
+
+def strip_password(url):
+    """A database URL as it may be shown and stored: without its password."""
+    try:
+        p = urllib.parse.urlsplit(url)
+    except ValueError:
+        return url
+    netloc = p.netloc
+    if "@" in netloc:
+        userinfo, host = netloc.rsplit("@", 1)
+        user = userinfo.split(":", 1)[0]
+        netloc = (user + "@" if user else "") + host
+    query = p.query
+    if query:
+        query = urllib.parse.urlencode([(k, v) for k, v in urllib.parse.parse_qsl(query, keep_blank_values=True)
+                                        if k.lower() not in ("password", "pass", "pwd", "sslpassword")])
+    return urllib.parse.urlunsplit((p.scheme, netloc, p.path, query, p.fragment))
 
 
 def ping_review(session_dir, timeout=1.0):
@@ -431,9 +464,15 @@ def ping_review(session_dir, timeout=1.0):
     try:
         with open(os.path.join(session_dir, "server.json"), "rb") as f:
             info = json.loads(f.read().decode("utf-8"))
-        req = urllib.request.Request("http://127.0.0.1:%d/api/ping" % int(info["port"]),
-                                     headers={"X-Rehearse-Key": info["key"]})
-        with _DIRECT.open(req, timeout=timeout) as r:
+        base = info.get("ping") or "http://127.0.0.1:%d" % int(info["port"])
+        req = urllib.request.Request(base + "/api/ping", headers={"X-Rehearse-Key": info["key"]})
+        opener = _DIRECT
+        if base.startswith("https:"):  # this computer's own review server, maybe with a company certificate
+            ctx = ssl.create_default_context()
+            ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                                 urllib.request.HTTPSHandler(context=ctx))
+        with opener.open(req, timeout=timeout) as r:
             if json.loads(r.read().decode("utf-8")).get("session") == info.get("session"):
                 return info
     except Exception:

@@ -367,6 +367,7 @@ function render(forceRender) {
   let where = "<span>Folder <b>" + esc(data.workspace) + "</b></span>";
   if (data.database) where += "<span>Database <b>" + esc(data.database) + "</b></span>";
   if (data.upstreams.length) where += "<span>In front of <b>" + esc(data.upstreams.join(", ")) + "</b></span>";
+  if (data.viewer) where += "<span>Signed in as <b>" + esc(data.viewer.name) + "</b>" + (data.may_act === false ? " (can view, not apply)" : "") + "</span>";
   $("where").innerHTML = where;
   if (pend.length) {
     $("headline").textContent = "The agent wants to make " + plural(pend.length, "change", "changes") + ".";
@@ -389,7 +390,7 @@ function render(forceRender) {
   const n = pend.filter((u) => ticked.has(u.id)).length, rest = pend.length - n, why = blocked();
   const anyway = fresh && (problems.drift || []).length && acceptAll;
   $("apply").textContent = n ? (anyway ? "Apply anyway: " : "Apply ") + plural(n, "change", "changes") : "Apply";
-  $("apply").disabled = busy || !n || !!why;
+  $("apply").disabled = busy || !n || !!why || data.may_act === false;
   $("apply").hidden = !pend.length;
   $("apply").title = why;
   $("discardRest").hidden = !(rest && n);

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0
+
+- **Plugins.** Rehearse now has hooks for extensions: notices of everything that happens (for audit trails),
+  other databases behind the `sql` tool, a guard in front of the review page, extra options and commands. Rehearse
+  Enterprise uses them for sign-in with your identity provider, an audit trail for SIEM tools, Postgres and offline
+  licences.
+- **Who did what.** Every apply, discard and decline is attributed: to the signed-in person, to the GitHub user who
+  commented, or to this computer's user.
+- `--database URL` (`sqlite:///file.db` built in; `postgres://...` with Rehearse Enterprise). Passwords are never
+  stored or written into settings files.
+- `REHEARSE_CA_BUNDLE` trusts your company's certificate authority alongside the system's, for TLS-inspecting proxies
+  and internal services. `HTTPS_PROXY` and `NO_PROXY` are honoured as before.
+- The GitHub Action takes `database` and `enterprise-path` inputs.
+- The Team plan is $299 a month; Enterprise is custom, from $1,500 a month.
+
 ## 0.2.0
 
 - **Rehearse on GitHub.** A GitHub Action: an agent's changeset is posted on its pull request with a dependency

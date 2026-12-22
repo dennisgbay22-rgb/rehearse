@@ -37,7 +37,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import __version__
+from . import __version__, events
 from .core import (APPLIED, APPLYING, CONFLICT, FAILED, PENDING, SECRET_HEADERS, SECRET_RE, SKIPPED, STAGED,
                    UNKNOWN, _opener, atomic_write, parse_secrets, refs_in, sha)
 from .session import Session
@@ -239,14 +239,14 @@ def _inside(path, root):
 
 
 def _rel(path, root):
-    if path and os.path.isabs(path) and _inside(path, root):
+    if path and "://" not in path and os.path.isabs(path) and _inside(path, root):
         rel = os.path.relpath(os.path.realpath(path), os.path.realpath(root)).replace(os.sep, "/")
         return rel
     return path
 
 
 def _abs(path, root):
-    if path and not os.path.isabs(path):
+    if path and "://" not in path and not os.path.isabs(path):  # a database URL stays as it is
         return os.path.normpath(os.path.join(root, path))
     return path
 
@@ -824,6 +824,10 @@ def publish(ctx, session_dir=None, pr=None):
     ctx.gh.status(head_sha(ctx), "pending", "%d change%s waiting for approval" % (
         len(pend), "" if len(pend) == 1 else "s"), posted.get("html_url"))
     ctx.say("published changeset %s to pull request #%d%s" % (sid, pr, " (opened it)" if created else ""))
+    events.emit("github.published", repository=ctx.repo, pull_request=pr, session=sid,
+                changes=[session.notice_change(u) for u in sorted(session.units.values(), key=lambda x: x["n"])
+                         if u["status"] in PENDING],
+                actor={"type": "agent", "name": "agent", "via": "github"})
     ctx.summary("Rehearse published %d change%s for review on #%d." % (len(pend), "" if len(pend) == 1 else "s", pr))
     return 0
 
@@ -907,9 +911,14 @@ def command(ctx, n, cmd, actor, comment_id):
         return 0
     if comment_id:
         ctx.gh.react(comment_id, "eyes")
+    who = {"type": "person", "name": actor or "a merge", "via": "github", "pull_request": n}
+    events.emit("github.command", repository=ctx.repo, pull_request=n, command=verb, actor=who)
     try:
-        return _command(ctx, n, cmd, actor, comment_id)
+        with events.acting(who):
+            return _command(ctx, n, cmd, actor, comment_id)
     except Refusal as e:
+        events.emit("github.refused", repository=ctx.repo, pull_request=n, command=verb, reason=str(e)[:300],
+                    actor=who)
         _reply(ctx, n, str(e), comment_id, "confused")
         return 1
 

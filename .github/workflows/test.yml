@@ -11,14 +11,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        python: ["3.9", "3.11", "3.13"]
+        os: [ubuntu-latest]
+        python: ["3.11", "3.12", "3.13", "3.14"]
         include:
+          # Python 3.9 isn't offered for the Ubuntu 26.04 runners, so the oldest versions run on 24.04.
+          - os: ubuntu-24.04
+            python: "3.9"
+          - os: ubuntu-24.04
+            python: "3.10"
+          # macOS runners are often short of capacity, and Windows support is experimental:
+          # both report, neither turns the run red.
+          - os: macos-latest
+            python: "3.13"
+            optional: true
           - os: windows-latest
             python: "3.13"
-            experimental: true
+            optional: true
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.experimental == true }}
+    timeout-minutes: 15
+    continue-on-error: ${{ matrix.optional == true }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5

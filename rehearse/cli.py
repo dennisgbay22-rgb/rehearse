@@ -299,6 +299,11 @@ def cmd_clean(args):
 
 
 def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        try:  # lines appear at once, also through a pipe (the MCP channel uses the binary layer)
+            stream.reconfigure(line_buffering=True)
+        except (AttributeError, ValueError, OSError):
+            pass
     argv = list(sys.argv[1:] if argv is None else argv)
     upstream = None
     if "--" in argv:

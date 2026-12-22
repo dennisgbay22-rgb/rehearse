@@ -186,6 +186,7 @@ class RehearseCase(unittest.TestCase):
             "REHEARSE_SMTP_SECURITY": "none", "REHEARSE_SMTP_FROM": "Agent <agent@example.com>",
             "FAKE_UPSTREAM_LOG": self.uplog, "FAKE_UPSTREAM_STATE": os.path.join(self.tmp, "upstream.json")})
         self.env.pop("REHEARSE_EMAIL_DIR", None)
+        self.env.pop("PYTHONUNBUFFERED", None)  # behave as agent apps and CI do
         self.client = None
         self.start()
 

@@ -292,7 +292,16 @@ class Persistence(RehearseCase):
         proc = subprocess.Popen([sys.executable, "-m", "rehearse", "review", "--no-open"], env=self.env,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         try:
-            for line in proc.stdout:
+            import queue
+            import threading
+            lines = queue.Queue()
+            threading.Thread(target=lambda: [lines.put(x) for x in proc.stdout], daemon=True).start()
+            deadline = time.time() + 30
+            while True:
+                try:
+                    line = lines.get(timeout=max(0.1, deadline - time.time()))
+                except queue.Empty:
+                    self.fail("rehearse review showed no address within 30 seconds")
                 if line.startswith("http://"):
                     break
             with open(os.path.join(self.home, "current.json")) as f:

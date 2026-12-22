@@ -223,6 +223,41 @@ class GitHubFlow(unittest.TestCase):
     def branch_file(self, path):
         return git(self.remote, "show", "feature:" + path)
 
+    def test_the_demo_agent_publishes_and_a_later_run_applies_it(self):
+        """As on this repository's demo pull request: the agent's run and the approval are separate processes."""
+        from rehearse.demo import make_world
+        seed = os.path.join(self.tmp, "demo-seed")  # the demo's world is part of the repository, as here
+        git(self.tmp, "clone", "-q", "-b", "feature", self.remote, seed)
+        for k, v in (("user.name", "t"), ("user.email", "t@example.com")):
+            git(seed, "config", k, v)
+        make_world(os.path.join(seed, "demo"))
+        git(seed, "add", "-A")
+        git(seed, "commit", "-q", "-m", "demo world")
+        git(seed, "push", "-q", "origin", "feature")
+        ws = os.path.join(self.tmp, "demo-agent")
+        git(self.tmp, "clone", "-q", "-b", "feature", self.remote, ws)
+        env = dict(os.environ, PYTHONPATH=ROOT, **self.env(ws, "pull_request", {"pull_request": {"number": 7}}))
+        r = subprocess.run([sys.executable, "-m", "rehearse", "github", "demo-agent"], cwd=ws, env=env,
+                           capture_output=True, text=True, timeout=300)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("\u2705 Checked", self.fake.changeset_comment()["body"])
+        c = self.fake.user_comment(7, "alice", "/rehearse apply")
+        run_ws = os.path.join(self.tmp, "demo-apply")
+        ev = {"action": "created", "issue": {"number": 7, "pull_request": {"url": "x"}}, "comment": c,
+              "sender": {"login": "alice", "type": "User"}}
+        env = dict(os.environ, PYTHONPATH=ROOT, **self.env(run_ws, "issue_comment", ev, REHEARSE_WORKDIR=run_ws))
+        r = subprocess.run([sys.executable, "-m", "rehearse", "github", "run"], cwd=self.tmp, env=env,
+                           capture_output=True, text=True, timeout=300)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr + self.fake.changeset_comment()["body"][:2500])
+        body = self.fake.changeset_comment()["body"]
+        self.assertIn("### Rehearse: done", body)
+        self.assertIn("did not hold", body)  # the manager's email: the refund was under the limit
+        notes = self.branch_file("demo/workspace/notes.md")
+        self.assertIn("refunded $40.00 for order 1042 (refund re_7001, ticket http://127.0.0.1:8765/tickets/101)",
+                      notes)
+        self.assertNotIn("arrived damaged", notes)
+        self.assertEqual(self.fake.statuses[-1]["state"], "success")
+
     def test_publish_then_apply_from_a_comment(self):
         sid = self.publish()
         comment = self.fake.changeset_comment()

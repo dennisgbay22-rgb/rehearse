@@ -248,7 +248,7 @@ The tests start real Rehearse servers over MCP, with a local web API, a local ma
 stand-in GitHub, a stand-in Polar and a real git remote. They cover placeholders and causal order, partial approval,
 every kind of drift, conditions, apply-now, secrets, typed schemas, bypass detection, failures, budgets, restarts,
 crash recovery, the review page's access checks, and the GitHub flow from publishing to approval policies and
-tampering.
+tampering, including this repository's own demo published and applied in separate runs, as on GitHub.
 
 ## About
 

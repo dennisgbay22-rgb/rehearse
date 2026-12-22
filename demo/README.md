@@ -1,7 +1,8 @@
 # The demo on this repository's pull requests
 
 This folder is a tiny pretend shop: support notes (`workspace/notes.md`) and a database (`workspace/shop.db`). The
-**Rehearse demo** workflow runs a scripted support agent through Rehearse on any pull request labelled `demo`: it
+**Rehearse demo** workflow runs a scripted support agent through Rehearse on any pull request from a branch whose
+name starts with `demo/` (or labelled `demo`): it
 refunds a customer through a pretend helpdesk, emails her the case link, updates the notes and the database, and
 tells a manager only if the refund is over $100. Its changeset is posted on the pull request.
 

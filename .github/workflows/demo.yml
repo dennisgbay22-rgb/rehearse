@@ -1,5 +1,6 @@
-# The live demo: label a pull request "demo" (or run this workflow by hand) and a scripted support agent works
-# through Rehearse; its changeset is posted on the pull request. Comment /rehearse apply to watch it happen.
+# The live demo: open a pull request from a branch whose name starts with demo/ (or label one "demo") and a
+# scripted support agent works through Rehearse; its changeset is posted on the pull request. Comment
+# /rehearse apply to watch it happen.
 name: Rehearse demo
 on:
   pull_request:
@@ -15,7 +16,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
-       contains(github.event.pull_request.labels.*.name, 'demo'))
+       (startsWith(github.head_ref, 'demo/') || contains(github.event.pull_request.labels.*.name, 'demo')))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

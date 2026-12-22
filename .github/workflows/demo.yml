@@ -4,7 +4,7 @@
 name: Rehearse demo
 on:
   pull_request:
-    types: [opened, labeled, reopened]
+    types: [opened, labeled, reopened, synchronize]
   workflow_dispatch:
 permissions:
   contents: write
@@ -19,7 +19,7 @@ jobs:
        (startsWith(github.head_ref, 'demo/') || contains(github.event.pull_request.labels.*.name, 'demo')))
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ github.head_ref || github.ref_name }}
       - name: Run the scripted agent through Rehearse and post its changeset

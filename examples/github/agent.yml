@@ -16,7 +16,7 @@ jobs:
   agent:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: pipx install git+https://github.com/dennisgbay22-rgb/rehearse
       - name: Run your agent
         env:

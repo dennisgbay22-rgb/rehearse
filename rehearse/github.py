@@ -414,6 +414,8 @@ def _label(u):
         text = "Email to %s" % ", ".join(d["to"])[:30]
     elif u["kind"] == "tool":
         text = d["tool"]
+    elif u["kind"] == "db":
+        text = "Database: " + u["title"]
     else:
         text = u["title"]
     text = "#%d %s" % (u["n"], text)
@@ -520,6 +522,13 @@ def render(session, ticked, info):
     """The changeset comment."""
     ch = session.changes()
     units = ch["units"]
+    root = getattr(getattr(session, "ctx", None), "root", None)
+    for u in units:
+        if u["kind"] == "db" and root:
+            u["detail"] = dict(u["detail"], database=_rel(u["detail"]["database"], root))
+        kind = KIND.get(u["kind"], "")
+        if u["title"].startswith(kind + ": "):
+            u["title"] = u["title"][len(kind) + 2:]
     pend = [u for u in units if u["status"] in PENDING]
     done = [u for u in units if u["status"] in (APPLIED, SKIPPED, APPLYING)]
     by_id = {u["id"]: u for u in units}

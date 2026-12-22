@@ -1,6 +1,9 @@
 <!doctype html>
 <html lang="en">
 <head>
+<link rel="icon" type="image/svg+xml" href="assets/mark-on-light.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Rehearse: let AI agents do the work, and approve it before it's real</title>
@@ -24,7 +27,7 @@ a{color:var(--ref)}
 :focus-visible{outline:2px solid var(--ref);outline-offset:3px}
 .wrap{max-width:1060px;margin:0 auto;padding:0 28px}
 nav{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:22px 0;flex-wrap:wrap}
-.brand{font:600 21px/1 var(--serif);color:var(--ink);text-decoration:none;display:flex;align-items:center;gap:10px}
+.brand{font:600 22px/1 var(--serif);color:var(--ink);text-decoration:none;display:flex;align-items:center;gap:10px}
 .cue{width:11px;height:11px;border-radius:50%;background:var(--go);box-shadow:0 0 0 3px rgba(19,115,71,.16);display:inline-block}
 nav .links{display:flex;gap:20px;font-size:15px;flex-wrap:wrap}
 nav .links a{color:var(--ink);text-decoration:none}
@@ -90,7 +93,7 @@ footer a{color:var(--muted)}
 <body>
 <div class="wrap">
   <nav>
-    <a class="brand" href="./"><span class="cue" aria-hidden="true"></span>Rehearse</a>
+    <a class="brand" href="./"><img src="assets/mark-on-light.svg" width="26" height="26" alt="" aria-hidden="true">Rehearse</a>
     <div class="links">
       <a href="demo.html">Live demo</a>
       <a href="#github">GitHub</a>
@@ -257,7 +260,8 @@ jobs:
     <details><summary>What if the agent needs a real result to decide what to do?</summary><p>It can attach a condition to a change, such as "only if the refund is over $100", which is checked with real values at approval. If it truly needs the value now, it asks you to apply one change early, and continues with the real result.</p></details>
     <details><summary>Can the agent go around Rehearse?</summary><p>Only through tools Rehearse doesn't control. <code>rehearse setup claude-code</code> switches off Claude Code's own file and shell tools for the project, and Rehearse shows any file changed outside it at review, so a bypass is never silent.</p></details>
     <details><summary>Where do my keys and data go?</summary><p>Nowhere new. Locally, everything stays on your computer. On GitHub, everything runs in your own Actions with your own secrets. Licence keys are checked with Polar, the payment provider, and if Polar can't be reached your work isn't blocked.</p></details>
-    <details><summary>Postgres?</summary><p>Not in this version; SQLite is. Postgres is next on the list.</p></details>
+    <details><summary>Postgres?</summary><p>Yes, with Rehearse Enterprise: the agent's writes are rehearsed in transactions that are always rolled back, new ids stay placeholders until they are real, and everything is applied in one checked transaction. SQLite is built in.</p></details>
+    <details><summary>Can it run inside our own network?</summary><p>Yes. Rehearse runs where your agents run, with no Rehearse cloud service. Rehearse Enterprise adds sign-in with your identity provider, an audit trail for your SIEM, and signed licences that work with no internet access at all.</p></details>
   </section>
 
   <footer>

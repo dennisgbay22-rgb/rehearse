@@ -1,6 +1,9 @@
 <div align="center">
 
-# Rehearse
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.png">
+  <img src="docs/assets/logo-light.png" alt="Rehearse" width="380">
+</picture>
 
 **Let AI agents do the work. Approve it before it's real.**
 

@@ -20,7 +20,7 @@ code{font:13px/1.45 var(--mono)}
 :focus-visible{outline:2px solid var(--ref);outline-offset:2px}
 .top,main,.bar-in{max-width:960px;margin:0 auto;padding-left:24px;padding-right:24px}
 .top{padding-top:22px;display:flex;gap:6px 18px;align-items:baseline;justify-content:space-between;flex-wrap:wrap}
-.brand{font:600 18px/1 var(--serif)}
+.brand{font:600 18px/1 var(--serif);display:flex;align-items:center;gap:8px}
 .where{color:var(--muted);font-size:13px;overflow-wrap:anywhere;display:flex;gap:4px 16px;flex-wrap:wrap}
 .where b{font-weight:500;color:var(--ink)}
 h1{font:400 clamp(27px,4.4vw,40px)/1.12 var(--serif);margin:30px 0 8px;letter-spacing:-.005em}
@@ -124,7 +124,7 @@ button{font:inherit}
 </head>
 <body>
 <header class="top">
-  <div class="brand">Rehearse</div>
+  <div class="brand"><svg viewBox="0 0 64 64" width="22" height="22" aria-hidden="true"><defs><mask id="rh-cut"><rect width="64" height="64" fill="#fff"/><rect x="19" y="19" width="42" height="42" rx="12" fill="#000"/></mask></defs><rect x="5" y="5" width="36" height="36" rx="9" fill="none" stroke="#CF8D1C" stroke-width="5" stroke-dasharray="8.2 5.6" stroke-linecap="round" mask="url(#rh-cut)"/><rect x="23" y="23" width="36" height="36" rx="9" fill="#22A262"/></svg>Rehearse</div>
   <div class="where" id="where"></div>
 </header>
 <main>

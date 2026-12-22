@@ -1,44 +1,43 @@
 <!doctype html><html><head><meta charset="utf-8"><style>
-:root{--stage:#0F1D19;--stage2:#13261F;--sheet:#F7F9F8;--ink:#14201C;--muted:#5B6864;--rule:#D6DEDA;
---wait:#E3A23B;--wait-ink:#9A6410;--go:#2FAE6E;--go-ink:#137347;--ref:#2C5A8F}
+:root{--stage:#0F1D19;--stage2:#13261F;--wait:#E3A23B;--go:#2FAE6E}
 html,body{margin:0;width:1280px;height:640px;overflow:hidden}
 body{background:
-  radial-gradient(ellipse 560px 460px at 930px 30px, rgba(255,224,160,.22), rgba(255,224,160,.07) 45%, transparent 72%),
-  radial-gradient(ellipse 900px 300px at 930px 640px, rgba(255,224,160,.05), transparent 70%),
+  radial-gradient(ellipse 520px 420px at 640px 60px, rgba(255,224,160,.20), rgba(255,224,160,.06) 48%, transparent 74%),
   linear-gradient(180deg, var(--stage2), var(--stage));color:#F2F5F1;font-family:Inter;position:relative}
-.left{position:absolute;left:78px;top:92px;width:560px}
-.brand{display:flex;align-items:center;gap:22px;margin-bottom:46px}
-.brand img{width:86px;height:86px}
-.brand span{font:600 96px/1 Lora;letter-spacing:-.012em}
-h2{font:500 42px/1.18 Inter;margin:0 0 30px;color:#EEF2EE;letter-spacing:-.01em}
-.proof{font:400 25px/1.4 Inter;color:#9FB2AA;margin:0}
-.foot{position:absolute;left:78px;bottom:52px;font:400 21px Inter;color:#7F948B}
-.sheet{position:absolute;left:700px;top:96px;width:500px;background:var(--sheet);border-radius:16px;color:var(--ink);
-  box-shadow:0 50px 90px -40px rgba(0,0,0,.65),0 0 0 1px rgba(255,255,255,.06)}
-.head{padding:22px 26px 18px;font:600 21px Inter;border-bottom:1px solid var(--rule)}
-.head small{display:block;font:400 16px Inter;color:var(--muted);margin-top:4px}
-.row{display:flex;align-items:center;gap:16px;padding:0 26px;height:66px;border-bottom:1px solid var(--rule);font:500 19px Inter}
-.box{width:22px;height:22px;border-radius:6px;flex:none;box-sizing:border-box;border:2.5px dashed var(--wait)}
-.box.real{border:0;background:var(--go);position:relative}
-.box.real:after{content:"";position:absolute;left:8px;top:4px;width:5px;height:10px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg)}
-.what{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tag{font:500 15px Inter;color:var(--wait-ink)}
-.tag.real{color:var(--go-ink)}
-.ref{font:16px "DejaVu Sans Mono";color:var(--ref);background:#E3EBF5;border-radius:5px;padding:2px 7px}
-.go{margin:20px 26px 24px;height:52px;border-radius:10px;background:var(--go-ink);color:#fff;font:600 19px Inter;display:flex;align-items:center;justify-content:center}
+.center{position:absolute;left:320px;width:640px;top:150px;text-align:center}
+.brand{display:inline-flex;align-items:center;gap:20px;margin-bottom:40px}
+.brand img{width:80px;height:80px}
+.brand span{font:600 92px/1 Lora;letter-spacing:-.012em}
+h2{font:500 40px/1.2 Inter;margin:0 0 26px;color:#EEF2EE;letter-spacing:-.01em}
+.proof{font:400 24px/1.4 Inter;color:#9FB2AA;margin:0}
+.wing{position:absolute;top:178px;width:236px;display:flex;flex-direction:column;gap:16px}
+.wing.left{left:52px}
+.wing.right{right:52px}
+.wing h3{font:600 15px Inter;letter-spacing:.02em;color:#8FA69C;margin:0 0 2px 4px}
+.card{border-radius:12px;padding:14px 16px;font:500 17px Inter;display:flex;align-items:center;gap:12px;white-space:nowrap}
+.left .card{border:2px dashed rgba(227,162,59,.75);color:#E9D6B4;background:rgba(227,162,59,.05)}
+.right .card{background:#F4F8F6;color:#14201C;box-shadow:0 18px 40px -22px rgba(0,0,0,.7)}
+.dot{width:12px;height:12px;border-radius:50%;flex:none;background:var(--wait)}
+.tick{width:20px;height:20px;border-radius:6px;background:#137347;flex:none;position:relative}
+.tick:after{content:"";position:absolute;left:7px;top:3px;width:5px;height:10px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg)}
+.foot{position:absolute;left:0;right:0;bottom:46px;text-align:center;font:400 19px Inter;color:#7F948B}
 </style></head><body>
-<div class="left">
+<div class="wing left">
+  <h3>Rehearsed</h3>
+  <div class="card"><span class="dot"></span>POST /refunds</div>
+  <div class="card"><span class="dot"></span>UPDATE orders</div>
+  <div class="card"><span class="dot"></span>Email to Ada</div>
+</div>
+<div class="center">
   <div class="brand"><img src="mark.svg" alt=""><span>Rehearse</span></div>
   <h2>Let AI agents do the work.<br>Approve it before it's real.</h2>
-  <p class="proof">Every change is rehearsed first.<br>You approve, then it happens for real, once.</p>
+  <p class="proof">Rehearsed first. Real once you approve.</p>
+</div>
+<div class="wing right">
+  <h3>Real, exactly once</h3>
+  <div class="card"><span class="tick"></span>Refund re_7001</div>
+  <div class="card"><span class="tick"></span>1 row updated</div>
+  <div class="card"><span class="tick"></span>Email sent</div>
 </div>
 <div class="foot">For AI agents over MCP, and pull requests on GitHub</div>
-<div class="sheet">
-  <div class="head">The agent wants to make 4 changes<small>Nothing has happened for real yet</small></div>
-  <div class="row"><span class="box"></span><span class="what">POST /refunds</span><span class="tag">rehearsed</span></div>
-  <div class="row"><span class="box"></span><span class="what">Database: 2 changes</span><span class="tag">rehearsed</span></div>
-  <div class="row"><span class="box"></span><span class="what">Email Ada <span class="ref">rh-k3j9xq2a.url</span></span><span class="tag">rehearsed</span></div>
-  <div class="row"><span class="box real"></span><span class="what">Ticket #101 created</span><span class="tag real">real, once</span></div>
-  <div class="go">Apply 3 changes</div>
-</div>
 </body></html>

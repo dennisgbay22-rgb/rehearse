@@ -291,6 +291,9 @@ def export(session_dir, root):
         state = json.loads(f.read().decode("utf-8"))
     dest = os.path.join(root, ".rehearse", state["session"])
     os.makedirs(os.path.join(dest, "blobs"), exist_ok=True)
+    attrs = os.path.join(root, ".rehearse", ".gitattributes")
+    if not os.path.exists(attrs):  # stored byte for byte on every OS, and folded away in the pull request's diff
+        atomic_write(attrs, b"* -text linguist-generated=true\n", 0o644)
     src_blobs = os.path.join(session_dir, "blobs")
     if os.path.isdir(src_blobs):
         for name in os.listdir(src_blobs):
@@ -790,7 +793,8 @@ def publish(ctx, session_dir=None, pr=None):
     sid, cdir = export(session_dir, ctx.root)
     session = PRSession(ctx, cdir, ref)
     pend = [u for u in session.units.values() if u["status"] in PENDING]
-    commit_and_push(ctx, ref, session.persist_paths()[:1], "Rehearse: changeset %s (%d change%s to review)" % (
+    commit_and_push(ctx, ref, [".rehearse/.gitattributes"] + session.persist_paths()[:1],
+                    "Rehearse: changeset %s (%d change%s to review)" % (
         sid, len(pend), "" if len(pend) == 1 else "s"))
     if not pr:
         base = ctx.env.get("REHEARSE_BASE") or (ctx.event.get("repository") or {}).get("default_branch") or "main"

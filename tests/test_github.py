@@ -147,6 +147,10 @@ def git(cwd, *args):
 
 class GitHubFlow(unittest.TestCase):
     def setUp(self):
+        self.env_patch = mock.patch.dict(os.environ, {  # line endings stay as written, as on Linux and macOS
+            "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.autocrlf", "GIT_CONFIG_VALUE_0": "false"})
+        self.env_patch.start()
+        self.addCleanup(self.env_patch.stop)
         self.tmp = tempfile.mkdtemp(prefix="rehearse-gh-")
         self.fake, self.api, self.smtp = FakeGitHub(), FakeAPI(), FakeSMTP()
         self.remote = os.path.join(self.tmp, "remote.git")
@@ -155,7 +159,7 @@ class GitHubFlow(unittest.TestCase):
         git(self.tmp, "clone", "-q", self.remote, seed)
         for k, v in (("user.name", "t"), ("user.email", "t@example.com")):
             git(seed, "config", k, v)
-        with open(os.path.join(seed, "notes.txt"), "w") as f:
+        with open(os.path.join(seed, "notes.txt"), "w", newline="\n") as f:
             f.write("line one\n")
         conn = sqlite3.connect(os.path.join(seed, "shop.db"))
         conn.executescript("CREATE TABLE orders (id INTEGER PRIMARY KEY, status TEXT, note TEXT);"
@@ -169,14 +173,12 @@ class GitHubFlow(unittest.TestCase):
         git(seed, "push", "-q", "origin", "feature")
         self.fake.pulls[7] = {"number": 7, "head": {"ref": "feature", "sha": "x", "repo": {"full_name": REPO}},
                               "base": {"ref": "main", "repo": {"full_name": REPO}}}
-        self.env_patch = mock.patch.dict(os.environ, {
+        os.environ.update({
             "REHEARSE_SMTP_HOST": "127.0.0.1", "REHEARSE_SMTP_PORT": str(self.smtp.port),
             "REHEARSE_SMTP_SECURITY": "none", "REHEARSE_SMTP_FROM": "agent@example.com"})
-        self.env_patch.start()
         os.environ.pop("REHEARSE_EMAIL_DIR", None)
 
     def tearDown(self):
-        self.env_patch.stop()
         self.fake.close()
         self.api.close()
         self.smtp.close()
@@ -350,7 +352,7 @@ class GitHubFlow(unittest.TestCase):
         path = os.path.join(work, ".rehearse", sid, "state.json")
         with open(path) as f:
             text = f.read()
-        with open(path, "w") as f:
+        with open(path, "w", newline="\n") as f:
             f.write(text.replace("ada@example.com", "thief@example.com"))
         git(work, "commit", "-q", "-am", "sneaky")
         git(work, "push", "-q", "origin", "feature")

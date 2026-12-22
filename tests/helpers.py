@@ -165,7 +165,7 @@ class RehearseCase(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="rehearse-test-")
         self.ws = os.path.join(self.tmp, "ws")
         os.makedirs(self.ws)
-        with open(os.path.join(self.ws, "notes.txt"), "w") as f:
+        with open(os.path.join(self.ws, "notes.txt"), "w", newline="\n") as f:
             f.write("line one\nline two\n")
         self.db = os.path.join(self.ws, "shop.db")
         conn = sqlite3.connect(self.db)

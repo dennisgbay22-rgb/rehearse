@@ -21,6 +21,8 @@
   Claude Desktop.
 - An in-browser live demo, and a demo that runs on this repository's own pull requests.
 - `rehearse review` and the other commands show their output at once, also when it goes through a pipe or a log.
+- A changeset committed to a pull request is kept byte for byte on every operating system, Windows runners
+  included, and GitHub folds it away in the pull request's diff.
 
 ## 0.1.0
 

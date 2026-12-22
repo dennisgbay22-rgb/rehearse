@@ -820,12 +820,18 @@ class Session(Applying):
             return False
         if port != self.review.port:
             return False
+        host = p.hostname or ""
+        ips = []
+        try:  # short forms such as 127.1, which not every system's resolver accepts
+            ips.append(ipaddress.ip_address(socket.inet_aton(host)))
+        except (OSError, ValueError, UnicodeError):
+            pass
         try:
-            infos = socket.getaddrinfo(p.hostname or "", port, proto=socket.IPPROTO_TCP)
+            infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
         except (OSError, UnicodeError):
-            return False
-        for info in infos:
-            ip = ipaddress.ip_address(info[4][0].split("%")[0])
+            infos = []
+        ips += [ipaddress.ip_address(info[4][0].split("%")[0]) for info in infos]
+        for ip in ips:
             mapped = getattr(ip, "ipv4_mapped", None)
             if ip.is_loopback or ip.is_unspecified or (mapped is not None and mapped.is_loopback):
                 return True

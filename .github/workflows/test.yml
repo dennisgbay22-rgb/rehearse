@@ -19,14 +19,12 @@ jobs:
             python: "3.9"
           - os: ubuntu-24.04
             python: "3.10"
-          # macOS runners are often short of capacity, and Windows support is experimental:
-          # both report, neither turns the run red.
+          # GitHub is often short of macOS runners, so that job reports without turning the run red.
           - os: macos-latest
             python: "3.13"
             optional: true
           - os: windows-latest
             python: "3.13"
-            optional: true
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     continue-on-error: ${{ matrix.optional == true }}

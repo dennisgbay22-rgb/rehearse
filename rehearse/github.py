@@ -542,10 +542,15 @@ def render(session, ticked, info):
         parts.append("> [!NOTE]\n> " + info["licence"])
     checks = info.get("checks")
     if checks is not None and pend:
-        drift, problems = checks.get("drift") or [], checks.get("units") or {}
+        drift, problems = checks.get("drift") or [], dict(checks.get("units") or {})
+        setup = {uid: p for uid, p in problems.items() if p.get("type") == "setup"}
+        problems = {uid: p for uid, p in problems.items() if uid not in setup}
         if not drift and not problems:
             parts.append("✅ Checked: nothing the agent read or changed has moved since the rehearsal.")
-        else:
+        if setup:
+            parts.append("> [!NOTE]\n> **Before these can be applied:**" + "".join(
+                "\n> - #%d: %s" % (by_id[uid]["n"], p["message"]) for uid, p in setup.items() if uid in by_id))
+        if drift or problems:
             lines = ["> [!WARNING]\n> **Something changed since the rehearsal.** Nothing will be applied until you "
                      "look. Comment `/rehearse apply anyway` to apply regardless."]
             for d in drift[:10]:
@@ -799,6 +804,9 @@ def publish(ctx, session_dir=None, pr=None):
     if existing and existing[1].get("sid") == sid:
         posted = ctx.gh.edit(existing[0]["id"], body)
     else:
+        if existing and existing[1].get("pending"):
+            ctx.gh.edit(existing[0]["id"], "### Rehearse: replaced\n\nThe agent ran again; its newer changeset is "
+                                           "below. Nothing from this one was applied.")
         posted = ctx.gh.comment(pr, body)
     ctx.gh.status(head_sha(ctx), "pending", "%d change%s waiting for approval" % (
         len(pend), "" if len(pend) == 1 else "s"), posted.get("html_url"))
@@ -1010,6 +1018,12 @@ def _command(ctx, n, cmd, actor, comment_id):
                                                            "checks": checks}))
     sha_ = head_sha(ctx)
     if report["problems"]:
+        units_ = report["problems"].get("units") or {}
+        setup = [p["message"] for p in units_.values() if p.get("type") == "setup"]
+        if setup and len(setup) == len(units_) and not report["problems"].get("drift"):
+            ctx.gh.status(sha_, "failure", "Not set up yet", comment.get("html_url"))
+            _reply(ctx, n, "Nothing was applied yet: %s" % setup[0], comment_id, "confused")
+            return 1
         ctx.gh.status(sha_, "failure", "Something changed since the rehearsal", comment.get("html_url"))
         _reply(ctx, n, "Nothing was applied: something changed since the rehearsal. It's shown in the changeset "
                        "comment. Comment `/rehearse apply anyway` to apply regardless.", comment_id, "confused")
@@ -1074,6 +1088,7 @@ def demo_agent(ctx):
     session_dir = _latest_session(home)
     with open(os.path.join(session_dir, "demo.json"), "w") as f:
         json.dump({"helpdesk_port": 8765, "email_dir": "demo/outbox"}, f)
+    os.environ["REHEARSE_EMAIL_DIR"] = os.path.join(ctx.root, "demo", "outbox")  # as the apply will have it
     return publish(ctx, session_dir)
 
 

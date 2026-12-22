@@ -203,7 +203,7 @@ def scripted_agent(client, desk_url, say=print):
 
     say("A scripted agent is working on this task, through Rehearse:")
     say('  "Refund Ada for her damaged order, tell her, and update the notes and the shop database."')
-    say()
+    say("")
     call("read_file", {"path": "notes.md"}, "notes.md")
     call("sql", {"sql": "SELECT id, name, email FROM customers WHERE name LIKE ?", "params": ["Ada%"]},
          "find Ada")

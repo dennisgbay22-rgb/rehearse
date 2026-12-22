@@ -160,8 +160,8 @@ class Context:
         run_id = env.get("GITHUB_RUN_ID")
         self.run_url = "%s/%s/actions/runs/%s" % (self.server, self.repo, run_id) if run_id else None
 
-    def say(self, msg):
-        print("rehearse: " + msg, flush=True)
+    def say(self, msg=""):
+        print("rehearse: " + msg if msg else "", flush=True)
 
     def summary(self, text):
         path = self.env.get("GITHUB_STEP_SUMMARY")

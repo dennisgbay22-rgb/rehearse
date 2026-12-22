@@ -126,8 +126,8 @@ change, and who may. They're read from the base branch, so a pull request can't 
 { "approvers": ["alice", "bob", "carol"], "required_approvals": 1, "required_approvals_for": {"db": 2, "web": 2} }
 ```
 
-See it live: [pull requests labelled `demo`](https://github.com/dennisgbay22-rgb/rehearse/pulls?q=label%3Ademo) on
-this repository, where a scripted agent's changeset is posted by the same Action.
+**See it live:** [pull request #1](https://github.com/dennisgbay22-rgb/rehearse/pull/1) on this repository, where a
+scripted support agent's changeset was posted by the same Action.
 
 ## How it works
 

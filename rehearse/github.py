@@ -1147,7 +1147,7 @@ def init(root):
         print("%s already exists" % path)
         return 1
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(WORKFLOW)
     print("Wrote %s" % path)
     print("Commit it, then end your agent's workflow with:")

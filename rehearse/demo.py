@@ -99,7 +99,7 @@ class Helpdesk:
 def make_world(base):
     ws = os.path.join(base, "workspace")
     os.makedirs(ws, exist_ok=True)
-    with open(os.path.join(ws, "notes.md"), "w", encoding="utf-8") as f:
+    with open(os.path.join(ws, "notes.md"), "w", encoding="utf-8", newline="\n") as f:  # the same bytes on every OS
         f.write(NOTES)
     db = os.path.join(ws, "shop.db")
     conn = sqlite3.connect(db)

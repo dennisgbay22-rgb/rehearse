@@ -23,6 +23,7 @@
 - `rehearse review` and the other commands show their output at once, also when it goes through a pipe or a log.
 - A changeset committed to a pull request is kept byte for byte on every operating system, Windows runners
   included, and GitHub folds it away in the pull request's diff.
+- `rehearse demo` works on Windows: its notes file is written with the same line endings everywhere.
 
 ## 0.1.0
 

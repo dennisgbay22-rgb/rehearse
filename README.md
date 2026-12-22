@@ -1,0 +1,260 @@
+<div align="center">
+
+# Rehearse
+
+**Let AI agents do the work. Approve it before it's real.**
+
+[![tests](https://github.com/dennisgbay22-rgb/rehearse/actions/workflows/test.yml/badge.svg)](https://github.com/dennisgbay22-rgb/rehearse/actions/workflows/test.yml)
+![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-2C5A8F)
+![No dependencies](https://img.shields.io/badge/dependencies-none-137347)
+![MCP server](https://img.shields.io/badge/MCP-server-2C5A8F)
+![GitHub Action](https://img.shields.io/badge/GitHub-Action-137347)
+[![Licence](https://img.shields.io/badge/licence-PolyForm%20Noncommercial-5B6864)](LICENCE.md)
+
+[**Try it in your browser**](https://dennisgbay22-rgb.github.io/rehearse/demo.html) &nbsp;|&nbsp;
+[Install](#try-it-in-two-minutes) &nbsp;|&nbsp;
+[On GitHub pull requests](#on-github-pull-requests) &nbsp;|&nbsp;
+[Pricing](#pricing)
+
+</div>
+
+![Rehearse: six staged changes; unticking the ticket unticks everything that uses it; changing the world stops the apply; after approval the placeholders become the real refund number and ticket link](docs/assets/demo.gif)
+
+Your agent edits files, updates the database, calls Stripe and drafts the customer's email. With Rehearse it all
+happens in a **dress rehearsal** first: the agent sees its work as done, nothing real has changed, and you get **one
+changeset** to approve, on a local page or on the pull request. Tick what should happen. Rehearse checks that nothing
+moved underneath, then does exactly that, **once, in the right order**. Reject it, and nothing ever happened.
+
+|  | Approval popups | Dry-run sandboxes | **Rehearse** |
+|---|---|---|---|
+| The agent keeps working | ❌ stops at every call | ✅ | ✅ |
+| You approve the whole job at once | ❌ one popup per call | nothing to approve | ✅ one changeset |
+| What you approved happens | ✅ | ❌ the work is thrown away | ✅ exactly once |
+| Results that don't exist yet (a new ticket's link) | the agent waits | ❌ faked | ✅ real, filled in at approval |
+| Checks nothing moved before applying | ❌ | ❌ | ✅ replays and compares |
+| Setup | per tool | containers or VMs | ✅ one command |
+
+## Try it in two minutes
+
+```
+pipx install git+https://github.com/dennisgbay22-rgb/rehearse
+rehearse demo
+```
+
+A scripted agent works through a made-up support task against a pretend helpdesk on your own computer: refund a
+customer, email her the case link, update the notes and the shop database, and tell the manager only if the refund is
+over $100. Then the review page opens. Untick the ticket and watch everything that uses it untick too. Edit the
+notes before you approve and watch Rehearse stop. Apply, and watch the placeholders turn into the real ticket link
+and refund number. Nothing leaves your computer.
+
+No Python handy? [The live demo](https://dennisgbay22-rgb.github.io/rehearse/demo.html) runs the same review page in
+your browser.
+
+## Use it with your agent
+
+```
+rehearse setup claude-code       # in your project: adds Rehearse, and turns off Claude Code's own file and shell tools
+rehearse setup claude-desktop    # adds Rehearse to Claude Desktop for the current folder
+rehearse setup cursor            # adds Rehearse to this project in Cursor
+```
+
+Add `--sqlite app.db`, `--secret STRIPE_KEY@api.stripe.com` or `--budget email=10` to any of them. Then ask your agent
+to do something, and when it's done run `rehearse review`.
+
+Or by hand, for any app that uses MCP tools:
+
+```json
+{
+  "mcpServers": {
+    "rehearse": {
+      "command": "rehearse",
+      "args": ["serve", "--workspace", "/path/to/project", "--sqlite", "/path/to/app.db"]
+    }
+  }
+}
+```
+
+**In front of servers you already use.** Put a server's own command after `--`, or list several in a file in the
+usual `mcpServers` format and run `rehearse serve --servers servers.json`. Their read tools run for real; everything
+else is staged.
+
+```
+rehearse serve --workspace ~/project -- npx -y @modelcontextprotocol/server-github
+```
+
+> [!IMPORTANT]
+> Rehearse only sees what goes through it. If your agent also has its own file or shell tools, turn them off for
+> rehearsed work (`rehearse setup claude-code` does it for Claude Code). Rehearse also lists any file changed outside
+> it at review, so a bypass is never silent.
+
+## On GitHub pull requests
+
+Run your agent in GitHub Actions with Rehearse as its tool server, and its changeset lands on the pull request: a
+diagram of what depends on what, a box for every change, and every diff, SQL statement, request and email in full.
+Untick a box and what uses it unticks too. **Approve with a comment, from anywhere, including the GitHub mobile app.**
+
+| Comment | What happens |
+|---|---|
+| `/rehearse apply` | The ticked changes happen, in order, exactly once |
+| `/rehearse apply 1 3` | Those changes, and whatever they use |
+| `/rehearse apply anyway` | Even though something changed since the rehearsal |
+| `/rehearse approve` | Adds your approval, where the repository's policy asks for more than one |
+| `/rehearse discard 2` | Discards a change for good, and whatever uses it |
+| `/rehearse check` | Checks again whether anything has moved |
+
+It runs inside **your own GitHub Actions with your own secrets**: there's no server, and your keys never leave your
+account. Progress is recorded in the pull request's branch as it happens, so a cancelled run leaves an exact record,
+and the receipt stays in the pull request's history. The changeset is tamper-evident: if it's edited after it was
+shown, nothing is applied. Changesets from forks are never applied.
+
+**Set it up** in two steps:
+
+1. Add the approval workflow: run `rehearse github init` in your repository (or copy
+   [examples/github/rehearse.yml](examples/github/rehearse.yml)), and commit it.
+2. End your agent's workflow with the publish step ([examples/github/agent.yml](examples/github/agent.yml)):
+
+```yaml
+      - uses: dennisgbay22-rgb/rehearse@v0
+        with:
+          mode: publish
+```
+
+**Approval policies** ([Team plan](#pricing) on private repositories) set how many people must approve each kind of
+change, and who may. They're read from the base branch, so a pull request can't loosen its own rules:
+
+```json
+{ "approvers": ["alice", "bob", "carol"], "required_approvals": 1, "required_approvals_for": {"db": 2, "web": 2} }
+```
+
+See it live: [pull requests labelled `demo`](https://github.com/dennisgbay22-rgb/rehearse/pulls?q=label%3Ademo) on
+this repository, where a scripted agent's changeset is posted by the same Action.
+
+## How it works
+
+**1. Placeholders, not fake answers.** When a staged action's result doesn't exist yet, the agent gets a placeholder
+such as `rh-k3j9xq2a` and is told plainly what it is. It writes `rh-k3j9xq2a.url` into the email it drafts, the same
+way it would copy any ID. At approval the real call runs, and the real value replaces the placeholder before anything
+that uses it is sent, escaped for where it lands: SQL text, URLs, form bodies, JSON and email headers.
+
+**2. The placeholders are the dependency map.** A change depends on another exactly when it contains one of that
+change's placeholders, and a text search finds it. Untick the ticket and the email that links to it unticks too.
+
+**3. Branch without waiting.** An agent can't see a real result during the rehearsal, but it can say what should
+happen in each case. Give any web request, email or other tool's action a condition, and it's checked with the real
+values when its turn comes:
+
+```python
+send_email(to="manager@example.com", subject="Large refund", body="...", when="rh-k3j9xq2a.amount > 10000")
+http_request(method="POST", url="https://api.example.com/users", body={...}, accept_status=[409])
+send_email(..., when="rh-p2x7mq4b._status == 409")      # the user already existed
+```
+
+When an agent truly needs a real value to carry on, it calls `rehearse_apply_now` with its reason. You see the
+request at the top of the review page, apply that change early (or decline), and the agent continues with the real
+result.
+
+**4. Approval never trusts the rehearsal.** Before anything happens:
+
+- every file to be changed must still be the version the agent started from;
+- the database statements are replayed inside one real transaction, and every answer (rows read, rows changed, new
+  row ids) must match what the agent was told, or nothing is committed;
+- everything the agent read is read again. Web pages and other tools are read twice, so fields that change on their
+  own (clocks, request IDs, rotating tokens) aren't mistaken for real changes.
+
+If anything really changed, nothing happens and you see exactly what moved. You can still apply anyway. Approval
+replays the recorded actions; it doesn't run the agent again, and the agent is never fooled about what is real.
+
+### Safe by default
+
+- **Secrets only go where they belong.** Start Rehearse with `--secret STRIPE_KEY@api.stripe.com` and the agent writes
+  `${secret:STRIPE_KEY}` in a header, URL or body. The value is filled in only when the request goes to that host, over
+  HTTPS. The agent never sees it, it's masked in answers, and it's never written to disk or committed.
+- **Typed tools take placeholders.** Other servers' tools accept a placeholder wherever their schema would refuse one
+  (an integer, an enum, a pattern). The real values are checked against the tool's own schema before it's called.
+- **Crashes leave a record.** Each change is marked as underway before its irreversible step. After a crash, files
+  are settled automatically, and anything else is reported as "may or may not have happened", never guessed. A retried
+  web request sends the same `Idempotency-Key`, and a retried email the same `Message-ID`.
+- **The review page is yours alone.** It listens only on `127.0.0.1`, on a random port, and answers only to a random key
+  in its address. The agent can't reach it through Rehearse's tools, and other web pages can't trigger it.
+
+## What happens to each kind of change
+
+| | While the agent works | When you approve |
+|---|---|---|
+| **Files**: `read_file`, `write_file`, `edit_file`, `delete_file`, `list_directory` | Reads are real; changes go to a private copy the agent sees | Each file must still be the version the agent started from; written in one step |
+| **SQLite**: `sql` | Reads are real; writes run on a private copy, so the agent sees their effect | Replayed in one real transaction; every answer must match, or nothing is committed |
+| **Web**: `http_request` | GET, HEAD and OPTIONS are real; POST, PUT, PATCH and DELETE are staged | Sent in order, each with its own `Idempotency-Key` |
+| **Email**: `send_email` | Staged | Sent through your mail server with a fixed `Message-ID`, or saved as `.eml` files |
+| **Other servers' tools** | Read tools run for real; the rest are staged | Called in order, after checking the real values fit the tool's schema |
+
+**Budgets.** `--budget email=5 --budget web=20` caps how many changes of each kind can wait for review at once
+(`files`, `sql`, `web`, `email`, `tools`).
+
+**Sending email.** Give Rehearse `REHEARSE_SMTP_HOST`, `REHEARSE_SMTP_PORT` (587), `REHEARSE_SMTP_SECURITY` (`starttls`,
+`ssl` or `none`), `REHEARSE_SMTP_USER`, `REHEARSE_SMTP_PASSWORD` and `REHEARSE_SMTP_FROM` in its environment, or
+`REHEARSE_EMAIL_DIR` to save emails as files. The password is read only from the environment.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `rehearse setup claude-code\|claude-desktop\|cursor` | Add Rehearse to an agent app |
+| `rehearse serve` | Run as an MCP server (your agent app starts this) |
+| `rehearse review` | Open the review page; if the agent app is closed, Rehearse serves the waiting changeset itself |
+| `rehearse status` | List the changes waiting for review |
+| `rehearse demo` | Try it with a made-up task |
+| `rehearse github init` | Add the approval workflow to a repository |
+| `rehearse sessions`, `rehearse clean` | List changesets; delete finished ones older than a week |
+
+## Pricing
+
+Everything local is free for personal use, and everything on public repositories is free. Companies need a plan.
+Both plans start with a **7-day free trial**.
+
+| | Free | Pro | Team | Enterprise |
+|---|---|---|---|---|
+| Price | $0 | **$49** a month | **$199** a month | Let's talk |
+| Who | Personal and noncommercial use | Up to 5 people | Your whole company | Your whole company |
+| Local tool and review page | ✅ | ✅ commercial use | ✅ commercial use | ✅ |
+| GitHub on public repositories | ✅ | ✅ | ✅ | ✅ |
+| GitHub on private repositories | | ✅ | ✅ | ✅ |
+| Approval policies and budgets across agents | | | ✅ | ✅ |
+| Priority support | | | ✅ | ✅ custom terms |
+| | [Install](#try-it-in-two-minutes) | [**Start the free trial**](https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4) | [**Start the free trial**](https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj) | [Write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) |
+
+After checkout, your licence key is in your customer portal (Polar emails you the link). Add it to the repository as
+the secret `REHEARSE_LICENSE_KEY`. Keys are checked directly with Polar, and if Polar can't be reached, your work isn't
+blocked.
+
+## Limits of this version
+
+- **Text files only**: UTF-8, up to 5 MB each.
+- **SQLite only.** Postgres is next.
+- **Placeholders can be copied, not read.** For decisions on real values, use conditions or `rehearse_apply_now`.
+- **Idempotency depends on the service.** A service that ignores `Idempotency-Key` can still do a change twice if you
+  retry one marked "may or may not have happened". Check before you retry.
+- **Only what goes through Rehearse is staged and re-checked.** Changes made around it are shown, not prevented.
+- **GitHub applies on comments and approving reviews**, not on merge, in this version.
+- **Tested on Linux** with Python 3.11 to 3.13. The CI workflow also runs the tests on macOS and Python 3.9;
+  Windows is experimental.
+
+## Tests
+
+```
+cd tests && python -m unittest -v
+```
+
+The tests start real Rehearse servers over MCP, with a local web API, a local mail server, a second MCP server, a
+stand-in GitHub, a stand-in Polar and a real git remote. They cover placeholders and causal order, partial approval,
+every kind of drift, conditions, apply-now, secrets, typed schemas, bypass detection, failures, budgets, restarts,
+crash recovery, the review page's access checks, and the GitHub flow from publishing to approval policies and
+tampering.
+
+## About
+
+Rehearse is made by Dennis Norman Brown, from a series of manuscripts on bounded-consequence security for AI agents.
+Contributions are welcome ([CONTRIBUTING.md](CONTRIBUTING.md)); security reports go privately to
+[dennisgbay22@gmail.com](mailto:dennisgbay22@gmail.com) ([SECURITY.md](SECURITY.md)).
+
+Licensed under the [PolyForm Noncommercial License 1.0.0](LICENCE.md). Commercial use needs a [plan](#pricing).
+Copyright 2026 Dennis Norman Brown.

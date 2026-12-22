@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thanks: your Rehearse trial has started</title>
+<meta name="robots" content="noindex">
+<style>
+:root{--paper:#EEF1EF;--sheet:#FBFCFB;--ink:#14201C;--muted:#5B6864;--rule:#CFD8D4;--go:#137347;--ref:#2C5A8F;
+  --serif:"Iowan Old Style","Charter","Sitka Text","Palatino Linotype",Palatino,Georgia,serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+html{background:var(--paper);color:var(--ink);font:17px/1.6 var(--sans)}
+body{margin:0}
+main{max-width:680px;margin:0 auto;padding:56px 24px 80px}
+a{color:var(--ref)}
+h1{font:400 clamp(32px,5vw,46px)/1.1 var(--serif);margin:0 0 18px}
+ol{padding-left:22px}
+li{margin-bottom:14px}
+code{font:14.5px var(--mono);background:#E4ECF6;color:var(--ref);padding:1px 5px;border-radius:4px}
+pre{font:14px/1.55 var(--mono);background:var(--ink);color:#E8EEEB;padding:16px 18px;border-radius:8px;overflow:auto}
+.cue{width:11px;height:11px;border-radius:50%;background:var(--go);box-shadow:0 0 0 3px rgba(19,115,71,.16);display:inline-block;margin-right:10px}
+.small{color:var(--muted);font-size:15px}
+</style>
+</head>
+<body>
+<main>
+  <p><span class="cue" aria-hidden="true"></span><a href="./">Rehearse</a></p>
+  <h1>Thanks. Your 7-day trial has started.</h1>
+  <p>Your licence key is waiting in your customer portal. Polar, our payment provider, has emailed you a link to it.</p>
+  <ol>
+    <li><strong>Copy your licence key</strong> from the customer portal. Open the link in Polar's email, or go to <a href="https://polar.sh/deferred-reality/portal">your customer portal</a> and sign in with the email you used at checkout.</li>
+    <li><strong>Add it to your repository</strong> as a secret: open the repository on GitHub, then Settings → Secrets and variables → Actions → New repository secret. Name it <code>REHEARSE_LICENSE_KEY</code> and paste the key.</li>
+    <li><strong>Add the workflow</strong> if you haven't yet. In your repository, run:
+      <pre>pipx install git+https://github.com/dennisgbay22-rgb/rehearse
+rehearse github init</pre>
+      Commit the file it writes, then end your agent's workflow with the Rehearse step in <code>publish</code> mode. <a href="https://github.com/dennisgbay22-rgb/rehearse#on-github-pull-requests">The full setup</a></li>
+  </ol>
+  <p class="small">You can cancel any time from the same customer portal; the trial is free if you cancel within 7 days. Questions: <a href="mailto:dennisgbay22@gmail.com">dennisgbay22@gmail.com</a>.</p>
+</main>
+</body>
+</html>

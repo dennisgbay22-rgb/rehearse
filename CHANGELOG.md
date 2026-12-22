@@ -1,0 +1,28 @@
+# Changelog
+
+## 0.2.0
+
+- **Rehearse on GitHub.** A GitHub Action: an agent's changeset is posted on its pull request with a dependency
+  diagram, a box per change and every detail. Untick a box and what uses it unticks too. Approve with
+  `/rehearse apply`, from anywhere including the GitHub mobile app. Runs in your own GitHub Actions with your own
+  secrets; the receipt stays in the pull request. The changeset in the branch is tamper-evident.
+- **Approval policies** (Team plan on private repositories): required approvals per kind of change, and named
+  approvers, read from the base branch.
+- **Typed tools take placeholders.** Other servers' tools accept a placeholder wherever their schema would refuse
+  one; the real values are checked against the tool's own schema before the call.
+- **Conditions.** `when="rh-….total > 100"` on web requests, emails and other tools' actions: checked with real values
+  at approval, so an agent can branch on results it can't see yet. `accept_status` and `rh-…._status` for HTTP.
+- **`rehearse_apply_now`.** When an agent truly needs a real result to carry on, it asks; you apply that change early
+  from the review page, and the agent continues with the real value.
+- **Secrets bound to hosts.** `${secret:NAME}` is filled in only for the hosts the secret is bound to, never shown to
+  the agent, never stored.
+- **Changes made around Rehearse are shown** at review, so a bypass is never silent.
+- **`rehearse setup`** for Claude Code (also turns off its own file and shell tools for the project), Cursor and
+  Claude Desktop.
+- An in-browser live demo, and a demo that runs on this repository's own pull requests.
+
+## 0.1.0
+
+- The first version: files, SQLite, web requests, email and other MCP servers' tools staged into one changeset;
+  placeholders for results that don't exist yet; replay-and-compare and double-read drift checks; exactly-once
+  apply with crash records; budgets; a local review page.

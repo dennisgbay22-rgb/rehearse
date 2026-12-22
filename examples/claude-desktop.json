@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "rehearse": {
+      "command": "rehearse",
+      "args": ["serve", "--workspace", "/path/to/your/project", "--sqlite", "/path/to/app.db",
+               "--secret", "STRIPE_KEY@api.stripe.com", "--budget", "email=10"],
+      "env": {
+        "STRIPE_KEY": "sk_live_...",
+        "REHEARSE_SMTP_HOST": "smtp.example.com",
+        "REHEARSE_SMTP_USER": "you@example.com",
+        "REHEARSE_SMTP_PASSWORD": "...",
+        "REHEARSE_SMTP_FROM": "You <you@example.com>"
+      }
+    }
+  }
+}

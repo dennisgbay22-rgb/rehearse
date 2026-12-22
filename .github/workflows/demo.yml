@@ -1,0 +1,28 @@
+# The live demo: label a pull request "demo" (or run this workflow by hand) and a scripted support agent works
+# through Rehearse; its changeset is posted on the pull request. Comment /rehearse apply to watch it happen.
+name: Rehearse demo
+on:
+  pull_request:
+    types: [opened, labeled, reopened]
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  statuses: write
+jobs:
+  demo:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       contains(github.event.pull_request.labels.*.name, 'demo'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+      - name: Run the scripted agent through Rehearse and post its changeset
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PYTHONPATH: ${{ github.workspace }}
+        run: python3 -m rehearse github demo-agent

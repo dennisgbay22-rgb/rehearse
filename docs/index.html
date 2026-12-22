@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rehearse: let AI agents do the work, and approve it before it's real</title>
+<meta name="description" content="Rehearse stages everything an AI agent does (files, database writes, API calls, emails) into one changeset you approve. Then it happens exactly once. Works with Claude, Cursor and any MCP app, and on GitHub pull requests.">
+<meta property="og:title" content="Rehearse: approve what your AI agent does before it's real">
+<meta property="og:description" content="One changeset instead of a popup for every tool call. Real results filled in at approval. Checks that nothing moved. Exactly once.">
+<meta property="og:image" content="https://dennisgbay22-rgb.github.io/rehearse/assets/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root{
+  --paper:#EEF1EF;--sheet:#FBFCFB;--ink:#14201C;--muted:#5B6864;--rule:#CFD8D4;
+  --wait:#B97A12;--go:#137347;--stop:#B0342B;--ref:#2C5A8F;
+  --serif:"Iowan Old Style","Charter","Sitka Text","Palatino Linotype",Palatino,Georgia,serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{background:var(--paper);color:var(--ink);font:17px/1.6 var(--sans);-webkit-text-size-adjust:100%}
+body{margin:0}
+a{color:var(--ref)}
+:focus-visible{outline:2px solid var(--ref);outline-offset:3px}
+.wrap{max-width:1060px;margin:0 auto;padding:0 28px}
+nav{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:22px 0;flex-wrap:wrap}
+.brand{font:600 21px/1 var(--serif);color:var(--ink);text-decoration:none;display:flex;align-items:center;gap:10px}
+.cue{width:11px;height:11px;border-radius:50%;background:var(--go);box-shadow:0 0 0 3px rgba(19,115,71,.16);display:inline-block}
+nav .links{display:flex;gap:20px;font-size:15px;flex-wrap:wrap}
+nav .links a{color:var(--ink);text-decoration:none}
+nav .links a:hover{text-decoration:underline}
+header.hero{padding:48px 0 24px}
+h1{font:400 clamp(38px,6.2vw,74px)/1.02 var(--serif);letter-spacing:-.015em;margin:0 0 22px;max-width:15ch}
+.lede{font-size:clamp(18px,2.1vw,21px);color:var(--ink);max-width:56ch;margin:0 0 30px}
+.lede em{font-style:normal;background:linear-gradient(transparent 62%,#E4ECF6 62%)}
+.ctas{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.btn{display:inline-block;padding:13px 22px;border-radius:7px;font-weight:600;text-decoration:none;font-size:16px}
+.btn.go{background:var(--go);color:#fff}
+.btn.go:hover{background:#0F5F3B}
+.btn.quiet{border:1px solid var(--ink);color:var(--ink)}
+.btn.quiet:hover{background:var(--sheet)}
+.small{font-size:14px;color:var(--muted)}
+.stage{margin:36px 0 10px;border:1px solid var(--rule);border-radius:10px;overflow:hidden;background:var(--sheet);box-shadow:0 30px 60px -40px rgba(20,32,28,.45)}
+.stage img{display:block;width:100%;height:auto}
+.caption{font-size:14px;color:var(--muted);margin:10px 0 0}
+section{padding:64px 0;border-top:1px solid var(--rule)}
+h2{font:400 clamp(28px,3.6vw,40px)/1.12 var(--serif);margin:0 0 14px;max-width:24ch}
+.intro{max-width:62ch;color:var(--ink);margin:0 0 34px}
+.ideas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:34px 48px}
+.idea h3{font:600 19px/1.3 var(--sans);margin:0 0 8px}
+.idea p{margin:0;color:#2A3833}
+code{font:14.5px/1.4 var(--mono);background:#E4ECF6;color:var(--ref);padding:1px 5px;border-radius:4px}
+pre{font:14px/1.55 var(--mono);background:var(--ink);color:#E8EEEB;padding:18px 20px;border-radius:8px;overflow:auto;margin:0 0 18px;white-space:pre-wrap;overflow-wrap:anywhere}
+pre .c{color:#8FA39B}
+table{border-collapse:collapse;width:100%;font-size:15.5px;background:var(--sheet);border:1px solid var(--rule);border-radius:8px;overflow:hidden}
+th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;background:#E6EBE8}
+td.y{color:var(--go);font-weight:600}
+td.n{color:var(--stop)}
+tr:last-child td{border-bottom:0}
+.cols{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:44px;align-items:start}
+.steps{margin:0;padding-left:22px}
+.steps li{margin-bottom:12px}
+.plans{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.plan{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:22px 20px;display:flex;flex-direction:column}
+.plan.featured{border:2px solid var(--go)}
+.plan h3{font:600 18px/1.2 var(--sans);margin:0 0 6px}
+.price{font:400 38px/1 var(--serif);margin:10px 0 4px}
+.price span{font:15px var(--sans);color:var(--muted)}
+.plan ul{padding-left:18px;margin:14px 0 20px;font-size:15px;flex:1}
+.plan li{margin-bottom:7px}
+.plan .btn{text-align:center}
+details{border-bottom:1px solid var(--rule);padding:14px 0}
+details summary{cursor:pointer;font-weight:600;font-size:17px}
+details p{margin:10px 0 0;max-width:70ch;color:#2A3833}
+footer{padding:40px 0 60px;border-top:1px solid var(--rule);font-size:14px;color:var(--muted)}
+footer a{color:var(--muted)}
+@media (max-width:860px){
+  .ideas,.cols{grid-template-columns:1fr}
+  .plans{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:560px){
+  .wrap{padding:0 18px}
+  .plans{grid-template-columns:1fr}
+  table{font-size:14px}
+  th,td{padding:9px 8px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <a class="brand" href="./"><span class="cue" aria-hidden="true"></span>Rehearse</a>
+    <div class="links">
+      <a href="demo.html">Live demo</a>
+      <a href="#github">GitHub</a>
+      <a href="#pricing">Pricing</a>
+      <a href="https://github.com/dennisgbay22-rgb/rehearse">Source</a>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <h1>Let AI agents do the work. Approve it before it's real.</h1>
+    <p class="lede">Your agent edits files, updates the database, calls Stripe and drafts the customer's email. With Rehearse it all happens in a dress rehearsal first: the agent sees its work as done, nothing real has changed, and you get <em>one changeset</em> to approve. Then exactly that happens, once, in the right order.</p>
+    <div class="ctas">
+      <a class="btn go" href="demo.html">Try it in your browser</a>
+      <a class="btn quiet" href="https://github.com/dennisgbay22-rgb/rehearse#try-it-in-two-minutes">Install in one command</a>
+    </div>
+    <p class="small">Free and local for personal use and public repositories. Works with Claude, Cursor and any app that uses MCP tools.</p>
+    <div class="stage"><img src="assets/demo.gif" width="1100" height="720" alt="The Rehearse review page: six staged changes; unticking the ticket unticks everything that uses it; changing the world stops the apply; after approval, placeholders show the real refund number and ticket link."></div>
+    <p class="caption">A real run: an agent refunded a customer and wrote to her. Unticking the ticket holds back everything that uses it. When the world changes underneath, nothing happens until you look. After approval, the placeholders in the email become the real refund number and ticket link.</p>
+  </header>
+
+  <section>
+    <h2>Approval popups make agents wait. Sandboxes throw the work away.</h2>
+    <p class="intro">Rehearse is the third way: the agent finishes the whole job against a stand-in world that answers consistently, and what you approve is applied for real.</p>
+    <table>
+      <tr><th></th><th>Approval popups</th><th>Dry-run sandboxes</th><th>Rehearse</th></tr>
+      <tr><td>The agent keeps working</td><td class="n">Stops at every call</td><td class="y">Yes</td><td class="y">Yes</td></tr>
+      <tr><td>You approve the job at once</td><td class="n">One popup per call</td><td>Nothing to approve</td><td class="y">One changeset</td></tr>
+      <tr><td>What you approved happens</td><td class="y">Yes</td><td class="n">Work is thrown away</td><td class="y">Yes, exactly once</td></tr>
+      <tr><td>Results that don't exist yet, like a new ticket's link</td><td>Agent waits for them</td><td class="n">Faked</td><td class="y">Real, filled in at approval</td></tr>
+      <tr><td>Checks nothing moved before applying</td><td class="n">No</td><td class="n">No</td><td class="y">Replays and compares</td></tr>
+      <tr><td>Setup</td><td>Per tool</td><td>Containers or VMs</td><td class="y">One command</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2>Four ideas, no magic</h2>
+    <p class="intro">Every piece is plain engineering you can read: pure Python with no dependencies, about five thousand lines, and an end-to-end test suite.</p>
+    <div class="ideas">
+      <div class="idea"><h3>Placeholders, not fake answers</h3><p>When a result doesn't exist yet, the agent gets a placeholder like <code>rh-k3j9xq2a.url</code> and copies it like any ID. At approval the real call runs, and the real value goes in before anything that uses it is sent, escaped for SQL, URLs, JSON and email.</p></div>
+      <div class="idea"><h3>The placeholders are the dependency map</h3><p>A change depends on another exactly when it contains that change's placeholder. Untick the ticket and the email that links to it unticks too. No analysis, just a text search.</p></div>
+      <div class="idea"><h3>Branch without waiting</h3><p>The agent can't see a refund's real amount yet, but it can say <code>when="rh-k3j9.amount &gt; 10000"</code>. The condition is checked with real values at approval, and the change happens or is skipped. When it truly needs a real result, it asks you, and keeps going after.</p></div>
+      <div class="idea"><h3>Approval never trusts the rehearsal</h3><p>Before anything happens: every file must be the version the agent started from, database statements are replayed in one real transaction and every answer must match, and everything the agent read is read again, twice, so clocks and tokens aren't mistaken for change.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="cols">
+      <div>
+        <h2>Safe by default, not by promise</h2>
+        <ul class="steps">
+          <li><strong>Secrets only go where they belong.</strong> The agent writes <code>${secret:STRIPE_KEY}</code>; Rehearse sends the value only to the hosts that key is bound to. The agent never sees it, and it's never stored.</li>
+          <li><strong>Bypasses aren't silent.</strong> Rehearse notes every file in the workspace when a session starts. Anything changed around it is shown at review.</li>
+          <li><strong>Typed tools still work.</strong> Placeholders fit integer, enum and pattern fields; the real values are checked against the tool's own schema before the call.</li>
+          <li><strong>Crashes leave a record.</strong> Each change is marked underway before it happens, web requests carry an <code>Idempotency-Key</code> and emails a fixed <code>Message-ID</code>. Nothing is done twice silently.</li>
+        </ul>
+      </div>
+      <div>
+        <pre><span class="c"># Claude Code: install, add, done</span>
+pipx install git+https://github.com/dennisgbay22-rgb/rehearse
+rehearse setup claude-code
+
+<span class="c"># Claude Desktop or Cursor</span>
+rehearse setup claude-desktop
+rehearse setup cursor
+
+<span class="c"># see it work first</span>
+rehearse demo</pre>
+        <p class="small">Claude Code's own file and shell tools are switched off for the project, so every change goes through Rehearse.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="github">
+    <div class="cols">
+      <div>
+        <h2>On GitHub, the pull request is the review</h2>
+        <p>Run your agent in GitHub Actions with Rehearse as its tool server, and its changeset lands on the pull request: a diagram of what depends on what, a box for every change, every diff, SQL statement, request and email. Untick a box and what uses it unticks too.</p>
+        <p>Approve with a comment, <code>/rehearse apply</code>, from anywhere, including the GitHub mobile app. It runs inside your own GitHub Actions with your own secrets, so there's no server, and your keys never leave your account. The receipt stays in the pull request's history.</p>
+        <p>On the Team plan, approval policies set how many people must approve each kind of change, and who may. Policies are read from the base branch, so a pull request can't loosen its own rules.</p>
+      </div>
+      <div>
+        <pre><span class="c"># .github/workflows/rehearse.yml</span>
+<span class="c"># (or run: rehearse github init)</span>
+on:
+  issue_comment:
+    types: [created, edited]
+jobs:
+  rehearse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: dennisgbay22-rgb/rehearse@v0
+        with:
+          license-key: ${{ secrets.REHEARSE_LICENSE_KEY }}
+          secrets: |
+            STRIPE_KEY@api.stripe.com
+        env:
+          STRIPE_KEY: ${{ secrets.STRIPE_KEY }}</pre>
+        <p class="small">Then end the agent's workflow with <code>mode: publish</code>. <a href="https://github.com/dennisgbay22-rgb/rehearse#on-github-pull-requests">The full setup</a></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="pricing">
+    <h2>Free to try. Priced for teams.</h2>
+    <p class="intro">Everything local is free for personal use, and everything on public repositories is free. Companies need a plan. Both plans start with a 7-day free trial.</p>
+    <div class="plans">
+      <div class="plan">
+        <h3>Free</h3>
+        <div class="price">$0</div>
+        <ul>
+          <li>The full local tool and review page</li>
+          <li>Unlimited rehearsals</li>
+          <li>GitHub on public repositories</li>
+          <li>Personal and noncommercial use</li>
+        </ul>
+        <a class="btn quiet" href="https://github.com/dennisgbay22-rgb/rehearse#try-it-in-two-minutes">Install</a>
+      </div>
+      <div class="plan">
+        <h3>Pro</h3>
+        <div class="price">$49<span> a month</span></div>
+        <ul>
+          <li>Up to 5 people</li>
+          <li>GitHub on private repositories</li>
+          <li>Approvals from the GitHub mobile app</li>
+          <li>Receipts in every pull request</li>
+          <li>Commercial use of the local tool</li>
+        </ul>
+        <a class="btn go" href="https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4">Start the free trial</a>
+      </div>
+      <div class="plan featured">
+        <h3>Team</h3>
+        <div class="price">$199<span> a month</span></div>
+        <ul>
+          <li>Your whole company, any number of people and repositories</li>
+          <li>Everything in Pro</li>
+          <li>Approval policies: how many approvers for each kind of change, and who</li>
+          <li>Budgets across agents</li>
+          <li>Priority support</li>
+        </ul>
+        <a class="btn go" href="https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj">Start the free trial</a>
+      </div>
+      <div class="plan">
+        <h3>Enterprise</h3>
+        <div class="price">Let's talk</div>
+        <ul>
+          <li>Self-hosted runners inside your network</li>
+          <li>Custom adapters for your systems</li>
+          <li>Support terms that fit your company</li>
+        </ul>
+        <a class="btn quiet" href="mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise">Write to us</a>
+      </div>
+    </div>
+    <p class="small" style="margin-top:16px">Prices in US dollars. Cancel any time from the customer portal; the trial is free if you cancel within 7 days.</p>
+  </section>
+
+  <section>
+    <h2>Questions</h2>
+    <details><summary>Does the agent know it's in a rehearsal?</summary><p>Yes, and that's the point. Its tools say what is staged, and it gets honest placeholders instead of invented answers. Nothing depends on fooling it, which is why the whole thing is small and predictable.</p></details>
+    <details><summary>What can Rehearse stage?</summary><p>Text files in a workspace, SQLite databases, web requests that change something (POST, PUT, PATCH, DELETE), email, and the write tools of any MCP server you put it in front of. Reads always happen for real.</p></details>
+    <details><summary>What if something changes while I'm reviewing?</summary><p>At approval, Rehearse checks every file, replays every database statement and reads again everything the agent read. If anything really changed, nothing happens and you see exactly what moved. You can still apply anyway.</p></details>
+    <details><summary>What if the agent needs a real result to decide what to do?</summary><p>It can attach a condition to a change, such as "only if the refund is over $100", which is checked with real values at approval. If it truly needs the value now, it asks you to apply one change early, and continues with the real result.</p></details>
+    <details><summary>Can the agent go around Rehearse?</summary><p>Only through tools Rehearse doesn't control. <code>rehearse setup claude-code</code> switches off Claude Code's own file and shell tools for the project, and Rehearse shows any file changed outside it at review, so a bypass is never silent.</p></details>
+    <details><summary>Where do my keys and data go?</summary><p>Nowhere new. Locally, everything stays on your computer. On GitHub, everything runs in your own Actions with your own secrets. Licence keys are checked with Polar, the payment provider, and if Polar can't be reached your work isn't blocked.</p></details>
+    <details><summary>Postgres?</summary><p>Not in this version; SQLite is. Postgres is next on the list.</p></details>
+  </section>
+
+  <footer>
+    <p>Rehearse is made by Dennis Norman Brown. <a href="https://github.com/dennisgbay22-rgb/rehearse">Source on GitHub</a>, licensed under the PolyForm Noncommercial License 1.0.0. Questions, licences and security reports: <a href="mailto:dennisgbay22@gmail.com">dennisgbay22@gmail.com</a>.</p>
+  </footer>
+</div>
+</body>
+</html>

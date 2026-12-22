@@ -1,0 +1,1196 @@
+"""A rehearsal: the stand-in world the agent works in, and the staged changeset the person reviews.
+
+Reads are real. Every change is staged, and the agent sees it as done: files and database writes through a private
+copy (read your own writes), actions whose results do not exist yet through references (core.py). Nothing here
+touches reality; applying.py does, after review.
+"""
+from __future__ import annotations
+
+import atexit
+import difflib
+import ipaddress
+import json
+import os
+import re
+import secrets
+import socket
+import sqlite3
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from . import __version__
+from .applying import Applying
+from .conditions import ConditionError, parse as parse_condition
+from .core import (APPLIED, as_text, APPLYING, DISCARDED, KINDS, MASK, PENDING, ROWS_KEEP, SECRET_HEADERS,
+                   SECRET_RE,
+                   SKIPPED, STAGED, TOKEN_RE, UNKNOWN, SecretError, Store, atomic_write, bases_in, fetch,
+                   fill_email, fill_request, fill_secrets, lookup, mask_secrets, new_token, ping_review, read_rows,
+                   refs_in, sha, split_ref, sql_escape, sqlite_authorizer, sqlite_ro, substitute)
+from .mcpclient import MCPClient, UpstreamError, result_value
+from .outside import compare as compare_scans, scan as scan_workspace
+from .schema import relax, validate
+
+MAX_FILE = 5 * 1024 * 1024
+ROWS_RETURN = 200        # rows shown to the agent
+SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
+WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
+TX_RE = re.compile(r"^\s*(begin|commit|end|rollback|savepoint|release|vacuum|attach|detach)\b", re.I)
+INSERT_RE = re.compile(r"\b(insert|replace)\s+(or\s+\w+\s+)?into\b", re.I)
+VOLATILE_RE = re.compile(r"\b(random|randomblob|datetime|date|time|julianday|strftime|unixepoch|changes|"
+                         r"last_insert_rowid|total_changes)\s*\(|\bcurrent_(timestamp|date|time)\b", re.I)
+READ_NAME = re.compile(r"^(get|list|search|read|describe|view|find|fetch|query|show|lookup|count|inspect|retrieve)"
+                       r"([_\-.]|$)", re.I)
+
+INSTRUCTIONS = """Rehearse stands between you and the real world. Reads are real. Changes you make (writing files, \
+database writes, web requests that change something, emails, and other tools' actions) are staged: you see them as \
+done, but they happen for real only after the user reviews and approves the changeset. Work through the whole task \
+as usual, with Rehearse's tools rather than your own file or shell tools. When a staged action's result does not \
+exist yet, you get a placeholder such as rh-k3j9xq2a. Use it exactly as given wherever you need that result \
+(rh-k3j9xq2a for its main ID, rh-k3j9xq2a.FIELD for a field such as .url, rh-k3j9xq2a._status for a web request's \
+HTTP status); it is replaced with the real value before anything that uses it is sent. To branch on a result you \
+can't see yet, give an action a condition, such as when="rh-k3j9xq2a.total > 100": it happens only if the condition \
+holds with the real values. If you truly need a real result before you can go on, call rehearse_apply_now. Secrets: \
+write ${secret:NAME} where a key belongs; Rehearse fills it in only for the hosts it belongs to, and you never see it. \
+When you finish, tell the user to run `rehearse review` to see and approve the changes."""
+
+CONDITION_HELP = ("Optional condition on earlier results, such as rh-k3j9xq2a.total > 100 or rh-k3j9xq2a._status == 404. "
+                  "The action happens only if it holds with the real values; otherwise it is skipped.")
+
+
+class ToolError(Exception):
+    pass
+
+
+def default_home():
+    return os.environ.get("REHEARSE_HOME") or os.path.join(os.path.expanduser("~"), ".rehearse")
+
+
+def _origin(url):
+    p = urllib.parse.urlsplit(url)
+    return (p.scheme.lower(), (p.hostname or "").lower(), p.port)
+
+
+class Session(Applying):
+    def __init__(self, home=None, workspace=None, sqlite=None, upstreams=None, upstream_env=None, budget=None,
+                 read_tools=(), write_tools=(), http=True, email=True, new=False, session_dir=None, review_port=0,
+                 start_review=True, log=None, secret_hosts=None, apply_now=True, watch_outside=True):
+        self.lock = threading.RLock()
+        self.log = log or (lambda msg: print("rehearse: " + msg, file=sys.stderr, flush=True))
+        self.home = os.path.abspath(home or default_home())
+        os.makedirs(os.path.join(self.home, "sessions"), mode=0o700, exist_ok=True)
+        self.http, self.email = http, email
+        self.read_tools, self.write_tools = set(read_tools), set(write_tools)
+        self.upstream_env = dict(upstream_env or {})
+        self.upstreams = {}
+        self.upstream_tools = {}
+        self.upstream_failed = {}
+        self._up_lock = threading.Lock()
+        self.secrets = dict(secret_hosts or {})
+        self.apply_now_enabled = apply_now
+        self._events = {}
+        self._scan_lock = threading.Lock()
+        self.protocol_version = "2025-06-18"
+        if session_dir:
+            self.dir = os.path.abspath(session_dir)
+            self.store = Store(self.dir)
+            self.state = self.store.load()
+            self._prepare_state()
+            self._after_load()
+        else:
+            root = os.path.realpath(workspace or os.getcwd())
+            if not os.path.isdir(root):
+                raise SystemExit("rehearse: the workspace %s is not a directory" % root)
+            db = os.path.abspath(sqlite) if sqlite else None
+            ups = {k: list(v) for k, v in (upstreams or {}).items()}
+            found = None if new else self._find_resumable(root, db, ups)
+            if found:
+                self.dir = found
+                self.store = Store(self.dir)
+                self.state = self.store.load()
+                self.state["budget"] = dict(budget or {})
+                self._after_load()
+                self.log("resuming the changeset in %s" % self.dir)
+            else:
+                sid = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
+                self.dir = os.path.join(self.home, "sessions", sid)
+                os.makedirs(self.dir, mode=0o700)
+                self.store = Store(self.dir)
+                self.state = {"version": 1, "session": sid, "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                              "workspace": root, "sqlite": db, "upstreams": ups, "budget": dict(budget or {}),
+                              "seq": 0, "units": {}, "tokens": {}, "reads": [],
+                              "sql": {"unit": None, "shadow": False, "base": None, "pending": []}}
+                self.save()
+        self.root = self.state["workspace"]
+        self.sqlite = self.state["sqlite"]
+        self.upstream_cmds = self.state.get("upstreams") or {}
+        self.state.setdefault("requests", [])
+        if watch_outside and not os.path.exists(os.path.join(self.dir, "manifest.json")):
+            threading.Thread(target=self._scan_baseline, daemon=True, name="rehearse-scan").start()
+        self.review = None
+        if start_review:
+            from .review import ReviewServer
+            self.review = ReviewServer(self, review_port)
+            self._publish()
+
+    # persistence
+
+    def _prepare_state(self):
+        """A hook for sessions loaded from elsewhere (a pull request) to fix up paths."""
+
+    def save(self):
+        self.store.save(self.state)
+
+    def _find_resumable(self, root, db, ups):
+        sessions = os.path.join(self.home, "sessions")
+        for sid in sorted(os.listdir(sessions), reverse=True):
+            path = os.path.join(sessions, sid, "state.json")
+            try:
+                with open(path, "rb") as f:
+                    st = json.loads(f.read().decode("utf-8"))
+            except (OSError, ValueError):
+                continue
+            if (st.get("workspace"), st.get("sqlite"), st.get("upstreams") or {}) != (root, db, ups):
+                continue
+            if not any(u["status"] in PENDING + (APPLYING,) for u in st.get("units", {}).values()):
+                return None
+            if ping_review(os.path.join(sessions, sid)):  # another Rehearse is serving it right now
+                return None
+            return os.path.join(sessions, sid)
+        return None
+
+    def _after_load(self):
+        """A crash while applying leaves a change marked 'applying': find out what happened, or say we don't know."""
+        changed = False
+        for u in self.state["units"].values():
+            if u["status"] != APPLYING:
+                continue
+            changed = True
+            if u["kind"] == "file":
+                path = os.path.join(self.state["workspace"], u["payload"]["path"])
+                current = sha(open(path, "rb").read()) if os.path.isfile(path) else None
+                if current == u["payload"].get("applying_hash"):
+                    u["status"] = APPLIED
+                    u["result"] = {"path": u["payload"]["path"], "sha256": current}
+                    continue
+                if current == u["payload"]["base"]:
+                    u["status"] = STAGED
+                    continue
+            u["status"] = UNKNOWN
+            u["error"] = ("Rehearse stopped while applying this, so it may or may not have happened. "
+                          "Check, then retry it or discard it.")
+        if changed:
+            self.save()
+
+    def _publish(self):
+        info = {"session": self.state["session"], "dir": self.dir, "url": self.review.url, "port": self.review.port,
+                "key": self.review.key, "pid": os.getpid(), "workspace": self.state["workspace"]}
+        data = json.dumps(info, indent=1).encode("utf-8")
+        atomic_write(os.path.join(self.dir, "server.json"), data)
+        current = os.path.join(self.home, "current.json")
+        atomic_write(current, data)
+
+        def cleanup():
+            try:
+                with open(current, "rb") as f:
+                    if json.loads(f.read()).get("pid") == os.getpid():
+                        os.unlink(current)
+            except (OSError, ValueError):
+                pass
+            try:
+                os.unlink(os.path.join(self.dir, "server.json"))
+            except OSError:
+                pass
+
+        atexit.register(cleanup)
+        self.log("review the changes with `rehearse review`, or open %s" % self.review.url)
+
+    # units
+
+    @property
+    def units(self):
+        return self.state["units"]
+
+    def _new_unit(self, kind, title, payload, token=False):
+        self.state["seq"] += 1
+        n = self.state["seq"]
+        now = time.time()
+        u = {"id": "u%d" % n, "n": n, "kind": kind, "title": title, "status": STAGED, "payload": payload,
+             "token": new_token() if token else None, "result": None, "error": None, "created": now, "updated": now}
+        self.units[u["id"]] = u
+        if u["token"]:
+            self.state["tokens"][u["token"]] = u["id"]
+        return u
+
+    def unit_refs(self, u):
+        """The base references a change's own content uses."""
+        k, p = u["kind"], u["payload"]
+        if k == "file":
+            return bases_in(self.store.blob(p["final_blob"])) if p.get("final_blob") else set()
+        if k == "db":
+            return bases_in([[s["sql"], s.get("params")] for s in p["statements"]])
+        return bases_in(p)
+
+    def deps(self, u):
+        """The changes whose results this one uses."""
+        out = set()
+        for base in self.unit_refs(u):
+            uid = self.state["tokens"].get(base)
+            if uid and uid != u["id"]:
+                out.add(uid)
+        return sorted(out, key=lambda i: self.units[i]["n"])
+
+    def _usage(self):
+        """How many changes of each kind are waiting for review."""
+        used = {}
+        for u in self.units.values():
+            if u["status"] not in PENDING + (APPLYING,):
+                continue
+            cls = KINDS[u["kind"]]
+            if u["kind"] == "db":
+                used[cls] = used.get(cls, 0) + sum(1 for s in u["payload"]["statements"] if s["kind"] == "write")
+            else:
+                used[cls] = used.get(cls, 0) + 1
+        return used
+
+    def _charge(self, cls):
+        limit = self.state["budget"].get(cls)
+        if limit is None:
+            return
+        used = self._usage().get(cls, 0)
+        if used >= limit:
+            raise ToolError("Budget reached: %d of %d %s changes are already waiting for review. The user can "
+                            "review and apply them, or allow more." % (used, limit, cls))
+
+    # references in what the agent sends
+
+    @staticmethod
+    def lookup_unit(u, path):
+        """A field of a change's real result. _status is a web request's HTTP status."""
+        if path == ["_status"]:
+            return u.get("http_status") is not None, u.get("http_status")
+        return lookup(u["result"], path)
+
+    def resolver(self):
+        """Resolve references from changes that are already applied."""
+        def resolve(ref):
+            base, path = split_ref(ref)
+            uid = self.state["tokens"].get(base)
+            if not uid or self.units[uid]["status"] != APPLIED:
+                return False, None
+            return self.lookup_unit(self.units[uid], path)
+        return resolve
+
+    def _check_refs(self, value):
+        """Check the references in the agent's input; references to applied changes with no such field are errors."""
+        for r in refs_in(value):
+            base, path = split_ref(r)
+            uid = self.state["tokens"].get(base)
+            if uid is None:
+                raise ToolError("%s is not a reference from this rehearsal. Use references exactly as given." % r)
+            u = self.units[uid]
+            if u["status"] == DISCARDED:
+                raise ToolError("%s refers to change #%d, which the user discarded, so it will never have a real "
+                                "value." % (r, u["n"]))
+            if u["status"] == SKIPPED:
+                raise ToolError("%s refers to change #%d, which was skipped because its condition did not hold."
+                                % (r, u["n"]))
+            if u["status"] == APPLIED and not self.lookup_unit(u, path)[0]:
+                raise ToolError("%s: change #%d is done, but its result has no field %s. Its result: %s"
+                                % (r, u["n"], ".".join(path) or "that can stand for it",
+                                   json.dumps(u["result"], ensure_ascii=False)[:600]))
+
+    def _fill(self, value, escape=None):
+        self._check_refs(value)
+        return substitute(value, self.resolver(), escape)[0]
+
+    def _pending_bases(self, value):
+        return sorted({split_ref(r)[0] for r in refs_in(value)})
+
+    def _staged_text(self, u, fields=None):
+        t = u["token"]
+        lines = ["Staged as change #%d. Its result will be %s." % (u["n"], t),
+                 "The result does not exist yet. Use %s wherever you need it: %s stands for its main ID, and "
+                 "%s.FIELD for a field of its result (for example %s.id or %s.url). The real values are filled in "
+                 "before anything that uses them is sent." % (t, t, t, t, t)]
+        if fields:
+            lines.append("Fields it returns: " + ", ".join("%s.%s" % (t, f) for f in fields))
+        lines.append("What it does when approved: %s" % u["title"])
+        return "\n".join(lines)
+
+    def _stage_answer(self, bases):
+        lines = []
+        for b in bases:
+            u = self.units[self.state["tokens"][b]]
+            lines.append("%s stands for the result of change #%d (%s). That change is staged and has not happened "
+                         "yet, so it cannot be looked up for real." % (b, u["n"], u["title"]))
+            if u["kind"] in ("web", "tool", "email"):
+                lines.append("What will be sent: " + json.dumps(self._detail(u), ensure_ascii=False)[:2000])
+        lines.append("Keep using the reference; it becomes the real value when the change is applied.")
+        return "\n".join(lines)
+
+    def _record_read(self, r):
+        reads = self.state["reads"]
+        if r["source"] == "file":
+            r["key"] = "file:" + r["path"]
+        else:
+            r["key"] = r["source"] + ":" + sha(json.dumps({k: v for k, v in r.items() if k in (
+                "server", "method", "url", "headers", "body", "tool", "args", "sql", "params")}, sort_keys=True,
+                default=str))[:16]
+        if r["source"] == "file" and any(x["key"] == r["key"] for x in reads):
+            return  # the first read is what the agent's view rests on
+        if "value" in r:  # kept beside the state, so the state file stays small
+            r["value_blob"] = self.store.put_blob(json.dumps(r.pop("value"), ensure_ascii=False, default=str))
+        reads[:] = [x for x in reads if x["key"] != r["key"]]
+        reads.append(r)
+        if len(reads) > 500:
+            del reads[:len(reads) - 500]
+
+    # the MCP side
+
+    def initialize(self, params):
+        pv = params.get("protocolVersion") or self.protocol_version
+        self.protocol_version = pv
+        if self.upstream_cmds:  # start them in the background, so this answer is not held up
+            threading.Thread(target=self._ensure_upstreams, daemon=True, name="rehearse-upstreams").start()
+        return {"protocolVersion": pv, "capabilities": {"tools": {"listChanged": False}},
+                "serverInfo": {"name": "rehearse", "version": __version__}, "instructions": INSTRUCTIONS}
+
+    def _ensure_upstreams(self, names=None):
+        """Start the servers Rehearse stands in front of, and start again any that stopped."""
+        with self._up_lock:
+            return self._start_upstreams(names)
+
+    def _start_upstreams(self, names):
+        builtin = {t["name"] for t in self.builtin_specs()}
+        started = False
+        for name, cmd in self.upstream_cmds.items():
+            if names is not None and name not in names:
+                continue
+            if name in self.upstreams:
+                if self.upstreams[name].proc.poll() is None:
+                    continue
+                self.log("%s stopped; starting it again" % name)
+                del self.upstreams[name]
+            failed = self.upstream_failed.get(name)
+            if failed and time.time() - failed[0] < 30:
+                continue  # it failed moments ago: don't hold every call up trying again
+            env = os.environ.copy()
+            env.update({k: str(v) for k, v in (self.upstream_env.get(name) or {}).items()})
+            try:
+                up = MCPClient(cmd, env=env, roots=[self.root])
+                up.start(self.protocol_version, timeout=60)
+            except (UpstreamError, OSError) as e:
+                self.upstream_failed[name] = (time.time(), str(e))
+                self.log("could not start %s (%s): %s" % (name, " ".join(cmd), e))
+                continue
+            self.upstream_failed.pop(name, None)
+            self.upstreams[name] = up
+            started = True
+        if started:
+            self.upstream_tools = {}
+            for name, up in self.upstreams.items():
+                for t in up.tools:
+                    exposed = t["name"]
+                    if exposed in builtin or exposed in self.upstream_tools:
+                        exposed = re.sub(r"[^A-Za-z0-9_\-]", "_", "%s_%s" % (name, t["name"]))[:64]
+                    spec = {k: v for k, v in t.items() if k != "outputSchema"}
+                    spec["name"] = exposed
+                    original = t.get("inputSchema") or {"type": "object", "properties": {}}
+                    entry = {"server": name, "spec": spec, "upstream_name": t["name"], "schema": original,
+                             "output": (t.get("outputSchema") or {}).get("properties") or {}}
+                    relaxed = relax(original)
+                    if not self._is_read_tool(entry):
+                        relaxed = dict(relaxed, properties=dict(relaxed.get("properties") or {},
+                                                                rehearse_when={"type": "string",
+                                                                               "description": CONDITION_HELP}))
+                    spec["inputSchema"] = relaxed
+                    self.upstream_tools[exposed] = entry
+        return self.upstreams
+
+    def upstream(self, name):
+        self._ensure_upstreams([name])
+        if name not in self.upstreams:
+            why = self.upstream_failed.get(name, (0, "unknown reason"))[1]
+            raise UpstreamError("the server %s could not be started: %s" % (name, why))
+        return self.upstreams[name]
+
+    def _is_read_tool(self, entry):
+        names = {entry["upstream_name"], entry["spec"]["name"], "%s.%s" % (entry["server"], entry["upstream_name"])}
+        if names & self.write_tools:
+            return False
+        if names & self.read_tools:
+            return True
+        ann = entry["spec"].get("annotations") or {}
+        if ann.get("readOnlyHint") is True:
+            return True
+        if ann.get("readOnlyHint") is False or ann.get("destructiveHint") is True:
+            return False
+        return bool(READ_NAME.match(entry["upstream_name"]))
+
+    def builtin_specs(self):
+        def tool(name, desc, props, required=(), read=False):
+            spec = {"name": name, "description": desc,
+                    "inputSchema": {"type": "object", "properties": props, "required": list(required)}}
+            if read:
+                spec["annotations"] = {"readOnlyHint": True}
+            return spec
+
+        s = {"type": "string"}
+        specs = [
+            tool("read_file", "Read a text file in the workspace. You see your own staged changes.",
+                 {"path": s}, ["path"], read=True),
+            tool("write_file", "Create or overwrite a text file in the workspace (staged until the user approves).",
+                 {"path": s, "content": s}, ["path", "content"]),
+            tool("edit_file", "Replace one exact occurrence of old_text with new_text in a file (staged).",
+                 {"path": s, "old_text": s, "new_text": s}, ["path", "old_text", "new_text"]),
+            tool("list_directory", "List a directory in the workspace, including your staged changes.",
+                 {"path": s}, read=True),
+            tool("delete_file", "Delete a file in the workspace (staged).", {"path": s}, ["path"]),
+        ]
+        if self.sqlite:
+            specs.append(tool("sql", "Run one SQL statement on the SQLite database. Reads are real; writes are "
+                                     "staged, you see their effect, and they are applied together as one "
+                                     "transaction when the user approves. Pass values, including references, in "
+                                     "params rather than inside the SQL text.",
+                              {"sql": s, "params": {"type": "array", "items": {}}}, ["sql"]))
+        if self.http:
+            desc = ("Make an HTTP request. GET, HEAD and OPTIONS are real; POST, PUT, PATCH and DELETE are staged "
+                    "until the user approves.")
+            if self.secrets:
+                desc += (" Secrets: write ${secret:NAME} in a header, the URL or the body; Rehearse fills it in only "
+                         "for its hosts, and you never see the value. Available: " + "; ".join(
+                             "${secret:%s} for %s" % (n, ", ".join(h)) for n, h in sorted(self.secrets.items())) + ".")
+            specs.append(tool("http_request", desc,
+                              {"method": s, "url": s, "headers": {"type": "object"}, "body": {},
+                               "when": {"type": "string", "description": CONDITION_HELP},
+                               "accept_status": {"type": "array", "items": {"type": "integer"},
+                                                 "description": "HTTP statuses of 400 and above that still count "
+                                                                "as done, such as [404, 409]."}}, ["url"]))
+        if self.email:
+            specs.append(tool("send_email", "Send an email (staged until the user approves).",
+                              {"to": {"type": ["string", "array"]}, "subject": s, "body": s,
+                               "cc": {"type": ["string", "array"]}, "bcc": {"type": ["string", "array"]},
+                               "when": {"type": "string", "description": CONDITION_HELP}},
+                              ["to", "subject", "body"]))
+        specs.append(tool("rehearse_status", "Summarise the changes staged so far.", {}, read=True))
+        if self.apply_now_enabled:
+            specs.append(tool("rehearse_apply_now",
+                              "Ask the user to apply some staged changes now, because you need their real results "
+                              "before you can go on. Use it only when a condition (when=...) can't express what "
+                              "you need. It waits up to about 45 seconds for the user's answer; call it again with "
+                              "the same changes to keep waiting.",
+                              {"changes": {"type": "array", "items": {"type": "integer"},
+                                           "description": "The change numbers, such as [3]."},
+                               "reason": {"type": "string", "description": "Why you need them now, for the user."}},
+                              ["changes", "reason"]))
+        return specs
+
+    def tool_specs(self):
+        self._ensure_upstreams()
+        return self.builtin_specs() + [e["spec"] for e in self.upstream_tools.values()]
+
+    def call(self, name, args):
+        if name == "rehearse_apply_now" and self.apply_now_enabled:
+            try:
+                return {"content": [{"type": "text", "text": self._apply_now(args or {})}]}
+            except ToolError as e:
+                return {"content": [{"type": "text", "text": str(e)}], "isError": True}
+        with self.lock:
+            try:
+                if name in {t["name"] for t in self.builtin_specs()}:
+                    out = getattr(self, "tool_" + name)(**(args or {}))
+                else:
+                    self._ensure_upstreams()
+                    if name not in self.upstream_tools:
+                        raise ToolError("unknown tool: %s" % name)
+                    out = self._proxy(name, args or {})
+            except TypeError as e:
+                return {"content": [{"type": "text", "text": "bad arguments for %s: %s" % (name, e)}], "isError": True}
+            except (ToolError, UpstreamError) as e:
+                return {"content": [{"type": "text", "text": str(e)}], "isError": True}
+            if isinstance(out, str):
+                return {"content": [{"type": "text", "text": out}]}
+            return out
+
+    # files
+
+    def _rel(self, path, allow_root=False):
+        if not isinstance(path, str) or not path.strip():
+            raise ToolError("give a path")
+        if TOKEN_RE.search(path):
+            raise ToolError("a file path cannot contain a reference; choose a fixed name")
+        p = path.strip()
+        if p.startswith("file://"):
+            p = urllib.parse.unquote(p[7:])
+        real = os.path.realpath(p if os.path.isabs(p) else os.path.join(self.root, p))
+        nr, root = os.path.normcase(real), os.path.normcase(self.root)
+        if nr != root and not nr.startswith(root.rstrip(os.sep) + os.sep):
+            raise ToolError("%s is outside the workspace (%s)" % (path, self.root))
+        if self._is_ours(real):
+            raise ToolError("%s belongs to Rehearse itself" % path)
+        rel = os.path.relpath(real, self.root).replace(os.sep, "/")
+        if rel == ".":
+            if allow_root:
+                return "."
+            raise ToolError("give a file path, not the workspace itself")
+        return rel
+
+    def _is_ours(self, real):
+        """Rehearse's own folder (its changesets and the review page's key) is never part of the workspace."""
+        home = os.path.normcase(os.path.realpath(self.home))
+        nr = os.path.normcase(real)
+        return nr == home or nr.startswith(home.rstrip(os.sep) + os.sep)
+
+    def _real_bytes(self, rel):
+        path = os.path.join(self.root, rel)
+        if os.path.isdir(path):
+            raise ToolError("%s is a directory" % rel)
+        if not os.path.isfile(path):
+            return None
+        if os.path.getsize(path) > MAX_FILE:
+            raise ToolError("%s is larger than %d MB" % (rel, MAX_FILE // 1048576))
+        with open(path, "rb") as f:
+            return f.read()
+
+    @staticmethod
+    def _decode(data, rel):
+        try:
+            return data.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ToolError("%s is not a UTF-8 text file; rehearse handles text files" % rel)
+
+    def _staged_file(self, rel):
+        found = [u for u in self.units.values() if u["kind"] == "file" and u["payload"]["path"] == rel
+                 and u["status"] in PENDING]
+        return max(found, key=lambda u: u["n"]) if found else None
+
+    def _file_view(self, rel):
+        u = self._staged_file(rel)
+        if u:
+            fb = u["payload"]["final_blob"]
+            return (True, self.store.blob(fb)) if fb else (False, None)
+        data = self._real_bytes(rel)
+        if data is None:
+            return False, None
+        return True, self._decode(data, rel)
+
+    def _file_unit(self, rel):
+        u = self._staged_file(rel)
+        if u:
+            return u
+        self._charge("files")
+        data = self._real_bytes(rel)
+        base = self._decode(data, rel) if data is not None else None
+        return self._new_unit("file", rel, {"path": rel, "base": sha(data), "final_blob": None, "writes": 0,
+                                            "base_blob": self.store.put_blob(base) if base is not None else None})
+
+    def _set_final(self, u, content):
+        p = u["payload"]
+        p["final_blob"] = self.store.put_blob(content) if content is not None else None
+        p["writes"] += 1
+        u["updated"] = time.time()
+        same = p["final_blob"] == p["base_blob"] if p["base_blob"] else (content is None and p["base"] is None)
+        if same:  # back to what reality has: nothing to stage
+            u["status"] = DISCARDED
+        self.save()
+        return not same
+
+    def tool_read_file(self, path):
+        rel = self._rel(path)
+        u = self._staged_file(rel)
+        if u:
+            if not u["payload"]["final_blob"]:
+                raise ToolError("%s does not exist (you deleted it in this rehearsal)" % rel)
+            return self.store.blob(u["payload"]["final_blob"])
+        data = self._real_bytes(rel)
+        if data is None:
+            raise ToolError("%s: no such file" % rel)
+        text = self._decode(data, rel)
+        self._record_read({"source": "file", "path": rel, "hash": sha(data), "blob": self.store.put_blob(text)})
+        self.save()
+        return text
+
+    def tool_write_file(self, path, content):
+        rel = self._rel(path)
+        if not isinstance(content, str):
+            raise ToolError("content must be text")
+        content = self._fill(content)
+        u = self._file_unit(rel)
+        if self._set_final(u, content):
+            return "Wrote %s (%d characters). Staged as change #%d." % (rel, len(content), u["n"])
+        return "Wrote %s; it is now the same as the real file, so nothing is staged for it." % rel
+
+    def tool_edit_file(self, path, old_text, new_text):
+        rel = self._rel(path)
+        exists, text = self._file_view(rel)
+        if not exists:
+            raise ToolError("%s: no such file" % rel)
+        if not old_text:
+            raise ToolError("old_text is empty")
+        count = text.count(old_text)
+        if count == 0:
+            raise ToolError("old_text was not found in %s" % rel)
+        if count > 1:
+            raise ToolError("old_text appears %d times in %s; include more of the surrounding text" % (count, rel))
+        new_text = self._fill(new_text)
+        u = self._file_unit(rel)
+        if self._set_final(u, text.replace(old_text, new_text, 1)):
+            return "Edited %s. Staged as change #%d." % (rel, u["n"])
+        return "Edited %s; it is now the same as the real file, so nothing is staged for it." % rel
+
+    def tool_delete_file(self, path):
+        rel = self._rel(path)
+        exists, _ = self._file_view(rel)
+        if not exists:
+            raise ToolError("%s: no such file" % rel)
+        u = self._file_unit(rel)
+        if self._set_final(u, None):
+            return "Deleted %s. Staged as change #%d." % (rel, u["n"])
+        return "Deleted %s; it never existed for real, so nothing is staged for it." % rel
+
+    def tool_list_directory(self, path="."):
+        rel = self._rel(path, allow_root=True)
+        real_dir = self.root if rel == "." else os.path.join(self.root, rel)
+        entries = {}
+        if os.path.isdir(real_dir):
+            for name in os.listdir(real_dir):
+                if self._is_ours(os.path.realpath(os.path.join(real_dir, name))):
+                    continue
+                entries[name] = os.path.isdir(os.path.join(real_dir, name))
+        elif os.path.exists(real_dir):
+            raise ToolError("%s is not a directory" % rel)
+        prefix = "" if rel == "." else rel + "/"
+        seen = False
+        for u in sorted((u for u in self.units.values() if u["kind"] == "file" and u["status"] in PENDING),
+                        key=lambda u: u["n"]):
+            p = u["payload"]["path"]
+            if not p.startswith(prefix):
+                continue
+            first, sep, _ = p[len(prefix):].partition("/")
+            if sep:
+                if u["payload"]["final_blob"]:
+                    entries[first] = True
+                    seen = True
+            elif u["payload"]["final_blob"]:
+                entries[first] = False
+                seen = True
+            else:
+                entries.pop(first, None)
+        if not os.path.isdir(real_dir) and not seen:
+            raise ToolError("%s: no such directory" % rel)
+        return "\n".join(sorted(n + ("/" if d else "") for n, d in entries.items())) or "(empty)"
+
+    # the database
+
+    def _shadow(self):
+        return os.path.join(self.dir, "shadow.db")
+
+    def _probe(self, path, sql, params):
+        """Run a statement on a read-only connection. If SQLite refuses because it writes, it is a write."""
+        conn = sqlite_ro(path)
+        try:
+            cols, rows, digest, n = read_rows(conn.execute(sql, params))
+            return "read", cols, rows, digest, n
+        except sqlite3.OperationalError as e:
+            msg = str(e).lower()
+            if "readonly" in msg or "read-only" in msg:
+                return "write", None, None, None, 0
+            raise ToolError("SQL error: %s" % e)
+        except (sqlite3.DatabaseError, sqlite3.ProgrammingError, ValueError, OverflowError) as e:
+            raise ToolError("SQL error: %s" % e)
+        finally:
+            conn.close()
+
+    def _make_shadow(self):
+        st = self.state["sql"]
+        shadow = self._shadow()
+        if os.path.exists(shadow):
+            os.unlink(shadow)
+        if os.path.exists(self.sqlite):
+            src, dst = sqlite_ro(self.sqlite), sqlite3.connect(shadow)
+            src.backup(dst)
+            src.close()
+            dst.close()
+            st["base"] = "present"
+        else:
+            sqlite3.connect(shadow).close()
+            st["base"] = "absent"
+        st["shadow"] = True
+
+    def _reset_sql(self):
+        """After the database's changes are applied or discarded, reads go back to the real database."""
+        self.state["sql"] = {"unit": None, "shadow": False, "base": None, "pending": []}
+        try:
+            os.unlink(self._shadow())
+        except OSError:
+            pass
+
+    def _db_unit(self):
+        st = self.state["sql"]
+        u = self.units.get(st["unit"]) if st["unit"] else None
+        if u is None or u["status"] not in PENDING:
+            u = self._new_unit("db", "Database changes", {"database": self.sqlite, "base": st["base"],
+                                                          "statements": st["pending"]})
+            st["pending"] = []
+            st["unit"] = u["id"]
+            for r in self.state["reads"]:  # the reads so far are replayed as part of this transaction
+                if r["source"] == "sql" and not r.get("unit"):
+                    r["unit"] = u["id"]
+        return u
+
+    def _rows_json(self, cols, rows, n):
+        return json.dumps({"columns": cols, "rows": rows[:ROWS_RETURN], "total": n, "truncated": n > ROWS_RETURN},
+                          default=str, ensure_ascii=False)
+
+    def tool_sql(self, sql, params=None):
+        if not self.sqlite:
+            raise ToolError("no database is configured; start rehearse with --sqlite PATH")
+        if not isinstance(sql, str) or not sql.strip():
+            raise ToolError("give one SQL statement")
+        if TX_RE.match(sql):
+            raise ToolError("Transaction statements, VACUUM, ATTACH and DETACH are not needed here: every change "
+                            "is staged, and the database's changes are applied together as one transaction.")
+        sql = self._fill(sql, sql_escape)
+        params = self._fill(params if params is not None else [])
+        if not isinstance(params, (list, dict)):
+            raise ToolError("params must be a list (or an object for named parameters)")
+        st = self.state["sql"]
+        if not st["shadow"] and not os.path.exists(self.sqlite):
+            self._make_shadow()
+        target = self._shadow() if st["shadow"] else self.sqlite
+        kind, cols, rows, digest, n = self._probe(target, sql, params)
+        volatile = bool(VOLATILE_RE.search(sql))
+        if kind == "read":
+            stmt = {"kind": "read", "sql": sql, "params": params, "rows": rows if n <= ROWS_KEEP else None,
+                    "rows_hash": digest, "nrows": n, "volatile": volatile}
+            u = self.units.get(st["unit"]) if st["unit"] else None
+            if u is not None and u["status"] in PENDING:
+                u["payload"]["statements"].append(stmt)
+            else:
+                st["pending"].append(stmt)
+                if not st["shadow"]:
+                    self._record_read({"source": "sql", "sql": sql, "params": params, "rows_hash": digest,
+                                       "nrows": n, "rows": rows[:50], "volatile": volatile})
+            self.save()
+            return self._rows_json(cols, rows, n)
+        self._charge("sql")
+        if not st["shadow"]:
+            self._make_shadow()
+        conn = sqlite3.connect(self._shadow(), isolation_level=None, timeout=10)
+        conn.set_authorizer(sqlite_authorizer)
+        try:
+            cur = conn.execute(sql, params)
+            cols, rows, digest, n = read_rows(cur)  # INSERT ... RETURNING gives rows back
+            rowcount, lastrowid = cur.rowcount, cur.lastrowid
+        except (sqlite3.DatabaseError, sqlite3.ProgrammingError, ValueError, OverflowError) as e:
+            raise ToolError("SQL error: %s" % e)
+        finally:
+            conn.close()
+        u = self._db_unit()
+        inserted = lastrowid if INSERT_RE.search(sql) and rowcount and rowcount > 0 else None
+        stmt = {"kind": "write", "sql": sql, "params": params, "rowcount": rowcount, "lastrowid": inserted,
+                "volatile": volatile}
+        if cols:
+            stmt.update({"rows": rows if n <= ROWS_KEEP else None, "rows_hash": digest, "nrows": n})
+        u["payload"]["statements"].append(stmt)
+        u["updated"] = time.time()
+        self.save()
+        note = ("Staged as change #%d; the database's changes are applied together as one transaction." % u["n"])
+        if cols:
+            return self._rows_json(cols, rows, n) + "\n" + note
+        text = "OK: %d row(s) changed" % max(rowcount, 0)
+        if inserted is not None:
+            text += ", new row id %s" % inserted
+        return text + ". " + note
+
+    # the web
+
+    def _points_at_review(self, url):
+        """Does this address reach Rehearse's own review page, by any name for this machine?"""
+        if not self.review:
+            return False
+        p = urllib.parse.urlsplit(url)
+        try:
+            port = p.port or (443 if p.scheme == "https" else 80)
+        except ValueError:
+            return False
+        if port != self.review.port:
+            return False
+        try:
+            infos = socket.getaddrinfo(p.hostname or "", port, proto=socket.IPPROTO_TCP)
+        except (OSError, UnicodeError):
+            return False
+        for info in infos:
+            ip = ipaddress.ip_address(info[4][0].split("%")[0])
+            mapped = getattr(ip, "ipv4_mapped", None)
+            if ip.is_loopback or ip.is_unspecified or (mapped is not None and mapped.is_loopback):
+                return True
+        return False
+
+    def _condition(self, when):
+        """Check a condition's form now; it is evaluated with the real values when its change is applied."""
+        if when is None or when == "":
+            return None
+        try:
+            parse_condition(when)
+        except ConditionError as e:
+            raise ToolError(str(e))
+        self._check_refs(when)
+        return when
+
+    def _send_form(self, req):
+        """The request as it is sent: secret values in, for their hosts only."""
+        try:
+            return fill_secrets(req, self.secrets)
+        except SecretError as e:
+            raise ToolError(str(e))
+
+    def tool_http_request(self, url, method="GET", headers=None, body=None, when=None, accept_status=None):
+        method = (method or "GET").upper()
+        if method not in SAFE_METHODS + WRITE_METHODS:
+            raise ToolError("unsupported method %s" % method)
+        if not isinstance(url, str) or not url.lower().startswith(("http://", "https://")):
+            raise ToolError("the url must start with http:// or https://")
+        if headers is not None and not isinstance(headers, dict):
+            raise ToolError("headers must be an object")
+        for k, v in (headers or {}).items():
+            if any(c in str(k) + str(v) for c in "\r\n\0"):
+                raise ToolError("header %s contains a line break, which HTTP does not allow" % k)
+        if accept_status is not None and (not isinstance(accept_status, list) or not all(
+                isinstance(x, int) and 400 <= x <= 599 for x in accept_status)):
+            raise ToolError("accept_status is a list of HTTP statuses from 400 to 599, such as [404, 409]")
+        req = {"method": method, "url": url, "headers": {str(k): str(v) for k, v in (headers or {}).items()},
+               "body": body}
+        self._check_refs(req)
+        req = fill_request(req, self.resolver())[0]
+        if self._points_at_review(req["url"]):
+            raise ToolError("Rehearse's own review page cannot be reached from here.")
+        if method in SAFE_METHODS:
+            if when:
+                raise ToolError("conditions are for changes; a read happens now")
+            pending = self._pending_bases(req)
+            if pending:
+                return self._stage_answer(pending)
+            sent = self._send_form(req)
+            try:
+                status, _, text, parsed = fetch(method, sent["url"], sent["headers"], sent["body"])
+            except (urllib.error.URLError, OSError, ValueError) as e:
+                raise ToolError("request failed: %s" % mask_secrets(str(e), self.secrets))
+            masked = mask_secrets(text, self.secrets)
+            if masked != text:
+                text = masked
+                try:
+                    parsed = json.loads(text) if parsed is not None else None
+                except ValueError:
+                    parsed = None
+            self._record_read({"source": "web", "method": method, "url": req["url"], "headers": req["headers"],
+                               "body": req["body"], "status": status,
+                               "value": parsed if parsed is not None else text[:100000]})
+            self.save()
+            out = "HTTP %d\n%s" % (status, text[:50000])
+            same = [u for u in self.units.values() if u["kind"] == "web" and u["status"] in PENDING
+                    and _origin(u["payload"]["url"]) == _origin(req["url"])]
+            if same:
+                out += ("\n\n[Rehearse: this answer is from the real world, so it does not include your %d staged "
+                        "change(s) to this site (%s). They happen when the user approves.]"
+                        % (len(same), ", ".join("#%d %s" % (u["n"], u["title"]) for u in same[:5])))
+            return out
+        if not self._pending_bases(req):
+            self._send_form(req)  # a secret that may not go there is refused now, not after approval
+        req["when"] = self._condition(when)
+        if accept_status:
+            req["accept_status"] = accept_status
+        self._charge("web")
+        u = self._new_unit("web", "%s %s" % (method, req["url"]), req, token=True)
+        self.save()
+        return self._staged_text(u)
+
+    # email
+
+    def tool_send_email(self, to, subject, body, cc=None, bcc=None, when=None):
+        def addrs(v):
+            if v is None:
+                return []
+            items = [v] if isinstance(v, str) else list(v)
+            return [a.strip() for item in items for a in str(item).split(",") if a.strip()]
+
+        msg = {"to": addrs(to), "cc": addrs(cc), "bcc": addrs(bcc), "subject": str(subject), "body": str(body)}
+        self._check_refs(msg)
+        msg = fill_email(msg, self.resolver())[0]
+        if not msg["to"]:
+            raise ToolError("give at least one recipient")
+        msg["when"] = self._condition(when)
+        self._charge("email")
+        u = self._new_unit("email", "Email to %s: %s" % (", ".join(msg["to"]), msg["subject"]), msg, token=True)
+        self.save()
+        return "Email to %s staged as change #%d. It is sent only when the user approves the changeset." % (
+            ", ".join(msg["to"]), u["n"])
+
+    def tool_rehearse_status(self):
+        pending = [u for u in self.units.values() if u["status"] in PENDING]
+        if not pending:
+            outside = self.outside_changes()
+            if outside:
+                return ("Nothing is staged, but %d file(s) changed outside Rehearse since the session started (%s)."
+                        % (len(outside), ", ".join(o["path"] for o in outside[:5])))
+            return "Nothing is staged."
+        counts = {}
+        for u in pending:
+            counts[u["kind"]] = counts.get(u["kind"], 0) + 1
+        names = {"file": ("file", "files"), "db": ("database transaction", "database transactions"),
+                 "web": ("web request", "web requests"), "email": ("email", "emails"),
+                 "tool": ("tool action", "tool actions")}
+        parts = ", ".join("%d %s" % (counts[k], names[k][counts[k] != 1]) for k in names if k in counts)
+        text = ("%d change%s staged (%s). Nothing has happened for real yet. When the task is done, tell the user "
+                "to run `rehearse review` to see and approve them." % (
+                    len(pending), " is" if len(pending) == 1 else "s are", parts))
+        outside = self.outside_changes()
+        if outside:
+            text += ("\nRehearse also noticed %d file(s) changed outside it since the session started (%s). Those "
+                     "changes are real already and not part of the changeset. If you changed them with your own "
+                     "tools, redo the change with Rehearse's tools instead." % (
+                         len(outside), ", ".join(o["path"] for o in outside[:5])))
+        return text
+
+    # any other server
+
+    def _proxy(self, name, args):
+        entry = self.upstream_tools[name]
+        args = dict(args)
+        when = args.pop("rehearse_when", None)
+        self._check_refs(args)
+        args = substitute(args, self.resolver())[0]
+        problems = validate(args, entry["schema"], wildcard=True)
+        clear = [m for kind, m in problems if kind in ("type", "required")]
+        if clear:
+            raise ToolError("These arguments don't fit %s: %s" % (entry["upstream_name"], "; ".join(clear)))
+        if self._is_read_tool(entry):
+            pending = self._pending_bases(args)
+            if pending:
+                return self._stage_answer(pending)
+            res = self.upstream(entry["server"]).call(entry["upstream_name"], args)
+            if not res.get("isError"):
+                self._record_read({"source": "tool", "server": entry["server"], "tool": entry["upstream_name"],
+                                   "args": args, "value": result_value(res)})
+                self.save()
+                same = [u for u in self.units.values() if u["kind"] == "tool" and u["status"] in PENDING
+                        and u["payload"]["server"] == entry["server"]]
+                if same:
+                    res = dict(res)
+                    res["content"] = list(res.get("content") or []) + [{"type": "text", "text": (
+                        "[Rehearse: this answer is from the real world, so it does not include your %d staged "
+                        "change(s) on this server (%s). They happen when the user approves.]"
+                        % (len(same), ", ".join("#%d %s" % (u["n"], u["title"]) for u in same[:5])))}]
+            return res
+        when = self._condition(when)
+        self._charge("tools")
+        u = self._new_unit("tool", "%s %s" % (entry["upstream_name"], json.dumps(args, ensure_ascii=False)[:120]),
+                           {"server": entry["server"], "tool": entry["upstream_name"], "args": args, "when": when},
+                           token=True)
+        self.save()
+        text = self._staged_text(u, sorted(entry["output"]))
+        loose = [m for kind, m in problems if kind == "limit"]
+        if loose:
+            text += "\nNote: the tool may refuse this when it is applied: " + "; ".join(loose)
+        return text
+
+    # what the review page shows
+
+    def _detail(self, u):
+        k, p = u["kind"], u["payload"]
+        if k == "file":
+            key = (u["id"], p.get("base_blob"), p.get("final_blob"))
+            cache = self.__dict__.setdefault("_diffs", {})
+            if key not in cache:
+                cache[key] = self._file_detail(p)
+            return cache[key]
+        return self._other_detail(u)
+
+    def _file_detail(self, p):
+        if True:
+            base = self.store.blob(p["base_blob"]) if p.get("base_blob") else None
+            final = self.store.blob(p["final_blob"]) if p.get("final_blob") else None
+            action = "create" if base is None else ("delete" if final is None else "edit")
+            diff = list(difflib.unified_diff((base or "").splitlines(True), (final or "").splitlines(True),
+                                             "a/" + p["path"], "b/" + p["path"], n=3))
+            more = len(diff) > 800
+            text = "".join(x if x.endswith("\n") else x + "\n" for x in diff[:800]) + ("…\n" if more else "")
+            return {"action": action, "path": p["path"], "diff": text}
+
+    def _other_detail(self, u):
+        k, p = u["kind"], u["payload"]
+        if k == "db":
+            return {"database": p["database"], "statements": [
+                {"kind": s["kind"], "sql": s["sql"], "params": s.get("params"), "rowcount": s.get("rowcount"),
+                 "lastrowid": s.get("lastrowid"), "nrows": s.get("nrows")} for s in p["statements"]]}
+        if k == "web":
+            headers = {h: (MASK if h.lower() in SECRET_HEADERS and not SECRET_RE.search(str(v)) else v)
+                       for h, v in (p.get("headers") or {}).items()}
+            return {"method": p["method"], "url": p["url"], "headers": headers, "body": p.get("body"),
+                    "when": p.get("when"), "accept_status": p.get("accept_status")}
+        if k == "email":
+            return dict(p)
+        return {"server": p["server"], "tool": p["tool"], "args": p["args"], "when": p.get("when")}
+
+    def _title(self, u):
+        if u["kind"] == "file":
+            p = u["payload"]
+            return ("Create " if not p.get("base_blob") else "Delete " if not p.get("final_blob") else "Edit ") + p["path"]
+        if u["kind"] == "db":
+            n = sum(1 for s in u["payload"]["statements"] if s["kind"] == "write")
+            return "Database: %d change%s in one transaction" % (n, "" if n == 1 else "s")
+        return u["title"]
+
+    def changes(self):
+        with self.lock:
+            out = []
+            for u in sorted(self.units.values(), key=lambda u: u["n"]):
+                if u["status"] == DISCARDED:
+                    continue
+                out.append({"id": u["id"], "n": u["n"], "kind": u["kind"], "title": self._title(u),
+                            "status": u["status"], "token": u["token"], "deps": self.deps(u),
+                            "detail": self._detail(u), "error": u.get("error"), "conflict": u.get("conflict"),
+                            "condition": u.get("condition"),
+                            "result": u["result"] if u["status"] == APPLIED else None})
+            used = self._usage()
+            budget = {cls: {"used": used.get(cls, 0), "limit": lim} for cls, lim in self.state["budget"].items()}
+            refs, resolved, resolve = {}, {}, self.resolver()
+            for t, uid in self.state["tokens"].items():
+                u = self.units[uid]
+                refs[t] = {"unit": uid, "n": u["n"], "status": u["status"]}
+            for item in out:
+                for r in refs_in(item["detail"]):
+                    if r not in resolved:
+                        ok, val = resolve(r)
+                        if ok:
+                            resolved[r] = as_text(val)
+            requests = [dict(r, ns=[self.units[i]["n"] for i in r["units"] if i in self.units])
+                        for r in self.state.get("requests", []) if r["status"] == "waiting"]
+            return {"session": self.state["session"], "workspace": self.root, "database": self.sqlite,
+                    "upstreams": sorted(self.upstream_cmds), "budget": budget, "units": out, "refs": refs,
+                    "resolved": resolved, "requests": requests, "version": __version__}
+
+    # asking for real results now
+
+    def _apply_now(self, args):
+        changes, reason = args.get("changes"), str(args.get("reason") or "").strip()
+        if not isinstance(changes, list) or not changes or not all(isinstance(n, int) for n in changes):
+            raise ToolError("changes is a list of change numbers, such as [3]")
+        if not reason:
+            raise ToolError("say why you need these now; the user sees your reason")
+        with self.lock:
+            by_n = {u["n"]: u for u in self.units.values()}
+            missing = [n for n in changes if n not in by_n]
+            if missing:
+                raise ToolError("there is no change #%s" % missing[0])
+            wanted = set()
+            todo = [by_n[n]["id"] for n in changes]
+            while todo:  # the changes, and every waiting change whose result they use
+                uid = todo.pop()
+                if uid in wanted or self.units[uid]["status"] not in PENDING:
+                    continue
+                wanted.add(uid)
+                todo += self.deps(self.units[uid])
+            if not wanted:
+                return self._now_answer([by_n[n]["id"] for n in changes], None)
+            ids = sorted(wanted, key=lambda i: self.units[i]["n"])
+            req = next((r for r in self.state["requests"] if r["status"] == "waiting" and r["units"] == ids), None)
+            if req is None:
+                req = {"id": "r%d" % (len(self.state["requests"]) + 1), "units": ids, "reason": reason,
+                       "status": "waiting", "created": time.time()}
+                self.state["requests"].append(req)
+                self.save()
+            event = self._events.setdefault(req["id"], threading.Event())
+        event.wait(45)
+        with self.lock:
+            req = next(r for r in self.state["requests"] if r["id"] == req["id"])
+            if req["status"] == "declined":
+                return ("The user decided not to apply %s now%s. Carry on without those results: stage what "
+                        "depends on them with placeholders or conditions instead." % (
+                            ", ".join("#%d" % self.units[i]["n"] for i in req["units"]),
+                            (": " + req["note"]) if req.get("note") else ""))
+            if req["status"] == "waiting":
+                return ("The user has not decided yet. Call rehearse_apply_now again with the same changes to keep "
+                        "waiting, or carry on with other work meanwhile.")
+            return self._now_answer(req["units"], req)
+
+    def _now_answer(self, ids, req):
+        lines = []
+        for uid in ids:
+            u = self.units[uid]
+            line = "#%d %s: %s" % (u["n"], self._title(u), u["status"])
+            if u["status"] == APPLIED and u.get("result") is not None:
+                line += ". Real result: " + json.dumps(u["result"], ensure_ascii=False, default=str)[:1500]
+            elif u.get("error"):
+                line += " (%s)" % u["error"][:300]
+            lines.append(line)
+        lines.append("Placeholders for applied changes now stand for these real values, and you can use the values "
+                     "directly too.")
+        return "\n".join(lines)
+
+    def decline(self, request_id, note=""):
+        with self.lock:
+            req = next((r for r in self.state["requests"] if r["id"] == request_id), None)
+            if req is None or req["status"] != "waiting":
+                return {"ok": False}
+            req["status"], req["note"] = "declined", str(note or "")[:500]
+            self.save()
+            self._events.setdefault(request_id, threading.Event()).set()
+            return {"ok": True}
+
+    def _finish_requests(self):
+        """Requests whose changes have all been dealt with get their answer."""
+        for req in self.state.get("requests", []):
+            if req["status"] == "waiting" and all(
+                    self.units[i]["status"] not in PENDING + (APPLYING,) for i in req["units"] if i in self.units):
+                req["status"] = "done"
+                self._events.setdefault(req["id"], threading.Event()).set()
+
+    # changes made outside Rehearse
+
+    def _skip_paths(self):
+        skip = [self.home, self.dir]
+        return skip
+
+    def _scan_baseline(self):
+        with self._scan_lock:
+            files, partial = scan_workspace(self.root, self._skip_paths())
+            atomic_write(os.path.join(self.dir, "manifest.json"), json.dumps(
+                {"files": files, "partial": partial, "at": time.time()}).encode("utf-8"))
+
+    def _manifest_note(self, rel):
+        """Rehearse itself wrote this file: it is not an outside change."""
+        with self._scan_lock:
+            path = os.path.join(self.dir, "manifest.json")
+            try:
+                with open(path, "rb") as f:
+                    m = json.loads(f.read().decode("utf-8"))
+            except (OSError, ValueError):
+                return
+            try:
+                st = os.lstat(os.path.join(self.root, rel))
+                m["files"][rel] = [st.st_size, st.st_mtime_ns]
+            except OSError:
+                m["files"].pop(rel, None)
+            atomic_write(path, json.dumps(m).encode("utf-8"))
+
+    def outside_changes(self):
+        """Files in the workspace that changed since the session started without going through Rehearse."""
+        try:
+            with open(os.path.join(self.dir, "manifest.json"), "rb") as f:
+                before = json.loads(f.read().decode("utf-8"))["files"]
+        except (OSError, ValueError, KeyError):
+            return []
+        after, _ = scan_workspace(self.root, self._skip_paths())
+        ignore = set()
+        if self.sqlite:
+            try:
+                rel = os.path.relpath(self.sqlite, self.root).replace(os.sep, "/")
+                ignore |= {rel + x for x in ("", "-wal", "-shm", "-journal")}
+            except ValueError:
+                pass
+        return compare_scans(before, after, ignore)[:50]

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "rehearse": {
+      "command": "rehearse",
+      "args": ["serve", "--workspace", "/path/to/your/project"]
+    }
+  }
+}

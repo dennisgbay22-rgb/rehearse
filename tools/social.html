@@ -1,0 +1,30 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+:root{--paper:#EEF1EF;--sheet:#FBFCFB;--ink:#14201C;--muted:#5B6864;--rule:#CFD8D4;--wait:#B97A12;--go:#137347;--stop:#B0342B;--ref:#2C5A8F;
+--serif:"Iowan Old Style","Charter","Sitka Text","Palatino Linotype",Palatino,Georgia,serif;--sans:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;--mono:ui-monospace,Menlo,Consolas,monospace}
+html,body{margin:0;width:1280px;height:640px;background:var(--paper);color:var(--ink);font-family:var(--sans)}
+.card{display:grid;grid-template-columns:600px 1fr;gap:40px;padding:70px 72px;height:640px;box-sizing:border-box;align-items:center}
+h1{font:400 112px/0.95 var(--serif);margin:0 0 26px;letter-spacing:-.02em}
+p{font-size:32px;line-height:1.3;margin:0;max-width:16em}
+.by{margin-top:34px;font-size:22px;color:var(--muted)}
+.sheet{background:var(--sheet);border:1px solid var(--rule);border-radius:12px;box-shadow:0 40px 70px -45px rgba(20,32,28,.55)}
+.row{display:flex;align-items:center;gap:16px;padding:20px 22px;border-top:1px solid var(--rule);font-size:21px}
+.row:first-child{border-top:0}
+.box{width:22px;height:22px;border-radius:5px;background:var(--go);flex:none;position:relative}
+.box:after{content:"";position:absolute;left:7px;top:3px;width:6px;height:11px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg)}
+.box.off{background:#fff;border:2px solid var(--rule);width:18px;height:18px}
+.box.off:after{display:none}
+.l{width:14px;height:14px;border-radius:50%;flex:none;background:var(--wait);box-shadow:0 0 0 4px rgba(185,122,18,.16)}
+.l.g{background:var(--go);box-shadow:0 0 0 4px rgba(19,115,71,.16)}
+.ref{font:18px var(--mono);color:var(--ref);background:#E4ECF6;border-radius:4px;padding:2px 6px}
+.val{font:18px var(--mono);color:var(--go)}
+.head{padding:18px 22px;font:600 19px var(--sans);color:var(--muted);border-bottom:1px solid var(--rule)}
+</style></head><body><div class="card">
+<div><h1>Rehearse</h1><p>Let AI agents do the work. Approve it before it's real.</p><div class="by">One changeset. Real results. Exactly once.</div></div>
+<div class="sheet">
+<div class="head">The agent wants to make 4 changes</div>
+<div class="row"><span class="box"></span><span class="l g"></span>POST /refunds</div>
+<div class="row"><span class="box"></span><span class="l"></span>Database: 2 changes, one transaction</div>
+<div class="row"><span class="box"></span><span class="l"></span>Edit notes.md</div>
+<div class="row"><span class="box"></span><span class="l"></span><span>Email Ada: <span class="ref">rh-k3j9xq2a.url</span></span></div>
+</div></div></body></html>

@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rehearse"
+version = "0.2.0"
+description = "A dress rehearsal for everything your AI agent does: review one changeset, then it happens for real, exactly once."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "LicenseRef-PolyForm-Noncommercial-1.0.0"
+license-files = ["LICENCE.md"]
+authors = [{name = "Dennis Norman Brown", email = "dennisgbay22@gmail.com"}]
+keywords = ["mcp", "model context protocol", "ai agents", "agent safety", "dry run", "approval", "human in the loop"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Topic :: Software Development",
+]
+dependencies = []
+
+[project.scripts]
+rehearse = "rehearse.cli:main"
+
+[tool.setuptools]
+packages = ["rehearse"]
+
+[tool.setuptools.package-data]
+rehearse = ["page.html"]

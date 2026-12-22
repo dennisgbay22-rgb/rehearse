@@ -1,0 +1,431 @@
+"""End to end: a real Rehearse MCP server, driven over stdio, in front of a web API, a mail server, a SQLite
+database, a folder and another MCP server."""
+import json
+import os
+import sqlite3
+import sys
+import time
+import unittest
+
+from helpers import ROOT, RehearseCase
+
+sys.path.insert(0, ROOT)
+
+
+class NothingRealUntilApproved(RehearseCase):
+    def test_the_agent_sees_its_changes_and_the_world_does_not(self):
+        self.ok("write_file", path="docs/new.md", content="hello\n")
+        self.assertEqual(self.ok("read_file", path="docs/new.md"), "hello\n")
+        self.assertIn("docs/", self.ok("list_directory", path="."))
+        self.assertEqual(self.ok("list_directory", path="docs"), "new.md")
+        self.ok("edit_file", path="notes.txt", old_text="line two", new_text="line 2")
+        self.assertEqual(self.ok("read_file", path="notes.txt"), "line one\nline 2\n")
+        self.ok("delete_file", path="notes.txt")
+        self.assertTrue(self.tool("read_file", path="notes.txt")[1])
+
+        out = self.ok("sql", sql="INSERT INTO orders (id, total, status) VALUES (3, 999, 'new')")
+        self.assertIn("new row id 3", out)
+        rows = json.loads(self.ok("sql", sql="SELECT id FROM orders ORDER BY id"))["rows"]
+        self.assertEqual(rows, [[1], [2], [3]])
+
+        self.assertIn("Staged as change", self.ok("http_request", method="POST", url=self.api.url + "/tickets",
+                                                  body={"title": "x"}))
+        self.ok("send_email", to="a@example.com", subject="hi", body="hello")
+        self.assertIn("Staged as change", self.ok("create_issue", title="Bug"))
+
+        # nothing happened for real
+        self.assertFalse(os.path.exists(os.path.join(self.ws, "docs")))
+        with open(os.path.join(self.ws, "notes.txt")) as f:
+            self.assertEqual(f.read(), "line one\nline two\n")
+        self.assertEqual(self.real_rows("SELECT count(*) FROM orders"), [(2,)])
+        self.assertEqual(self.api.writes(), [])
+        self.assertEqual(self.smtp.messages, [])
+        self.assertEqual(self.upstream_calls("create_issue"), [])
+        self.assertIn("6 changes are staged", self.ok("rehearse_status"))
+
+    def test_reads_are_real(self):
+        out = self.ok("http_request", url=self.api.url + "/status")
+        self.assertIn('"balance": 100', out)
+        self.ok("issues")
+        self.assertEqual(len(self.upstream_calls("issues")), 1)
+        self.assertTrue(self.tool("get_issue", number=1)[1])  # a real call, and a real "no such issue"
+        self.assertEqual(len(self.upstream_calls("get_issue")), 1)
+
+
+class ReferencesAndOrder(RehearseCase):
+    def test_placeholders_become_real_values_in_order(self):
+        t = self.token(self.ok("http_request", method="POST", url=self.api.url + "/tickets",
+                               body={"title": "Refund"}))
+        i = self.token(self.ok("create_issue", title="Refund for ticket %s.id" % t, body="see %s.url" % t))
+        self.ok("write_file", path="links.md", content="ticket %s.url\nissue %s.html_url (#%s.number, id %s)\n"
+                % (t, i, i, i))
+        self.ok("sql", sql="UPDATE orders SET note = ? WHERE id = ?", params=[i + ".html_url", 1])
+        self.ok("send_email", to="ada@example.com", subject="Issue %s.number" % i,
+                body="Ticket: %s.url\nIssue: %s.html_url\n" % (t, i))
+        before = self.changes()["units"]
+        self.assertEqual([u["deps"] for u in before], [[], ["u1"], ["u1", "u2"], ["u2"], ["u1", "u2"]])
+
+        report = self.apply()
+        self.assertIsNone(report["problems"], report)
+        self.assertEqual(report["applied"], ["u1", "u2", "u3", "u4", "u5"])
+        self.assertEqual(len(self.api.writes()), 1)
+        ticket = self.api.writes()[0]
+        self.assertTrue(ticket["headers"].get("Idempotency-Key", "").startswith("rehearse-"))
+        issue = self.upstream_calls("create_issue")
+        self.assertEqual(issue, [{"tool": "create_issue", "args": {"title": "Refund for ticket 500",
+                                                                     "body": "see http://example.test/t/500"}}])
+        with open(os.path.join(self.ws, "links.md")) as f:
+            self.assertEqual(f.read(), "ticket http://example.test/t/500\n"
+                                       "issue https://tracker.example/issues/42 (#42, id 9042)\n")
+        self.assertEqual(self.real_rows("SELECT note FROM orders WHERE id = 1"),
+                         [("https://tracker.example/issues/42",)])
+        self.assertEqual(len(self.smtp.messages), 1)
+        mail = self.smtp.messages[0]["data"]
+        self.assertIn("Subject: Issue 42", mail)
+        self.assertIn("Ticket: http://example.test/t/500", mail)
+        self.assertIn("Message-ID: <rehearse.", mail)
+        self.assertNotIn("rh-", mail)
+        after = {u["n"]: u for u in self.changes()["units"]}
+        self.assertEqual(after[1]["result"]["id"], 500)
+        self.assertEqual(after[1]["result"]["location"], "/tickets/500")
+
+    def test_a_look_up_of_something_not_yet_real_is_answered_honestly(self):
+        t = self.token(self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={}))
+        out = self.ok("http_request", url=self.api.url + "/tickets/%s.id" % t)
+        self.assertIn("has not happened yet", out)
+        self.assertEqual([r for r in self.api.requests if r["method"] == "GET"], [])
+        self.assertIn("not a reference", self.tool("send_email", to="a@b.c", subject="x",
+                                                   body="rh-zzzzzzzz")[0])
+
+    def test_a_field_that_does_not_exist_stops_with_a_clear_message(self):
+        t = self.token(self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={}))
+        self.ok("send_email", to="a@example.com", subject="x", body="see %s.permalink_v2" % t)
+        report = self.apply()
+        self.assertEqual(report["applied"], ["u1"])
+        self.assertEqual(report["stopped"]["n"], 2)
+        self.assertIn("has no field permalink_v2", report["stopped"]["error"])
+        self.assertIn('"url"', report["stopped"]["error"])
+        self.assertEqual(self.smtp.messages, [])
+
+
+class PartialApproval(RehearseCase):
+    def test_unticked_changes_hold_back_what_uses_them_and_discard_cascades(self):
+        t = self.token(self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={}))
+        self.ok("send_email", to="a@example.com", subject="x", body="ticket %s.url" % t)
+        self.ok("write_file", path="other.txt", content="independent\n")
+        report = self.apply([2, 3])
+        self.assertEqual(report["applied"], ["u3"])
+        self.assertEqual(report["held"], [{"id": "u2", "n": 2, "needs": "u1", "needs_n": 1}])
+        self.assertEqual(self.smtp.messages, [])
+        self.assertTrue(os.path.exists(os.path.join(self.ws, "other.txt")))
+        out = self.api_call("/api/discard", {"ids": ["u1"]})
+        self.assertEqual(out, {"discarded": ["u1", "u2"], "also": ["u2"]})
+        self.assertEqual([u["n"] for u in self.changes()["units"]], [3])
+        self.assertIn("discarded", self.tool("send_email", to="a@b.c", subject="x", body=t)[0])
+
+
+class TheWorldMovedMeanwhile(RehearseCase):
+    def test_a_file_changed_by_someone_else_stops_everything(self):
+        self.ok("read_file", path="notes.txt")
+        self.ok("edit_file", path="notes.txt", old_text="line two", new_text="line 2")
+        self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={})
+        with open(os.path.join(self.ws, "notes.txt"), "w") as f:
+            f.write("line one\nline two\nadded by a person\n")
+        report = self.apply()
+        self.assertEqual(report["applied"], [])
+        self.assertIn("changed by someone else", report["problems"]["units"]["u1"]["message"])
+        self.assertIn("+added by a person", report["problems"]["units"]["u1"]["diff"])
+        self.assertEqual(report["problems"]["drift"], [])  # shown once, on the change itself
+        self.assertEqual(self.api.writes(), [])
+        self.assertEqual(self.unit(1)["status"], "conflict")
+        report = self.apply(force=[1])
+        self.assertEqual(report["applied"], ["u1", "u2"])
+        with open(os.path.join(self.ws, "notes.txt")) as f:
+            self.assertEqual(f.read(), "line one\nline 2\n")
+
+    def test_the_database_replay_compares_every_answer(self):
+        self.ok("sql", sql="SELECT total FROM orders WHERE id = 1")
+        self.ok("sql", sql="UPDATE orders SET status = 'refunded' WHERE id = 1")
+        conn = sqlite3.connect(self.db)
+        conn.execute("UPDATE orders SET total = 5000 WHERE id = 1")
+        conn.commit()
+        conn.close()
+        self.assertIn("different rows", self.api_call("/api/check")["units"]["u1"]["message"])
+        report = self.apply()
+        self.assertEqual(report["applied"], [])
+        self.assertEqual(self.real_rows("SELECT status FROM orders WHERE id = 1"), [("open",)])
+        conn = sqlite3.connect(self.db)
+        conn.execute("UPDATE orders SET total = 4000 WHERE id = 1")
+        conn.commit()
+        conn.close()
+        report = self.apply()
+        self.assertEqual(report["applied"], ["u1"])
+        self.assertEqual(self.real_rows("SELECT status FROM orders WHERE id = 1"), [("refunded",)])
+
+    def test_database_drift_is_caught_before_anything_even_with_placeholders(self):
+        self.ok("sql", sql="SELECT total FROM orders WHERE id = 1")
+        t = self.token(self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={}))
+        self.ok("sql", sql="UPDATE orders SET note = ? WHERE id = 1", params=[t + ".url"])
+        self.ok("sql", sql="SELECT note FROM orders WHERE id = 1")
+        self.assertEqual(self.api_call("/api/check"), {"drift": [], "units": {}, "outside": []})
+        conn = sqlite3.connect(self.db)
+        conn.execute("UPDATE orders SET total = 1 WHERE id = 1")
+        conn.commit()
+        conn.close()
+        report = self.apply()
+        self.assertEqual(report["applied"], [])
+        self.assertIn("different rows", report["problems"]["units"]["u2"]["message"])
+        self.assertEqual(report["problems"]["drift"], [])
+        self.assertEqual(self.api.writes(), [])  # the ticket was not created either
+        conn = sqlite3.connect(self.db)
+        conn.execute("UPDATE orders SET total = 4000 WHERE id = 1")
+        conn.commit()
+        conn.close()
+        self.assertEqual(self.apply()["applied"], ["u1", "u2"])
+        self.assertEqual(self.real_rows("SELECT note FROM orders WHERE id = 1"), [("http://example.test/t/500",)])
+
+    def test_new_row_ids_must_match_what_the_agent_was_told(self):
+        out = self.ok("sql", sql="INSERT INTO orders (total, status) VALUES (?, ?) RETURNING id", params=[10, "x"])
+        self.assertIn('"rows": [[3]]', out)
+        conn = sqlite3.connect(self.db)
+        conn.execute("INSERT INTO orders (total, status) VALUES (1, 'someone else')")
+        conn.commit()
+        conn.close()
+        problem = self.api_call("/api/check")["units"]["u1"]
+        self.assertIn("returns different rows", json.dumps(problem))
+
+    def test_time_and_random_values_do_not_cause_false_alarms(self):
+        self.ok("sql", sql="UPDATE orders SET at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = 2")
+        self.ok("sql", sql="SELECT at FROM orders WHERE id = 2")
+        time.sleep(0.05)
+        report = self.apply()
+        self.assertEqual(report["applied"], ["u1"], report)
+        self.assertIsNotNone(self.real_rows("SELECT at FROM orders WHERE id = 2")[0][0])
+
+    def test_web_reads_ignore_what_changes_on_its_own(self):
+        self.ok("http_request", url=self.api.url + "/status")
+        self.ok("http_request", url=self.api.url + "/page")
+        self.ok("issues")
+        self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={})
+        self.assertEqual(self.api_call("/api/check"), {"drift": [], "units": {}, "outside": []})
+        self.api.balance, self.api.price = 50, 15
+        drift = self.api_call("/api/check")["drift"]
+        self.assertEqual(len(drift), 2)
+        status = next(d for d in drift if d["what"].endswith("/status"))
+        self.assertEqual(status["diffs"], [["balance", "100", "50"]])
+        page = next(d for d in drift if d["what"].endswith("/page"))
+        self.assertIn("price: 15", json.dumps(page["diffs"]))
+        report = self.apply()
+        self.assertEqual(report["applied"], [])
+        self.assertEqual(self.api.writes(), [])
+        report = self.apply(accept=[d["key"] for d in drift])
+        self.assertEqual(report["applied"], ["u1"])
+
+    def test_a_file_the_agent_only_read_is_checked_too(self):
+        self.ok("read_file", path="notes.txt")
+        self.ok("send_email", to="a@example.com", subject="summary", body="two lines")
+        with open(os.path.join(self.ws, "notes.txt"), "a") as f:
+            f.write("line three\n")
+        drift = self.api_call("/api/check")["drift"]
+        self.assertEqual(drift[0]["what"], "notes.txt")
+        self.assertIn("+line three", drift[0]["diff"])
+
+
+class Failures(RehearseCase):
+    def test_it_stops_at_the_first_failure(self):
+        self.ok("http_request", method="POST", url=self.api.url + "/fail", body={})
+        self.ok("send_email", to="a@example.com", subject="x", body="y")
+        report = self.apply()
+        self.assertEqual(report["applied"], [])
+        self.assertEqual(report["stopped"]["status"], "failed")
+        self.assertIn("HTTP 500", report["stopped"]["error"])
+        self.assertEqual(report["not_applied"], ["u2"])
+        self.assertEqual(self.smtp.messages, [])
+        self.assertEqual(self.unit(2)["status"], "staged")
+        self.ok("broken_action")
+        report = self.apply([3])
+        self.assertIn("read-only today", report["stopped"]["error"])
+
+    def test_email_without_settings_is_caught_before_anything_happens(self):
+        self.stop()
+        for k in [k for k in self.env if k.startswith("REHEARSE_SMTP")]:
+            del self.env[k]
+        self.start(["--new"])
+        self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={})
+        self.ok("send_email", to="a@example.com", subject="x", body="y")
+        report = self.apply()
+        self.assertEqual(report["applied"], [])
+        self.assertIn("Email sending is not set up", report["problems"]["units"]["u2"]["message"])
+        self.assertEqual(self.api.writes(), [])
+
+
+class Budgets(RehearseCase):
+    budget = ["email=1", "web=2"]
+
+    def test_budgets_cap_each_kind_of_change(self):
+        self.ok("send_email", to="a@example.com", subject="1", body="x")
+        text, err = self.tool("send_email", to="b@example.com", subject="2", body="x")
+        self.assertTrue(err)
+        self.assertIn("Budget reached: 1 of 1 email", text)
+        self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={})
+        self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={})
+        self.assertTrue(self.tool("http_request", method="POST", url=self.api.url + "/tickets", body={})[1])
+        self.assertEqual(self.changes()["budget"]["email"], {"used": 1, "limit": 1})
+
+
+class Persistence(RehearseCase):
+    def test_the_changeset_survives_a_restart(self):
+        self.ok("write_file", path="a.txt", content="A\n")
+        self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={})
+        session = self.changes()["session"]
+        self.stop()
+        self.start()
+        self.assertEqual(self.changes()["session"], session)
+        self.assertIn("2 changes are staged", self.ok("rehearse_status"))
+        self.assertEqual(self.apply()["applied"], ["u1", "u2"])
+
+    def test_review_works_after_the_agent_app_is_closed(self):
+        import subprocess
+        self.ok("write_file", path="later.txt", content="written after the app closed\n")
+        self.ok("send_email", to="b@example.com", subject="later", body="still sent")
+        self.stop()
+        proc = subprocess.Popen([sys.executable, "-m", "rehearse", "review", "--no-open"], env=self.env,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        try:
+            for line in proc.stdout:
+                if line.startswith("http://"):
+                    break
+            with open(os.path.join(self.home, "current.json")) as f:
+                self.info = json.load(f)
+            self.assertEqual(self.info["pid"], proc.pid)
+            self.assertEqual(self.apply()["applied"], ["u1", "u2"])
+            with open(os.path.join(self.ws, "later.txt")) as f:
+                self.assertEqual(f.read(), "written after the app closed\n")
+            self.assertEqual(self.smtp.messages[0]["to"], ["b@example.com"])
+        finally:
+            proc.terminate()
+            proc.wait(timeout=10)
+
+    def test_credentials_are_not_kept_once_done(self):
+        self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={},
+                headers={"Authorization": "Bearer secret-token-123"})
+        self.ok("http_request", url=self.api.url + "/status", headers={"Authorization": "Bearer secret-token-123"})
+        detail = self.unit(1)["detail"]
+        self.assertEqual(detail["headers"]["Authorization"], "••••••")
+        self.apply()
+        self.assertEqual(self.api.writes()[0]["headers"]["Authorization"], "Bearer secret-token-123")
+        sdir = os.path.join(self.home, "sessions", self.changes()["session"])
+        with open(os.path.join(sdir, "state.json")) as f:
+            self.assertNotIn("secret-token-123", f.read())
+
+
+class ReviewPageSecurity(RehearseCase):
+    def test_only_the_key_holder_on_this_machine_gets_in(self):
+        port = self.info["port"]
+        self.assertEqual(self.api_call("/api/changes", headers={"X-Rehearse-Key": "wrong"}, raw=True)[0], 403)
+        self.assertEqual(self.api_call("/api/changes", headers={"Host": "evil.example:%d" % port}, raw=True)[0], 403)
+        self.assertEqual(self.api_call("/api/apply?key=" + self.info["key"], {"ids": []},
+                                       headers={"X-Rehearse-Key": ""}, raw=True)[0], 403)
+        self.assertEqual(self.api_call("/api/apply", {"ids": []}, headers={"Origin": "http://evil.example"},
+                                       raw=True)[0], 403)
+        code, page = self.api_call("/?key=" + self.info["key"], headers={"X-Rehearse-Key": ""}, raw=True)
+        self.assertEqual(code, 200)
+        self.assertIn(b"Rehearse", page)
+
+    def test_the_agent_cannot_reach_the_review_page_or_leave_the_workspace(self):
+        url = "http://127.0.0.1:%d/api/apply" % self.info["port"]
+        self.assertIn("review page", self.tool("http_request", method="POST", url=url, body={})[0])
+        self.assertIn("outside the workspace", self.tool("read_file", path="../../etc/passwd")[0])
+        self.assertIn("cannot contain a reference", self.tool("write_file", path="rh-abcdefgh.txt",
+                                                              content="x")[0])
+        self.assertIn("line break", self.tool("http_request", url=self.api.url + "/status",
+                                              headers={"X": "a\r\nb: c"})[0])
+
+
+class Hardening(RehearseCase):
+    def test_rehearse_keeps_its_own_folder_out_of_the_workspace(self):
+        self.stop()
+        self.home = os.path.join(self.ws, ".rehearse-home")
+        self.env["REHEARSE_HOME"] = self.home
+        self.start()
+        self.assertIn("belongs to Rehearse", self.tool("read_file", path=".rehearse-home/current.json")[0])
+        self.assertIn("belongs to Rehearse", self.tool("write_file", path=".rehearse-home/x.txt", content="x")[0])
+        self.assertNotIn(".rehearse-home", self.ok("list_directory", path="."))
+
+    def test_the_review_page_is_refused_by_any_name(self):
+        port = self.info["port"]
+        for host in ("localhost", "127.1", "0.0.0.0", "[::1]"):
+            text, err = self.tool("http_request", url="http://%s:%d/api/changes" % (host, port))
+            self.assertTrue(err, host)
+            self.assertIn("review page", text)
+
+    def test_a_server_that_stops_is_started_again(self):
+        self.assertTrue(self.tool("get_crash")[1])
+        self.assertIn("Staged as change", self.ok("create_issue", title="after the crash"))
+        self.assertEqual(self.apply()["applied"], ["u1"])
+        self.assertEqual(len(self.upstream_calls("create_issue")), 1)
+
+    def test_a_wal_database_works_the_same(self):
+        conn = sqlite3.connect(self.db)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.close()
+        self.ok("sql", sql="SELECT total FROM orders WHERE id = 2")
+        self.ok("sql", sql="UPDATE orders SET status = 'paid' WHERE id = 2")
+        self.assertEqual(self.real_rows("SELECT status FROM orders WHERE id = 2"), [("open",)])
+        self.assertEqual(self.apply()["applied"], ["u1"])
+        self.assertEqual(self.real_rows("SELECT status FROM orders WHERE id = 2"), [("paid",)])
+
+
+class BudgetsRefill(RehearseCase):
+    budget = ["email=1"]
+
+    def test_the_budget_counts_what_is_waiting(self):
+        self.ok("send_email", to="a@example.com", subject="1", body="x")
+        self.assertTrue(self.tool("send_email", to="a@example.com", subject="2", body="x")[1])
+        self.assertEqual(self.apply()["applied"], ["u1"])
+        self.ok("send_email", to="a@example.com", subject="3", body="x")
+
+
+class CrashRecovery(unittest.TestCase):
+    """A crash while applying leaves a precise record; nothing is silently done twice."""
+
+    def test_a_crash_mid_apply_is_reported_and_a_retry_is_recognised(self):
+        import shutil
+        import tempfile
+        from helpers import FakeAPI
+        from rehearse.core import APPLYING, fetch
+        from rehearse.session import Session
+        tmp = tempfile.mkdtemp()
+        api = FakeAPI()
+        try:
+            ws = os.path.join(tmp, "ws")
+            os.makedirs(ws)
+            s = Session(home=os.path.join(tmp, "home"), workspace=ws, start_review=False, log=lambda m: None)
+            s.call("http_request", {"method": "POST", "url": api.url + "/tickets", "body": {"title": "once"}})
+            s.call("write_file", {"path": "f.txt", "content": "new\n"})
+            web, f = s.units["u1"], s.units["u2"]
+            # the crash: the request went out, then the process died before recording the answer
+            web["status"] = APPLYING
+            fetch("POST", api.url + "/tickets", {"Idempotency-Key": "rehearse-%s-u1" % s.state["session"]},
+                  {"title": "once"})
+            f["status"] = APPLYING
+            f["payload"]["applying_hash"] = __import__("hashlib").sha256(b"new\n").hexdigest()
+            with open(os.path.join(ws, "f.txt"), "wb") as out:
+                out.write(b"new\n")
+            s.save()
+            again = Session(home=os.path.join(tmp, "home"), session_dir=s.dir, start_review=False,
+                            log=lambda m: None)
+            self.assertEqual(again.units["u1"]["status"], "unknown")
+            self.assertIn("may or may not have happened", again.units["u1"]["error"])
+            self.assertEqual(again.units["u2"]["status"], "applied")
+            report = again.apply(["u1"])
+            self.assertEqual(report["applied"], ["u1"])
+            self.assertEqual(len(api.tickets), 1)  # the retry carried the same Idempotency-Key
+            self.assertEqual(again.units["u1"]["result"]["title"], "once")
+        finally:
+            api.close()
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

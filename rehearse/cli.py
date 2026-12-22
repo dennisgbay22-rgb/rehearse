@@ -1,0 +1,392 @@
+"""The `rehearse` command."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import sys
+import time
+import webbrowser
+
+from . import __version__
+from .core import APPLYING, PENDING, parse_secrets, ping_review
+
+BUDGET_NAMES = {"file": "files", "files": "files", "sql": "sql", "db": "sql", "database": "sql", "web": "web",
+                "http": "web", "email": "email", "emails": "email", "tool": "tools", "tools": "tools"}
+
+
+def _home():
+    from .session import default_home
+    return os.path.abspath(default_home())
+
+
+def _say(msg):
+    print("rehearse: " + msg, file=sys.stderr, flush=True)
+
+
+def _budget(items):
+    out = {}
+    for item in items:
+        for part in item.split(","):
+            if not part.strip():
+                continue
+            name, sep, value = part.partition("=")
+            kind = BUDGET_NAMES.get(name.strip().lower())
+            if not sep or kind is None or not value.strip().isdigit():
+                raise SystemExit("rehearse: --budget takes KIND=N with KIND one of files, sql, web, email, tools "
+                                 "(got %r)" % part)
+            out[kind] = int(value)
+    return out
+
+
+def _name_for(cmd):
+    last = next((p for p in reversed(cmd) if not p.startswith("-")), cmd[0])
+    name = os.path.basename(last.rstrip("/\\")) or "server"
+    return re.sub(r"[^A-Za-z0-9_\-]", "-", name)[:40]
+
+
+def _servers(path):
+    with open(path, "rb") as f:
+        conf = json.loads(f.read().decode("utf-8"))
+    conf = conf.get("mcpServers", conf) if isinstance(conf, dict) else {}
+    cmds, envs = {}, {}
+    for name, spec in conf.items():
+        if not isinstance(spec, dict) or not spec.get("command"):
+            _say("skipping %s: only servers started by a command are supported" % name)
+            continue
+        if name == "rehearse" or spec.get("command") == "rehearse":
+            continue
+        cmds[name] = [spec["command"]] + [str(a) for a in spec.get("args", [])]
+        if spec.get("env"):
+            envs[name] = {str(k): str(v) for k, v in spec["env"].items()}
+    return cmds, envs
+
+
+def _sessions(home):
+    root = os.path.join(home, "sessions")
+    if not os.path.isdir(root):
+        return []
+    out = []
+    for sid in sorted(os.listdir(root), reverse=True):
+        path = os.path.join(root, sid, "state.json")
+        try:
+            with open(path, "rb") as f:
+                out.append((os.path.join(root, sid), json.loads(f.read().decode("utf-8"))))
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def _waiting(state):
+    return [u for u in state.get("units", {}).values() if u["status"] in PENDING + (APPLYING,)]
+
+
+def _open(url, quiet=False):
+    if not quiet:
+        try:
+            webbrowser.open(url)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _secret_hosts(items):
+    try:
+        return parse_secrets(list(items or []) + [os.environ.get("REHEARSE_SECRETS", "")])
+    except ValueError as e:
+        raise SystemExit("rehearse: %s" % e)
+
+
+def _read_json(path):
+    try:
+        with open(path, "rb") as f:
+            return json.loads(f.read().decode("utf-8") or "{}")
+    except FileNotFoundError:
+        return {}
+    except ValueError:
+        raise SystemExit("rehearse: %s is not valid JSON; fix or move it first" % path)
+
+
+def _write_json(path, data):
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+
+
+def _desktop_config():
+    if sys.platform == "darwin":
+        return os.path.expanduser("~/Library/Application Support/Claude/claude_desktop_config.json")
+    if os.name == "nt":
+        return os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "Claude",
+                            "claude_desktop_config.json")
+    return os.path.expanduser("~/.config/Claude/claude_desktop_config.json")
+
+
+def cmd_setup(args):
+    """Put Rehearse into an agent app, and close the agent's own way around it where the app allows."""
+    here = os.path.abspath(args.dir or os.getcwd())
+    extra = []
+    if args.sqlite:
+        extra += ["--sqlite", args.sqlite]
+    for b in args.budget:
+        extra += ["--budget", b]
+    for sec in args.secret:
+        extra += ["--secret", sec]
+    if args.client == "claude-code":
+        mcp = os.path.join(here, ".mcp.json")
+        conf = _read_json(mcp)
+        conf.setdefault("mcpServers", {})["rehearse"] = {"type": "stdio", "command": "rehearse",
+                                                          "args": ["serve"] + extra}
+        _write_json(mcp, conf)
+        settings = os.path.join(here, ".claude", "settings.json")
+        st = _read_json(settings)
+        perms = st.setdefault("permissions", {})
+        deny = perms.setdefault("deny", [])
+        blocked = ["Edit", "Write", "MultiEdit", "NotebookEdit"] + ([] if args.allow_shell else ["Bash"])
+        for tool in blocked:
+            if tool not in deny:
+                deny.append(tool)
+        allow = perms.setdefault("allow", [])
+        if "mcp__rehearse" not in allow:
+            allow.append("mcp__rehearse")  # staging asks nothing: you approve once, on the review page
+        _write_json(settings, st)
+        print("Added Rehearse to %s" % mcp)
+        print("Turned off Claude Code's own %s in %s, so changes go through Rehearse" % (
+            ", ".join(blocked), settings))
+        print("Next: start `claude` in %s and approve the rehearse server when it asks." % here)
+        print("When the agent is done, run `rehearse review`.")
+        return 0
+    if args.client == "cursor":
+        path = os.path.join(here, ".cursor", "mcp.json")
+        conf = _read_json(path)
+        conf.setdefault("mcpServers", {})["rehearse"] = {"command": "rehearse",
+                                                          "args": ["serve", "--workspace", here] + extra}
+        _write_json(path, conf)
+        print("Added Rehearse to %s" % path)
+        print("Cursor's agent also has its own editing and terminal tools. Keep them on manual approval, and ask "
+              "the agent to use Rehearse's tools; `rehearse review` also lists any file changed outside Rehearse.")
+        return 0
+    path = _desktop_config()
+    conf = _read_json(path)
+    if os.path.exists(path):
+        with open(path, "rb") as f, open(path + ".rehearse-backup", "wb") as b:
+            b.write(f.read())
+    conf.setdefault("mcpServers", {})["rehearse"] = {"command": sys.executable,
+                                                      "args": ["-m", "rehearse", "serve", "--workspace", here] + extra}
+    _write_json(path, conf)
+    print("Added Rehearse to %s%s" % (path, " (the old file is saved beside it)" if os.path.exists(
+        path + ".rehearse-backup") else ""))
+    if args.secret:
+        print("Put each secret's value in that entry's \"env\" block.")
+    print("Restart Claude Desktop, then ask it to do something in %s. Review with `rehearse review`." % here)
+    return 0
+
+
+def cmd_serve(args, upstream):
+    from .server import serve
+    from .session import Session
+    ups, envs = {}, {}
+    if args.servers:
+        ups, envs = _servers(args.servers)
+    if upstream:
+        name = _name_for(upstream)
+        ups[name] = upstream
+    if not args.workspace:
+        here = os.path.abspath(os.getcwd())
+        if os.path.dirname(here) == here:
+            raise SystemExit("rehearse: give --workspace: the current folder is %s, the whole disk" % here)
+        _say("no --workspace given, so the workspace is the current folder: %s" % here)
+    session = Session(workspace=args.workspace, sqlite=args.sqlite, upstreams=ups, upstream_env=envs,
+                      budget=_budget(args.budget), read_tools=args.read_tool, write_tools=args.write_tool,
+                      http=not args.no_http, email=not args.no_email, new=args.new, review_port=args.port,
+                      secret_hosts=_secret_hosts(args.secret), apply_now=not args.no_apply_now)
+    if args.open:
+        _open(session.review.url)
+    serve(session)
+    return 0
+
+
+def cmd_review(args):
+    home = _home()
+    sessions = _sessions(home)
+    current = os.path.join(home, "current.json")
+    dirs = []
+    try:
+        with open(current, "rb") as f:
+            dirs.append(json.loads(f.read().decode("utf-8"))["dir"])
+    except (OSError, ValueError, KeyError):
+        pass
+    dirs += [d for d, _ in sessions]
+    for d in dirs:
+        info = ping_review(d)
+        if info:
+            print(info["url"])
+            _open(info["url"], args.no_open)
+            return 0
+    target = next((d for d, st in sessions if _waiting(st)), None)
+    if target is None:
+        print("Nothing is waiting for review.")
+        return 0
+    from .session import Session
+    envs = _servers(args.servers)[1] if args.servers else {}
+    session = Session(home=home, session_dir=target, upstream_env=envs, review_port=args.port,
+                      log=lambda m: None, secret_hosts=_secret_hosts([]))
+    print("Reviewing %s" % target)
+    print(session.review.url)
+    print("Press Ctrl+C when you are done.")
+    _open(session.review.url, args.no_open)
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        print()
+    return 0
+
+
+def cmd_status(args):
+    sessions = _sessions(_home())
+    target = next(((d, st) for d, st in sessions if _waiting(st)), None)
+    if target is None:
+        print("Nothing is waiting for review.")
+        return 0
+    d, st = target
+    units = sorted(_waiting(st), key=lambda u: u["n"])
+    print("%d change%s waiting in %s (workspace %s):" % (len(units), "" if len(units) == 1 else "s", st["session"],
+                                                       st["workspace"]))
+    for u in units:
+        title = u["title"]
+        if u["kind"] == "file":
+            p = u["payload"]
+            title = ("Create " if not p.get("base_blob") else "Delete " if not p.get("final_blob") else "Edit ") + p["path"]
+        elif u["kind"] == "db":
+            n = sum(1 for x in u["payload"]["statements"] if x["kind"] == "write")
+            title = "Database: %d change%s in one transaction" % (n, "" if n == 1 else "s")
+        print("  #%-3d %-6s %-9s %s" % (u["n"], u["kind"], u["status"], title[:100]))
+    print("Run `rehearse review` to see and approve them.")
+    return 0
+
+
+def cmd_sessions(args):
+    sessions = _sessions(_home())
+    if not sessions:
+        print("No sessions yet.")
+        return 0
+    for d, st in sessions:
+        counts = {}
+        for u in st.get("units", {}).values():
+            counts[u["status"]] = counts.get(u["status"], 0) + 1
+        live = " (open now)" if ping_review(d) else ""
+        summary = ", ".join("%d %s" % (n, s) for s, n in sorted(counts.items())) or "empty"
+        print("%s  %s  %s%s" % (st["session"], summary, st.get("workspace", ""), live))
+    return 0
+
+
+def cmd_clean(args):
+    cutoff = time.time() - args.keep_days * 86400
+    removed = 0
+    for d, st in _sessions(_home()):
+        if _waiting(st) or ping_review(d):
+            continue
+        if os.path.getmtime(os.path.join(d, "state.json")) > cutoff:
+            continue
+        shutil.rmtree(d)
+        removed += 1
+    print("Removed %d finished session%s older than %d day%s." % (
+        removed, "" if removed == 1 else "s", args.keep_days, "" if args.keep_days == 1 else "s"))
+    return 0
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    upstream = None
+    if "--" in argv:
+        i = argv.index("--")
+        upstream, argv = argv[i + 1:], argv[:i]
+    parser = argparse.ArgumentParser(
+        prog="rehearse",
+        description="A dress rehearsal for everything your AI agent does: its changes are staged, you review "
+                    "them, and only what you approve happens, exactly once.")
+    parser.add_argument("--version", action="version", version="rehearse " + __version__)
+    sub = parser.add_subparsers(dest="cmd")
+
+    s = sub.add_parser("serve", help="run as an MCP server (your agent app starts this)",
+                       description="Run as an MCP server over stdio. Put another server's command after -- to "
+                                   "stand in front of it.")
+    s.add_argument("--workspace", "-w", help="the folder the agent may read and change (default: the current one)")
+    s.add_argument("--sqlite", help="a SQLite database the agent may query and change")
+    s.add_argument("--servers", help="a JSON file of MCP servers to stand in front of (the mcpServers format)")
+    s.add_argument("--budget", action="append", default=[], metavar="KIND=N",
+                   help="most changes per changeset, such as email=5 or web=20 (files, sql, web, email, tools)")
+    s.add_argument("--read-tool", action="append", default=[], metavar="NAME",
+                   help="treat this other-server tool as read-only (its calls happen for real)")
+    s.add_argument("--write-tool", action="append", default=[], metavar="NAME",
+                   help="treat this other-server tool as one that changes things (its calls are staged)")
+    s.add_argument("--no-http", action="store_true", help="don't offer the http_request tool")
+    s.add_argument("--no-email", action="store_true", help="don't offer the send_email tool")
+    s.add_argument("--port", type=int, default=0, help="the review page's port (default: any free port)")
+    s.add_argument("--new", action="store_true", help="start a new changeset instead of resuming a waiting one")
+    s.add_argument("--open", action="store_true", help="open the review page when it starts")
+    s.add_argument("--secret", action="append", default=[], metavar="NAME@HOST",
+                   help="let the agent use ${secret:NAME} for this host only (value from the environment variable)")
+    s.add_argument("--no-apply-now", action="store_true",
+                   help="don't offer rehearse_apply_now (for runs with nobody watching, such as CI)")
+
+    st = sub.add_parser("setup", help="add Rehearse to Claude Code, Cursor or Claude Desktop",
+                        description="Add Rehearse to an agent app. For Claude Code it also turns off the agent's own "
+                                    "file and shell tools in this project, so every change goes through Rehearse.")
+    st.add_argument("client", choices=["claude-code", "cursor", "claude-desktop"])
+    st.add_argument("--dir", help="the project folder (default: the current one)")
+    st.add_argument("--sqlite", help="a SQLite database the agent may query and change")
+    st.add_argument("--budget", action="append", default=[], metavar="KIND=N")
+    st.add_argument("--secret", action="append", default=[], metavar="NAME@HOST")
+    st.add_argument("--allow-shell", action="store_true", help="Claude Code: keep its shell tool on")
+
+    r = sub.add_parser("review", help="open the review page")
+    r.add_argument("--no-open", action="store_true", help="print the address instead of opening a browser")
+    r.add_argument("--port", type=int, default=0)
+    r.add_argument("--servers", help="the same servers file given to serve, if tool actions need their settings")
+
+    sub.add_parser("status", help="list the changes waiting for review")
+    sub.add_parser("sessions", help="list changesets")
+    c = sub.add_parser("clean", help="delete finished changesets")
+    c.add_argument("--keep-days", type=int, default=7)
+
+    g = sub.add_parser("github", help="Rehearse on GitHub pull requests (inside GitHub Actions)",
+                       description="publish: post the agent's changeset on its pull request. run: react to pull "
+                                   "request comments and reviews (/rehearse apply and friends). init: add the "
+                                   "workflow to this repository.")
+    g.add_argument("mode", choices=["publish", "run", "init", "demo-agent"])
+
+    d = sub.add_parser("demo", help="try Rehearse in two minutes with a made-up task")
+    d.add_argument("--no-open", action="store_true")
+    d.add_argument("--dir", help="where to put the demo (default: a new folder in your Rehearse home)")
+
+    args = parser.parse_args(argv)
+    if upstream and args.cmd != "serve":
+        parser.error("a command after -- is only for `rehearse serve`")
+    if args.cmd == "serve":
+        return cmd_serve(args, upstream)
+    if args.cmd == "review":
+        return cmd_review(args)
+    if args.cmd == "setup":
+        return cmd_setup(args)
+    if args.cmd == "github":
+        from .github import main as github_main
+        return github_main(args.mode)
+    if args.cmd == "status":
+        return cmd_status(args)
+    if args.cmd == "sessions":
+        return cmd_sessions(args)
+    if args.cmd == "clean":
+        return cmd_clean(args)
+    if args.cmd == "demo":
+        from .demo import run
+        return run(args)
+    parser.print_help()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

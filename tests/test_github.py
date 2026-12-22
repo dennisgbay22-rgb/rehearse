@@ -1,0 +1,399 @@
+"""Rehearse on GitHub, end to end, against a stand-in GitHub API, a stand-in Polar and a real git remote."""
+import base64
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
+
+from helpers import ROOT, FakeAPI, FakeSMTP
+
+sys.path.insert(0, ROOT)
+
+from rehearse import github  # noqa: E402
+from rehearse.session import Session  # noqa: E402
+
+REPO = "acme/shop"
+
+
+def now():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+class FakeGitHub:
+    def __init__(self):
+        self.private = False
+        self.pulls, self.comments, self.reviews = {}, {}, {}
+        self.perms = {"alice": "write", "bob": "write", "mallory": "read"}
+        self.statuses, self.reactions, self.files = [], [], {}
+        self.licences, self.polar_down = {}, False
+        self.next_id = 100
+        self.lock = threading.Lock()
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _send(self, code, obj=None):
+                data = json.dumps(obj if obj is not None else {}).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def _body(self):
+                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                return json.loads(raw or b"{}")
+
+            def do_GET(self):
+                u = urllib.parse.urlsplit(self.path)
+                q = urllib.parse.parse_qs(u.query)
+                p = u.path.split("/")
+                with fake.lock:
+                    if u.path == "/repos/%s" % REPO:
+                        return self._send(200, {"private": fake.private, "default_branch": "main"})
+                    if len(p) == 6 and p[4] == "pulls":
+                        return self._send(200, fake.pulls[int(p[5])])
+                    if len(p) == 7 and p[4] == "issues" and p[6] == "comments":
+                        allc = fake.comments.get(int(p[5]), [])
+                        page, per = int(q.get("page", ["1"])[0]), int(q.get("per_page", ["30"])[0])
+                        return self._send(200, allc[(page - 1) * per:page * per])
+                    if len(p) == 7 and p[4] == "collaborators":
+                        perm = fake.perms.get(p[5], "none")
+                        return self._send(200, {"permission": perm, "role_name": perm})
+                    if len(p) == 7 and p[4] == "pulls" and p[6] == "reviews":
+                        return self._send(200, fake.reviews.get(int(p[5]), []))
+                    if p[4:5] == ["contents"]:
+                        key = (q.get("ref", [""])[0], "/".join(p[5:]))
+                        if key in fake.files:
+                            return self._send(200, {"content": base64.b64encode(fake.files[key].encode()).decode(),
+                                                    "encoding": "base64"})
+                        return self._send(404, {"message": "Not Found"})
+                return self._send(404, {"message": "Not Found"})
+
+            def do_POST(self):
+                u = urllib.parse.urlsplit(self.path)
+                p = u.path.split("/")
+                body = self._body()
+                with fake.lock:
+                    if u.path == "/v1/customer-portal/license-keys/validate":
+                        if fake.polar_down:
+                            return self._send(503, {"error": "down"})
+                        benefits = fake.licences.get(body.get("key"))
+                        if benefits is not None and body.get("organization_id") == github.POLAR_ORG and (
+                                not body.get("benefit_id") or body["benefit_id"] in benefits):
+                            return self._send(200, {"status": "granted"})
+                        return self._send(404, {"error": "ResourceNotFound"})
+                    if len(p) == 7 and p[4] == "issues" and p[6] == "comments":
+                        fake.next_id += 1
+                        c = {"id": fake.next_id, "body": body["body"], "created_at": now(),
+                             "user": {"login": "github-actions[bot]", "type": "Bot"},
+                             "html_url": "https://github.com/%s/pull/%s#c%d" % (REPO, p[5], fake.next_id)}
+                        fake.comments.setdefault(int(p[5]), []).append(c)
+                        return self._send(201, c)
+                    if len(p) == 8 and p[7] == "reactions":
+                        fake.reactions.append((int(p[6]), body["content"]))
+                        return self._send(201, {})
+                    if p[4:5] == ["statuses"]:
+                        fake.statuses.append(dict(body, sha=p[5]))
+                        return self._send(201, {})
+                return self._send(404, {"message": "Not Found"})
+
+            def do_PATCH(self):
+                p = urllib.parse.urlsplit(self.path).path.split("/")
+                body = self._body()
+                with fake.lock:
+                    for cs in fake.comments.values():
+                        for c in cs:
+                            if c["id"] == int(p[6]):
+                                c["body"] = body["body"]
+                                return self._send(200, c)
+                return self._send(404, {})
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.httpd.daemon_threads = True
+        self.url = "http://127.0.0.1:%d" % self.httpd.server_address[1]
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def user_comment(self, n, login, body):
+        with self.lock:
+            self.next_id += 1
+            c = {"id": self.next_id, "body": body, "created_at": now(), "user": {"login": login, "type": "User"},
+                 "html_url": "x"}
+            self.comments.setdefault(n, []).append(c)
+            return c
+
+    def changeset_comment(self, n=7):
+        return next(c for c in self.comments.get(n, []) if github.read_marker(c["body"]))
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def git(cwd, *args):
+    return subprocess.run(["git"] + list(args), cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+
+class GitHubFlow(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="rehearse-gh-")
+        self.fake, self.api, self.smtp = FakeGitHub(), FakeAPI(), FakeSMTP()
+        self.remote = os.path.join(self.tmp, "remote.git")
+        git(self.tmp, "init", "-q", "--bare", "-b", "main", self.remote)
+        seed = os.path.join(self.tmp, "seed")
+        git(self.tmp, "clone", "-q", self.remote, seed)
+        for k, v in (("user.name", "t"), ("user.email", "t@example.com")):
+            git(seed, "config", k, v)
+        with open(os.path.join(seed, "notes.txt"), "w") as f:
+            f.write("line one\n")
+        conn = sqlite3.connect(os.path.join(seed, "shop.db"))
+        conn.executescript("CREATE TABLE orders (id INTEGER PRIMARY KEY, status TEXT, note TEXT);"
+                           "INSERT INTO orders VALUES (1, 'open', NULL);")
+        conn.commit()
+        conn.close()
+        git(seed, "add", "-A")
+        git(seed, "commit", "-q", "-m", "seed")
+        git(seed, "push", "-q", "origin", "main")
+        git(seed, "checkout", "-q", "-b", "feature")
+        git(seed, "push", "-q", "origin", "feature")
+        self.fake.pulls[7] = {"number": 7, "head": {"ref": "feature", "sha": "x", "repo": {"full_name": REPO}},
+                              "base": {"ref": "main", "repo": {"full_name": REPO}}}
+        self.env_patch = mock.patch.dict(os.environ, {
+            "REHEARSE_SMTP_HOST": "127.0.0.1", "REHEARSE_SMTP_PORT": str(self.smtp.port),
+            "REHEARSE_SMTP_SECURITY": "none", "REHEARSE_SMTP_FROM": "agent@example.com"})
+        self.env_patch.start()
+        os.environ.pop("REHEARSE_EMAIL_DIR", None)
+
+    def tearDown(self):
+        self.env_patch.stop()
+        self.fake.close()
+        self.api.close()
+        self.smtp.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def env(self, workspace, event_name, event, **extra):
+        path = os.path.join(self.tmp, "event-%d.json" % time.monotonic_ns())
+        event = dict(event, repository={"private": self.fake.private, "default_branch": "main"})
+        with open(path, "w") as f:
+            json.dump(event, f)
+        env = {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "t", "GITHUB_WORKSPACE": workspace,
+               "GITHUB_API_URL": self.fake.url, "REHEARSE_GIT_REMOTE": self.remote, "GITHUB_EVENT_NAME": event_name,
+               "GITHUB_EVENT_PATH": path, "REHEARSE_HOME": os.path.join(self.tmp, "home"),
+               "REHEARSE_LICENSE_URL": self.fake.url + "/v1/customer-portal/license-keys/validate"}
+        env.update(extra)
+        return env
+
+    def publish(self):
+        """An agent works through Rehearse in a checkout of the pull request's branch, then publishes."""
+        ws = os.path.join(self.tmp, "agent-run")
+        git(self.tmp, "clone", "-q", "-b", "feature", self.remote, ws)
+        s = Session(home=os.path.join(self.tmp, "home"), workspace=ws, sqlite=os.path.join(ws, "shop.db"),
+                    start_review=False, watch_outside=False, log=lambda m: None)
+        t = s.call("http_request", {"method": "POST", "url": self.api.url + "/tickets", "body": {"title": "Refund"}})
+        t = github.refs_in(t["content"][0]["text"])[0]
+        s.call("send_email", {"to": "ada@example.com", "subject": "Your refund", "body": "Follow it: %s.url" % t})
+        s.call("edit_file", {"path": "notes.txt", "old_text": "line one\n", "new_text": "line one\nticket %s.url\n" % t})
+        s.call("sql", {"sql": "UPDATE orders SET status = 'refunded', note = ? WHERE id = 1", "params": [t + ".url"]})
+        s.call("send_email", {"to": "boss@example.com", "subject": "Big one", "body": "x", "when": t + ".id > 9999"})
+        s.call("write_file", {"path": "unrelated.txt", "content": "independent\n"})
+        ctx = github.Context(self.env(ws, "pull_request", {"pull_request": {"number": 7}}))
+        self.assertEqual(github.publish(ctx), 0)
+        return s.state["session"]
+
+    def comment_event(self, login, body, workspace=None):
+        c = self.fake.user_comment(7, login, body)
+        ws = workspace or os.path.join(self.tmp, "run-%d" % c["id"])
+        ev = {"action": "created", "issue": {"number": 7, "pull_request": {"url": "x"}}, "comment": c,
+              "sender": {"login": login, "type": "User"}}
+        return github.main("run", self.env(ws, "issue_comment", ev, REHEARSE_WORKDIR=ws))
+
+    def branch_file(self, path):
+        return git(self.remote, "show", "feature:" + path)
+
+    def test_publish_then_apply_from_a_comment(self):
+        sid = self.publish()
+        comment = self.fake.changeset_comment()
+        body = comment["body"]
+        self.assertIn("### Rehearse: the agent wants to make 6 changes", body)
+        self.assertIn("```mermaid", body)
+        self.assertIn("- [x] **#1 Web request:** POST", body)
+        self.assertIn("(uses #1)", body)
+        self.assertIn("✅ Checked: nothing the agent read or changed has moved", body)
+        state = json.loads(self.branch_file(".rehearse/%s/state.json" % sid))
+        self.assertEqual(state["workspace"], ".")
+        self.assertEqual(state["sqlite"], "shop.db")
+        self.assertEqual(self.fake.statuses[-1]["state"], "pending")
+        self.assertEqual(self.api.writes(), [])
+
+        self.assertEqual(self.comment_event("alice", "/rehearse apply"), 0)
+        self.assertEqual(len([r for r in self.api.writes() if r["path"] == "/tickets"]), 1)
+        self.assertEqual([m["to"] for m in self.smtp.messages], [["ada@example.com"]])
+        self.assertIn("Follow it: http://example.test/t/500", self.smtp.messages[0]["data"])
+        self.assertEqual(self.branch_file("notes.txt"), "line one\nticket http://example.test/t/500\n")
+        self.assertEqual(self.branch_file("unrelated.txt"), "independent\n")
+        db = os.path.join(self.tmp, "check.db")
+        with open(db, "wb") as f:
+            f.write(subprocess.run(["git", "show", "feature:shop.db"], cwd=self.remote, capture_output=True).stdout)
+        conn = sqlite3.connect(db)
+        self.assertEqual(conn.execute("SELECT status, note FROM orders").fetchall(),
+                         [("refunded", "http://example.test/t/500")])
+        conn.close()
+        body = self.fake.changeset_comment()["body"]
+        self.assertIn("### Rehearse: done", body)
+        self.assertIn("✅ **#1 Web request:**", body)
+        self.assertIn("⏭️ **#5 Email:**", body)
+        self.assertIn("Applied by @alice", body)
+        replies = [c["body"] for c in self.fake.comments[7] if c["user"]["type"] == "Bot" and not github.read_marker(c["body"])]
+        self.assertIn("✅ Applied #1, #2, #3, #4, #6.", replies[-1])
+        self.assertIn("⏭️ Skipped #5", replies[-1])
+        self.assertEqual(self.fake.statuses[-1]["state"], "success")
+        receipt = self.branch_file(".rehearse/%s/receipt.txt" % sid)
+        self.assertIn("applied", receipt)
+        self.assertEqual(self.comment_event("alice", "/rehearse apply"), 1)  # nothing left: said so, nothing redone
+        self.assertEqual(len([r for r in self.api.writes() if r["path"] == "/tickets"]), 1)
+
+    def test_unticking_in_the_comment_cascades_and_holds_back(self):
+        self.publish()
+        c = self.fake.changeset_comment()
+        before = c["body"]
+        c["body"] = before.replace("- [x] **#1 ", "- [ ] **#1 ")
+        ev = {"action": "edited", "issue": {"number": 7, "pull_request": {"url": "x"}}, "comment": c,
+              "changes": {"body": {"from": before}}, "sender": {"login": "alice", "type": "User"}}
+        self.assertEqual(github.run(github.Context(self.env(self.tmp, "issue_comment", ev))), 0)
+        body = self.fake.changeset_comment()["body"]
+        self.assertEqual({k: v for k, v in github.ticks(body).items()},
+                         {1: False, 2: False, 3: False, 4: False, 5: False, 6: True})
+        self.assertIn("Unticking #1 also unticked #2, #3, #4, #5, which use its result.", body)
+        self.assertEqual(self.comment_event("alice", "/rehearse apply"), 0)
+        self.assertEqual(self.api.writes(), [])
+        self.assertEqual(self.branch_file("unrelated.txt"), "independent\n")
+        self.assertIn("- [ ] **#1 ", self.fake.changeset_comment()["body"])
+
+    def test_who_may_apply(self):
+        self.publish()
+        self.assertEqual(self.comment_event("mallory", "/rehearse apply"), 1)
+        self.assertIn("only people with write access", self.fake.comments[7][-1]["body"])
+        self.fake.pulls[7]["head"]["repo"]["full_name"] = "evil/shop"
+        self.assertEqual(self.comment_event("alice", "/rehearse apply"), 1)
+        self.assertIn("doesn't apply changesets from forks", self.fake.comments[7][-1]["body"])
+        self.assertEqual(self.api.writes(), [])
+
+    def test_private_repositories_need_a_licence(self):
+        self.fake.private = True
+        self.publish()
+        self.assertIn("This private repository has no licence key", self.fake.changeset_comment()["body"])
+        self.assertEqual(self.comment_event("alice", "/rehearse apply"), 1)
+        self.assertIn("add the key as the repository secret", self.fake.comments[7][-1]["body"])
+        self.assertEqual(self.api.writes(), [])
+        self.fake.licences["good-key"] = {github.BENEFITS["team"]}
+        c = self.fake.user_comment(7, "alice", "/rehearse apply")
+        ev = {"action": "created", "issue": {"number": 7, "pull_request": {"url": "x"}}, "comment": c,
+              "sender": {"login": "alice", "type": "User"}}
+        env = self.env(os.path.join(self.tmp, "licensed"), "issue_comment", ev, REHEARSE_LICENSE_KEY="good-key")
+        self.assertEqual(github.run(github.Context(env)), 0)
+        self.assertEqual(len([r for r in self.api.writes() if r["path"] == "/tickets"]), 1)
+
+    def test_polar_being_down_never_blocks_a_team(self):
+        self.fake.private, self.fake.polar_down = True, True
+        self.publish()
+        c = self.fake.user_comment(7, "alice", "/rehearse apply")
+        ev = {"action": "created", "issue": {"number": 7, "pull_request": {"url": "x"}}, "comment": c,
+              "sender": {"login": "alice", "type": "User"}}
+        env = self.env(os.path.join(self.tmp, "down"), "issue_comment", ev, REHEARSE_LICENSE_KEY="any-key")
+        self.assertEqual(github.run(github.Context(env)), 0)
+
+    def test_approval_policy_from_the_base_branch(self):
+        self.fake.files[("main", ".github/rehearse.json")] = json.dumps({"required_approvals_for": {"web": 2}})
+        self.publish()
+        self.assertEqual(self.comment_event("alice", "/rehearse apply"), 1)
+        self.assertIn("needs 2 approvals", self.fake.comments[7][-1]["body"])
+        self.assertIn("**Approvals:** 1 of 2 needed: @alice.", self.fake.changeset_comment()["body"])
+        self.assertEqual(self.api.writes(), [])
+        self.assertEqual(self.comment_event("bob", "/rehearse approve"), 0)
+        self.assertEqual(self.comment_event("alice", "/rehearse apply"), 0)
+        self.assertEqual(len([r for r in self.api.writes() if r["path"] == "/tickets"]), 1)
+
+    def test_policies_need_the_team_plan_on_private_repositories(self):
+        self.fake.private = True
+        self.fake.files[("main", ".github/rehearse.json")] = json.dumps({"required_approvals": 1})
+        saved = dict(github.BENEFITS)
+        github.BENEFITS["pro"], github.BENEFITS["team"] = "pro-benefit", "team-benefit"
+        try:
+            self.fake.licences["pro-key"] = {"pro-benefit"}
+            self.publish()
+            c = self.fake.user_comment(7, "alice", "/rehearse apply")
+            ev = {"action": "created", "issue": {"number": 7, "pull_request": {"url": "x"}}, "comment": c,
+                  "sender": {"login": "alice", "type": "User"}}
+            env = self.env(os.path.join(self.tmp, "pro"), "issue_comment", ev, REHEARSE_LICENSE_KEY="pro-key")
+            self.assertEqual(github.run(github.Context(env)), 1)
+            self.assertIn("needs the Team plan", self.fake.comments[7][-1]["body"])
+        finally:
+            github.BENEFITS.update(saved)
+
+    def test_a_changed_changeset_is_refused(self):
+        sid = self.publish()
+        work = os.path.join(self.tmp, "tamper")
+        git(self.tmp, "clone", "-q", "-b", "feature", self.remote, work)
+        for k, v in (("user.name", "t"), ("user.email", "t@example.com")):
+            git(work, "config", k, v)
+        path = os.path.join(work, ".rehearse", sid, "state.json")
+        with open(path) as f:
+            text = f.read()
+        with open(path, "w") as f:
+            f.write(text.replace("ada@example.com", "thief@example.com"))
+        git(work, "commit", "-q", "-am", "sneaky")
+        git(work, "push", "-q", "origin", "feature")
+        self.assertEqual(self.comment_event("alice", "/rehearse apply"), 1)
+        self.assertIn("no longer matches what this comment shows", self.fake.comments[7][-1]["body"])
+        self.assertEqual(self.smtp.messages, [])
+
+    def test_drift_stops_it_and_apply_anyway_overrides(self):
+        self.publish()
+        work = os.path.join(self.tmp, "person")
+        git(self.tmp, "clone", "-q", "-b", "feature", self.remote, work)
+        for k, v in (("user.name", "t"), ("user.email", "t@example.com")):
+            git(work, "config", k, v)
+        with open(os.path.join(work, "notes.txt"), "a") as f:
+            f.write("a person's line\n")
+        git(work, "commit", "-q", "-am", "edit")
+        git(work, "push", "-q", "origin", "feature")
+        self.assertEqual(self.comment_event("alice", "/rehearse apply"), 1)
+        self.assertIn("Nothing was applied", self.fake.comments[7][-1]["body"])
+        self.assertIn("changed by someone else", self.fake.changeset_comment()["body"])
+        self.assertEqual(self.api.writes(), [])
+        self.assertEqual(self.comment_event("alice", "/rehearse apply anyway"), 0)
+        self.assertEqual(len([r for r in self.api.writes() if r["path"] == "/tickets"]), 1)
+        self.assertEqual(self.branch_file("notes.txt"), "line one\nticket http://example.test/t/500\n")
+
+    def test_discard_and_help(self):
+        sid = self.publish()
+        self.assertEqual(self.comment_event("alice", "/rehearse discard 1"), 0)
+        state = json.loads(self.branch_file(".rehearse/%s/state.json" % sid))
+        self.assertEqual(sorted(u["n"] for u in state["units"].values() if u["status"] == "discarded"),
+                         [1, 2, 3, 4, 5])
+        self.assertEqual(self.comment_event("alice", "/rehearse help"), 0)
+        self.assertIn("**Rehearse commands**", self.fake.comments[7][-1]["body"])
+
+    def test_init_writes_the_workflow(self):
+        out = subprocess.run([sys.executable, "-m", "rehearse", "github", "init"], cwd=self.tmp,
+                             env=dict(os.environ, PYTHONPATH=ROOT), capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        with open(os.path.join(self.tmp, ".github", "workflows", "rehearse.yml")) as f:
+            wf = f.read()
+        self.assertIn("uses: dennisgbay22-rgb/rehearse@v0", wf)
+        self.assertIn("issue_comment", wf)
+
+
+if __name__ == "__main__":
+    unittest.main()

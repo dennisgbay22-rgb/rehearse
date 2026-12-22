@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rehearse live demo: review what an AI agent wants to do</title>
+<meta name="description" content="Try Rehearse in your browser: an AI agent's changes staged as one changeset you approve.">
+<style>
+:root{
+  --paper:#EEF1EF;--sheet:#FBFCFB;--ink:#14201C;--muted:#5B6864;--rule:#CFD8D4;
+  --wait:#B97A12;--go:#137347;--stop:#B0342B;--ref:#2C5A8F;
+  --serif:"Iowan Old Style","Charter","Sitka Text","Palatino Linotype",Palatino,Georgia,serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{background:var(--paper);color:var(--ink);font:15px/1.5 var(--sans);-webkit-text-size-adjust:100%}
+body{margin:0;padding-bottom:140px}
+a{color:var(--ref)}
+code{font:13px/1.45 var(--mono)}
+:focus-visible{outline:2px solid var(--ref);outline-offset:2px}
+.top,main,.bar-in{max-width:960px;margin:0 auto;padding-left:24px;padding-right:24px}
+.top{padding-top:22px;display:flex;gap:6px 18px;align-items:baseline;justify-content:space-between;flex-wrap:wrap}
+.brand{font:600 18px/1 var(--serif)}
+.where{color:var(--muted);font-size:13px;overflow-wrap:anywhere;display:flex;gap:4px 16px;flex-wrap:wrap}
+.where b{font-weight:500;color:var(--ink)}
+h1{font:400 clamp(27px,4.4vw,40px)/1.12 var(--serif);margin:30px 0 8px;letter-spacing:-.005em}
+.sub{margin:0 0 18px;color:var(--muted);max-width:70ch}
+.check{margin:0 0 18px}
+.check p{margin:0}
+.ok,.checking{color:var(--muted);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.drift{border-left:3px solid var(--stop);background:#F8ECEA;padding:14px 18px;border-radius:0 6px 6px 0}
+.drift ul{list-style:none;margin:10px 0 0;padding:0}
+.drift li{padding:10px 0;border-top:1px solid #E7CFCB}
+.drift .what{font:13px/1.4 var(--mono);overflow-wrap:anywhere}
+.drift li p{margin:4px 0}
+.accept{display:flex;gap:8px;align-items:center;margin-top:10px;font-weight:600}
+.warn{color:var(--stop);margin-top:8px!important}
+table.changes{border-collapse:collapse;width:100%;margin-top:6px;font-size:13px}
+table.changes th{text-align:left;font-weight:600;color:var(--muted);padding:4px 8px 4px 0}
+table.changes td{vertical-align:top;padding:4px 8px 4px 0;border-top:1px solid #E7CFCB;overflow-wrap:anywhere}
+.sheet{background:var(--sheet);border:1px solid var(--rule);border-radius:6px}
+.list{list-style:none;margin:0;padding:0}
+.item+.item{border-top:1px solid var(--rule)}
+.row{display:grid;grid-template-columns:20px 14px 2.4em minmax(0,1fr) auto auto auto;gap:12px;align-items:center;padding:13px 16px}
+.row input{width:17px;height:17px;margin:0;accent-color:var(--go)}
+.row input:disabled{opacity:.35}
+.light{width:12px;height:12px;border-radius:50%;background:var(--wait);box-shadow:0 0 0 3px rgba(185,122,18,.16);flex:none}
+.s-conflict .light,.s-failed .light{background:var(--stop);box-shadow:0 0 0 3px rgba(176,52,43,.16)}
+.s-unknown .light{background:var(--sheet);border:3px solid var(--stop);box-shadow:none}
+.s-applied .light,.light.good{background:var(--go);box-shadow:0 0 0 3px rgba(19,115,71,.16)}
+.s-skipped .light{background:var(--rule);box-shadow:none}
+.asks{margin:0 0 18px}
+.ask{border-left:3px solid var(--ref);background:#E9EFF7;padding:14px 18px;border-radius:0 6px 6px 0;margin-bottom:10px}
+.ask p{margin:0 0 10px}
+.ask .why{font-style:italic}
+.ask .row2{display:flex;gap:10px;flex-wrap:wrap}
+.outside{border-left:3px solid var(--wait);background:#F7F0E1;padding:12px 18px;border-radius:0 6px 6px 0;margin:0 0 18px}
+.outside p{margin:0}
+.outside ul{margin:6px 0 0;padding-left:18px;font:13px/1.5 var(--mono)}
+.s-applying .light{animation:pulse 1s ease-in-out infinite alternate}
+@keyframes pulse{to{opacity:.35}}
+.num{font:600 16px/1 var(--serif);font-variant-numeric:tabular-nums;color:var(--muted);text-align:right}
+.title{font-weight:500;overflow-wrap:anywhere;cursor:pointer}
+.kind{color:var(--muted);font-size:13px;white-space:nowrap}
+.uses{font-size:12.5px;color:var(--ref);border:1px solid #BFCFE4;border-radius:10px;padding:1px 8px;white-space:nowrap}
+.more{background:none;border:0;color:var(--ref);font:inherit;font-size:13.5px;cursor:pointer;padding:4px 0}
+.detail{padding:0 16px 18px calc(16px + 20px + 14px + 2.4em + 36px)}
+.detail[hidden]{display:none}
+.meta{margin:0 0 8px;color:var(--muted)}
+.meta code{color:var(--ink);overflow-wrap:anywhere}
+pre{margin:0 0 10px;font:12.5px/1.5 var(--mono);background:#F3F5F4;border:1px solid var(--rule);border-radius:4px;padding:10px 12px;overflow:auto;max-height:440px;white-space:pre-wrap;overflow-wrap:anywhere}
+pre.diff{white-space:pre}
+pre.diff>span{display:block;min-height:1.5em;padding:0 4px;margin:0 -4px}
+pre.diff>.add{background:#DFF0E5;color:#0D5533}
+pre.diff>.del{background:#F6E2DF;color:#86271F}
+pre.diff>.hunk,pre.diff>.h{color:var(--muted)}
+pre.mail{font-family:var(--sans);font-size:14px;line-height:1.55;background:#fff}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:0 0 10px;font-size:14px}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0;overflow-wrap:anywhere}
+ol.sql{margin:0 0 10px;padding:0;list-style:none}
+ol.sql li{padding:8px 0;border-top:1px dashed var(--rule)}
+ol.sql li:first-child{border-top:0;padding-top:0}
+ol.sql code{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
+.tag{display:inline-block;font-size:12px;color:var(--muted);margin-bottom:2px}
+ol.sql .write .tag{color:var(--ink);font-weight:600}
+.params,.count{font-size:13px;color:var(--muted)}
+.ref{font:12.5px/1.3 var(--mono);color:var(--ref);background:#E4ECF6;border-radius:3px;padding:1px 4px;white-space:nowrap}
+.val{font:12.5px/1.3 var(--mono);color:var(--go);margin-left:4px;overflow-wrap:anywhere}
+.val::before{content:"= ";color:var(--muted)}
+.result{margin-top:4px}
+.result span{display:block;font-size:13px;color:var(--go);font-weight:600;margin-bottom:4px}
+.problem{border-left:3px solid var(--stop);padding:8px 0 8px 14px;margin:0 0 12px}
+.problem p{margin:0 0 6px;color:var(--stop);font-weight:500}
+.problem ul{margin:4px 0 8px;padding-left:18px}
+.problem .was,.problem .now{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.force{display:flex;gap:8px;align-items:center;font-size:14px;margin-top:6px}
+.empty{padding:28px 22px;color:var(--muted)}
+details.done{margin-top:22px}
+details.done summary{cursor:pointer;color:var(--muted);margin-bottom:10px}
+.bar{position:fixed;left:0;right:0;bottom:0;background:rgba(251,252,251,.97);border-top:1px solid var(--rule)}
+.bar-in{display:flex;gap:10px 16px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding-top:12px;padding-bottom:14px}
+.note{margin:0;flex:1 1 320px;font-size:14px;color:var(--muted);min-height:1.5em}
+.note.good{color:var(--go)}
+.note.bad{color:var(--stop)}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+button{font:inherit}
+.go{background:var(--go);color:#fff;border:0;border-radius:6px;padding:11px 20px;font-weight:600;cursor:pointer}
+.go:disabled{opacity:.42;cursor:default}
+.quiet{background:none;border:1px solid var(--rule);border-radius:6px;padding:10px 14px;color:var(--ink);cursor:pointer}
+.quiet.danger{color:var(--stop)}
+.quiet:disabled{opacity:.42;cursor:default}
+.link{background:none;border:0;padding:0;color:var(--ref);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+@media (max-width:680px){
+  .top,main,.bar-in{padding-left:14px;padding-right:14px}
+  .row{grid-template-columns:20px 14px minmax(0,1fr) auto;gap:6px 10px;padding:12px}
+  .num{display:none}
+  .kind,.uses{grid-column:3;justify-self:start}
+  .more{grid-column:4;grid-row:1}
+  .detail{padding:0 12px 16px}
+}
+@media (prefers-reduced-motion:reduce){.s-applying .light{animation:none}}
+
+.demo-bar{background:#2C5A8F;color:#fff;font-size:14px}
+.demo-in{max-width:960px;margin:0 auto;padding:10px 24px;display:flex;gap:8px 18px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.demo-in a{color:#fff}
+.demo-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.demo-actions button{background:#fff;color:#2C5A8F;border:0;border-radius:5px;padding:6px 12px;font:inherit;font-weight:600;cursor:pointer}
+.demo-actions button.on{background:#F7F0E1;color:#7A4F08}
+@media (max-width:680px){.demo-in{padding:10px 14px}}
+</style>
+</head>
+<body>
+<div class="demo-bar" role="note"><div class="demo-in">
+<span><strong>Live demo.</strong> An agent refunded a customer, wrote to her and updated the books, all through Rehearse. Nothing here is real, and nothing leaves your browser.</span>
+<span class="demo-actions"><button id="demo-world" title="Someone edits notes.md and changes order 1042 while you review">Change the world</button><button id="demo-reset">Start over</button><a href="./">About Rehearse</a></span>
+</div></div>
+<header class="top">
+  <div class="brand">Rehearse</div>
+  <div class="where" id="where"></div>
+</header>
+<main>
+  <h1 id="headline">Loading the changeset</h1>
+  <p class="sub" id="sub"></p>
+  <section class="asks" id="asks" aria-live="polite"></section>
+  <section class="check" id="check" aria-live="polite"></section>
+  <section id="outsidebox"></section>
+  <div class="sheet" id="sheet"><ol class="list" id="list"></ol></div>
+  <details class="done" id="donewrap" hidden><summary id="donesum"></summary><div class="sheet"><ol class="list" id="done"></ol></div></details>
+</main>
+<footer class="bar">
+  <div class="bar-in">
+    <p class="note" id="note" aria-live="polite"></p>
+    <div class="actions">
+      <button class="go" id="apply" disabled>Apply</button>
+      <button class="quiet" id="discardRest" hidden>Discard unticked</button>
+      <button class="quiet danger" id="discardAll" hidden>Discard everything</button>
+    </div>
+  </div>
+</footer>
+<script>
+"use strict";
+window.REHEARSE_DEMO = (function () {
+  const D = {"staged": {"session": "20261222-214547-abb9", "workspace": "~/shop", "database": "~/shop/shop.db", "upstreams": [], "budget": {}, "units": [{"id": "u1", "n": 1, "kind": "web", "title": "POST https://helpdesk.example.com/tickets", "status": "staged", "token": "rh-wokudsrd", "deps": [], "detail": {"method": "POST", "url": "https://helpdesk.example.com/tickets", "headers": {}, "body": {"title": "Refund for damaged order 1042", "customer": "ada@example.com"}, "when": null, "accept_status": null}, "error": null, "conflict": null, "condition": null, "result": null}, {"id": "u2", "n": 2, "kind": "web", "title": "POST https://helpdesk.example.com/refunds", "status": "staged", "token": "rh-ziyhdod5", "deps": ["u1"], "detail": {"method": "POST", "url": "https://helpdesk.example.com/refunds", "headers": {}, "body": {"amount": 4000, "currency": "usd", "order": 1042, "ticket": "rh-wokudsrd.id"}, "when": null, "accept_status": null}, "error": null, "conflict": null, "condition": null, "result": null}, {"id": "u3", "n": 3, "kind": "db", "title": "Database: 2 changes in one transaction", "status": "staged", "token": null, "deps": ["u1"], "detail": {"database": "~/shop/shop.db", "statements": [{"kind": "read", "sql": "SELECT id, name, email FROM customers WHERE name LIKE ?", "params": ["Ada%"], "rowcount": null, "lastrowid": null, "nrows": 1}, {"kind": "read", "sql": "SELECT id, total_cents, status FROM orders WHERE id = ?", "params": [1042], "rowcount": null, "lastrowid": null, "nrows": 1}, {"kind": "write", "sql": "UPDATE orders SET status = 'refunded' WHERE id = ?", "params": [1042], "rowcount": 1, "lastrowid": null, "nrows": null}, {"kind": "write", "sql": "UPDATE customers SET status = ?, ticket = ? WHERE id = ?", "params": ["refunded", "rh-wokudsrd.url", 1], "rowcount": 1, "lastrowid": null, "nrows": null}]}, "error": null, "conflict": null, "condition": null, "result": null}, {"id": "u4", "n": 4, "kind": "file", "title": "Edit notes.md", "status": "staged", "token": null, "deps": ["u1", "u2"], "detail": {"action": "edit", "path": "notes.md", "diff": "--- a/notes.md\n+++ b/notes.md\n@@ -1,7 +1,7 @@\n # Support notes\n \n ## Open cases\n-- Ada Lovelace (ada@example.com): order 1042 arrived damaged. She wants her $40.00 back.\n - Grace Hopper (grace@example.com): asked when order 1043 ships.\n \n ## Done\n+- Ada Lovelace: refunded $40.00 for order 1042 (refund rh-ziyhdod5, ticket rh-wokudsrd.url)\n"}, "error": null, "conflict": null, "condition": null, "result": null}, {"id": "u5", "n": 5, "kind": "email", "title": "Email to ada@example.com: Your refund for order 1042", "status": "staged", "token": "rh-m4jari22", "deps": ["u1", "u2"], "detail": {"to": ["ada@example.com"], "cc": [], "bcc": [], "subject": "Your refund for order 1042", "body": "Hi Ada,\n\nSorry your order arrived damaged. We have refunded $40.00 (refund rh-ziyhdod5).\nYou can follow your case here: rh-wokudsrd.url\n\nBest wishes,\nThe support team", "when": null}, "error": null, "conflict": null, "condition": null, "result": null}, {"id": "u6", "n": 6, "kind": "email", "title": "Email to manager@example.com: Large refund needs a look", "status": "staged", "token": "rh-yy2r5trg", "deps": ["u2"], "detail": {"to": ["manager@example.com"], "cc": [], "bcc": [], "subject": "Large refund needs a look", "body": "Refund rh-ziyhdod5 for order 1042 is over $100.", "when": "rh-ziyhdod5.amount > 10000"}, "error": null, "conflict": null, "condition": null, "result": null}], "refs": {"rh-wokudsrd": {"unit": "u1", "n": 1, "status": "staged"}, "rh-ziyhdod5": {"unit": "u2", "n": 2, "status": "staged"}, "rh-m4jari22": {"unit": "u5", "n": 5, "status": "staged"}, "rh-yy2r5trg": {"unit": "u6", "n": 6, "status": "staged"}}, "resolved": {}, "requests": [], "version": "0.2.0"}, "check": {"drift": [], "units": {}, "outside": []}, "drift": {"drift": [], "units": {"u4": {"type": "changed", "message": "notes.md has been changed by someone else since the agent started on it.", "diff": "--- what the agent started from\n+++ now\n@@ -6,2 +6,3 @@\n \n ## Done\n+- Grace Hopper: order 1043 shipped today (added by a person)\n"}, "u3": {"type": "db", "message": "Statement 2 returns different rows now.", "issues": [{"message": "Statement 2 returns different rows now.", "before": "[[1042, 4000, \"damaged\"]]", "now": "[[1042, 5000, \"damaged\"]]", "statement": 2, "sql": "SELECT id, total_cents, status FROM orders WHERE id = ?"}]}}, "outside": [{"path": "notes.md", "change": "modified"}]}, "applied": {"session": "20261222-214547-abb9", "workspace": "~/shop", "database": "~/shop/shop.db", "upstreams": [], "budget": {}, "units": [{"id": "u1", "n": 1, "kind": "web", "title": "POST https://helpdesk.example.com/tickets", "status": "applied", "token": "rh-wokudsrd", "deps": [], "detail": {"method": "POST", "url": "https://helpdesk.example.com/tickets", "headers": {}, "body": {"title": "Refund for damaged order 1042", "customer": "ada@example.com"}, "when": null, "accept_status": null}, "error": null, "conflict": null, "condition": null, "result": {"id": 101, "url": "https://helpdesk.example.com/tickets/101", "title": "Refund for damaged order 1042", "customer": "ada@example.com", "status": "open", "location": "https://helpdesk.example.com/tickets/101"}}, {"id": "u2", "n": 2, "kind": "web", "title": "POST https://helpdesk.example.com/refunds", "status": "applied", "token": "rh-ziyhdod5", "deps": ["u1"], "detail": {"method": "POST", "url": "https://helpdesk.example.com/refunds", "headers": {}, "body": {"amount": 4000, "currency": "usd", "order": 1042, "ticket": "rh-wokudsrd.id"}, "when": null, "accept_status": null}, "error": null, "conflict": null, "condition": null, "result": {"id": "re_7001", "amount": 4000, "currency": "usd", "ticket": 101, "status": "succeeded"}}, {"id": "u3", "n": 3, "kind": "db", "title": "Database: 2 changes in one transaction", "status": "applied", "token": null, "deps": ["u1"], "detail": {"database": "~/shop/shop.db", "statements": [{"kind": "read", "sql": "SELECT id, name, email FROM customers WHERE name LIKE ?", "params": ["Ada%"], "rowcount": null, "lastrowid": null, "nrows": 1}, {"kind": "read", "sql": "SELECT id, total_cents, status FROM orders WHERE id = ?", "params": [1042], "rowcount": null, "lastrowid": null, "nrows": 1}, {"kind": "write", "sql": "UPDATE orders SET status = 'refunded' WHERE id = ?", "params": [1042], "rowcount": 1, "lastrowid": null, "nrows": null}, {"kind": "write", "sql": "UPDATE customers SET status = ?, ticket = ? WHERE id = ?", "params": ["refunded", "rh-wokudsrd.url", 1], "rowcount": 1, "lastrowid": null, "nrows": null}]}, "error": null, "conflict": null, "condition": null, "result": {"database": "~/shop/shop.db", "changes": 2, "committed": true}}, {"id": "u4", "n": 4, "kind": "file", "title": "Edit notes.md", "status": "applied", "token": null, "deps": ["u1", "u2"], "detail": {"action": "edit", "path": "notes.md", "diff": "--- a/notes.md\n+++ b/notes.md\n@@ -1,7 +1,7 @@\n # Support notes\n \n ## Open cases\n-- Ada Lovelace (ada@example.com): order 1042 arrived damaged. She wants her $40.00 back.\n - Grace Hopper (grace@example.com): asked when order 1043 ships.\n \n ## Done\n+- Ada Lovelace: refunded $40.00 for order 1042 (refund rh-ziyhdod5, ticket rh-wokudsrd.url)\n"}, "error": null, "conflict": null, "condition": null, "result": {"path": "notes.md", "sha256": "33fcd5e6ebabce60abdaa4a4dbc347817852a776c9fd582bad5ac20bdcd5db2f"}}, {"id": "u5", "n": 5, "kind": "email", "title": "Email to ada@example.com: Your refund for order 1042", "status": "applied", "token": "rh-m4jari22", "deps": ["u1", "u2"], "detail": {"to": ["ada@example.com"], "cc": [], "bcc": [], "subject": "Your refund for order 1042", "body": "Hi Ada,\n\nSorry your order arrived damaged. We have refunded $40.00 (refund rh-ziyhdod5).\nYou can follow your case here: rh-wokudsrd.url\n\nBest wishes,\nThe support team", "when": null}, "error": null, "conflict": null, "condition": null, "result": {"message_id": "<rehearse.20261222-214547-abb9.u5@localhost>", "to": ["ada@example.com"], "saved_to": "~/outbox/20261222-214547-abb9-u5.eml"}}, {"id": "u6", "n": 6, "kind": "email", "title": "Email to manager@example.com: Large refund needs a look", "status": "skipped", "token": "rh-yy2r5trg", "deps": ["u2"], "detail": {"to": ["manager@example.com"], "cc": [], "bcc": [], "subject": "Large refund needs a look", "body": "Refund rh-ziyhdod5 for order 1042 is over $100.", "when": "rh-ziyhdod5.amount > 10000"}, "error": "Skipped: its condition (rh-ziyhdod5.amount > 10000) did not hold. rh-ziyhdod5.amount was 4000", "conflict": null, "condition": {"when": "rh-ziyhdod5.amount > 10000", "values": {"rh-ziyhdod5.amount": 4000}, "held": false}, "result": null}], "refs": {"rh-wokudsrd": {"unit": "u1", "n": 1, "status": "applied"}, "rh-ziyhdod5": {"unit": "u2", "n": 2, "status": "applied"}, "rh-m4jari22": {"unit": "u5", "n": 5, "status": "applied"}, "rh-yy2r5trg": {"unit": "u6", "n": 6, "status": "skipped"}}, "resolved": {"rh-wokudsrd.id": "101", "rh-wokudsrd.url": "https://helpdesk.example.com/tickets/101", "rh-ziyhdod5": "re_7001", "rh-ziyhdod5.amount": "4000"}, "requests": [], "version": "0.2.0"}, "report": {"applied": ["u1", "u2", "u3", "u4", "u5", "u6"], "held": [], "problems": null, "stopped": null, "not_applied": []}};
+  const S = D.staged, A = D.applied;
+  const st = {done: new Set(), gone: new Set(), drift: false};
+  const unitA = (id) => A.units.find((u) => u.id === id);
+  const unitS = (id) => S.units.find((u) => u.id === id);
+  const pending = () => S.units.filter((u) => !st.done.has(u.id) && !st.gone.has(u.id));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  function view() {
+    const units = S.units.filter((u) => !st.gone.has(u.id)).map((u) => (st.done.has(u.id) ? unitA(u.id) : u));
+    const resolved = {};
+    for (const [ref, val] of Object.entries(A.resolved)) {
+      const info = A.refs[ref.split(".")[0]];
+      if (info && st.done.has(info.unit) && unitA(info.unit).status === "applied") resolved[ref] = val;
+    }
+    return Object.assign({}, S, {units, resolved, requests: []});
+  }
+  function plan(ids) {
+    const chosen = new Set(ids.filter((i) => pending().some((u) => u.id === i)));
+    const held = [];
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const i of [...chosen]) {
+        for (const d of unitS(i).deps) {
+          if (!st.done.has(d) && !chosen.has(d)) {
+            chosen.delete(i);
+            held.push({id: i, n: unitS(i).n, needs: d, needs_n: unitS(d).n});
+            changed = true;
+            break;
+          }
+        }
+      }
+    }
+    return {order: S.units.filter((u) => chosen.has(u.id)).map((u) => u.id), held};
+  }
+  window.REHEARSE_DEMO_STATE = st;
+  return async function (path, body) {
+    body = body || {};
+    if (path === "/api/changes") { await wait(40); return view(); }
+    if (path === "/api/check") { await wait(450); return st.drift ? D.drift : D.check; }
+    if (path === "/api/apply") {
+      await wait(900);
+      const p = plan(body.ids || []);
+      if (st.drift) {
+        const stuck = Object.keys(D.drift.units).filter((i) => p.order.includes(i) && !(body.force || []).includes(i));
+        if (stuck.length) {
+          const units = {};
+          for (const i of stuck) units[i] = D.drift.units[i];
+          return {applied: [], held: p.held, problems: {drift: [], units, outside: D.drift.outside}, stopped: null, not_applied: p.order};
+        }
+      }
+      for (const i of p.order) st.done.add(i);
+      return {applied: p.order, held: p.held, problems: null, stopped: null, not_applied: []};
+    }
+    if (path === "/api/discard") {
+      await wait(250);
+      const gone = new Set(), todo = [...(body.ids || [])];
+      while (todo.length) {
+        const i = todo.pop();
+        if (gone.has(i)) continue;
+        gone.add(i);
+        for (const u of pending()) if (u.deps.includes(i) && !gone.has(u.id)) todo.push(u.id);
+      }
+      for (const i of gone) st.gone.add(i);
+      const order = S.units.filter((u) => gone.has(u.id)).map((u) => u.id);
+      return {discarded: order, also: order.filter((i) => !(body.ids || []).includes(i))};
+    }
+    return {ok: true};
+  };
+})();
+document.addEventListener("DOMContentLoaded", () => {
+  const world = document.getElementById("demo-world");
+  world.addEventListener("click", () => {
+    const st = window.REHEARSE_DEMO_STATE;
+    st.drift = !st.drift;
+    world.classList.toggle("on", st.drift);
+    world.textContent = st.drift ? "Put the world back" : "Change the world";
+    const again = document.getElementById("recheck");
+    if (again) again.click();
+  });
+  document.getElementById("demo-reset").addEventListener("click", () => location.reload());
+});
+</script>
+<script>
+"use strict";
+const KEY = new URLSearchParams(location.search).get("key") || "";
+const $ = (id) => document.getElementById(id);
+const PENDING = ["staged", "failed", "conflict", "unknown"];
+const KIND = {file: "File", db: "Database", web: "Web request", email: "Email", tool: "Tool"};
+const LIGHT = {staged: "Waiting for your approval", conflict: "Stopped: something changed since the rehearsal",
+  failed: "Did not happen", unknown: "May or may not have happened", applied: "Done", applying: "Underway",
+  skipped: "Skipped: its condition did not hold"};
+const TOKEN = /rh-[a-z2-7]{8}(?:\.[A-Za-z0-9_\-]+)*/g;
+
+let data = null, lastJson = "", sig = "", checkedSig = "", checking = false, checkTimer = null, busy = false;
+let problems = {drift: [], units: {}}, fresh = false, armed = null;
+const ticked = new Set(), known = new Set(), opened = new Set(), forced = new Set();
+let acceptAll = false;
+
+async function api(path, body) {
+  if (window.REHEARSE_DEMO) return window.REHEARSE_DEMO(path, body);
+  const r = await fetch(path, {method: body ? "POST" : "GET", cache: "no-store",
+    headers: {"X-Rehearse-Key": KEY, "Content-Type": "application/json"}, body: body ? JSON.stringify(body) : undefined});
+  const j = await r.json().catch(() => ({error: "HTTP " + r.status}));
+  if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+  return j;
+}
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+function refs(html) {
+  return html.replace(TOKEN, (r) => {
+    const info = data.refs[r.split(".")[0]];
+    const v = data.resolved[r];
+    const t = info ? "Filled in with the result of change #" + info.n + " before this is sent" : "";
+    return '<span class="ref" title="' + esc(t) + '">' + r + "</span>" + (v !== undefined ? '<span class="val">' + esc(v) + "</span>" : "");
+  });
+}
+const show = (v) => refs(esc(typeof v === "string" ? v : JSON.stringify(v, null, 2)));
+const byId = (id) => data.units.find((u) => u.id === id);
+const isPending = (u) => PENDING.includes(u.status);
+const pending = () => data.units.filter(isPending);
+const nums = (ids) => [...ids].map((i) => "#" + byId(i).n);
+const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+function andList(words) { return words.length < 2 ? words.join("") : words.slice(0, -1).join(", ") + " and " + words[words.length - 1]; }
+
+function dependents(id) {
+  const out = new Set(), todo = [id];
+  while (todo.length) {
+    const x = todo.pop();
+    for (const u of pending()) if (u.deps.includes(x) && !out.has(u.id)) { out.add(u.id); todo.push(u.id); }
+  }
+  return out;
+}
+function needs(id) {
+  const out = new Set(), todo = [id];
+  while (todo.length) {
+    const u = byId(todo.pop());
+    if (!u) continue;
+    for (const d of u.deps) { const du = byId(d); if (du && isPending(du) && !out.has(d)) { out.add(d); todo.push(d); } }
+  }
+  return out;
+}
+
+function note(msg, tone) { const el = $("note"); el.textContent = msg || ""; el.className = "note" + (tone ? " " + tone : ""); }
+
+function setTick(id, on) {
+  let msg = "";
+  if (on) {
+    ticked.add(id);
+    const extra = [...needs(id)].filter((d) => !ticked.has(d));
+    extra.forEach((d) => ticked.add(d));
+    if (extra.length) msg = "Also ticked " + andList(nums(extra)) + ": change #" + byId(id).n + " uses " + (extra.length > 1 ? "their results." : "its result.");
+  } else {
+    ticked.delete(id);
+    const extra = [...dependents(id)].filter((x) => ticked.has(x));
+    extra.forEach((x) => ticked.delete(x));
+    if (extra.length) msg = "Also unticked " + andList(nums(extra)) + ": " + (extra.length > 1 ? "they use" : "it uses") + " the result of change #" + byId(id).n + ".";
+  }
+  note(msg);
+  render(true);
+}
+
+function diffLines(text) {
+  return text.replace(/\n$/, "").split("\n").map((l) => {
+    const c = l.startsWith("+++") || l.startsWith("---") ? "h" : l[0] === "+" ? "add" : l[0] === "-" ? "del" : l.startsWith("@@") ? "hunk" : "";
+    return '<span class="' + c + '">' + refs(esc(l)) + "</span>";
+  }).join("");
+}
+
+function detailHTML(u) {
+  const d = u.detail;
+  let h = "";
+  if (u.kind === "file") {
+    h += '<p class="meta">' + {create: "Creates", edit: "Edits", delete: "Deletes"}[d.action] + " <code>" + esc(d.path) + "</code></p>";
+    if (d.diff) h += '<pre class="diff">' + diffLines(d.diff) + "</pre>";
+  } else if (u.kind === "db") {
+    h += '<p class="meta">Applied as one transaction on <code>' + esc(d.database) + "</code>. The reads are replayed too, so if any answer differs now, nothing is applied.</p><ol class=\"sql\">";
+    for (const s of d.statements) {
+      const np = s.params ? (Array.isArray(s.params) ? s.params.length : Object.keys(s.params).length) : 0;
+      h += '<li class="' + s.kind + '"><span class="tag">' + (s.kind === "write" ? "Change" : "Read") + "</span><code>" + refs(esc(s.sql)) + "</code>";
+      if (np) h += '<div class="params">with ' + refs(esc(JSON.stringify(s.params))) + "</div>";
+      if (s.kind === "write" && s.rowcount >= 0) h += '<div class="count">' + plural(s.rowcount, "row", "rows") + (s.lastrowid != null ? ", new row id " + esc(s.lastrowid) : "") + "</div>";
+      h += "</li>";
+    }
+    h += "</ol>";
+  } else if (u.kind === "web") {
+    h += '<p class="meta"><code>' + esc(d.method) + " " + refs(esc(d.url)) + "</code></p>";
+    const hs = Object.entries(d.headers || {});
+    if (hs.length) h += '<dl class="kv">' + hs.map(([k, v]) => "<dt>" + esc(k) + "</dt><dd>" + refs(esc(v)) + "</dd>").join("") + "</dl>";
+    if (d.body != null && d.body !== "") h += "<pre>" + show(d.body) + "</pre>";
+  } else if (u.kind === "email") {
+    h += '<dl class="kv"><dt>To</dt><dd>' + refs(esc(d.to.join(", "))) + "</dd>";
+    if (d.cc.length) h += "<dt>Cc</dt><dd>" + refs(esc(d.cc.join(", "))) + "</dd>";
+    if (d.bcc.length) h += "<dt>Bcc</dt><dd>" + refs(esc(d.bcc.join(", "))) + "</dd>";
+    h += "<dt>Subject</dt><dd>" + refs(esc(d.subject)) + '</dd></dl><pre class="mail">' + refs(esc(d.body)) + "</pre>";
+  } else {
+    h += '<p class="meta"><code>' + esc(d.tool) + "</code> on " + esc(d.server) + "</p><pre>" + show(d.args) + "</pre>";
+  }
+  if (d.when) h += '<p class="meta">Only if <code>' + refs(esc(d.when)) + "</code>" + (u.condition ? (u.condition.held ? ": it held." : ": it did not hold.") : ". This is checked with the real values when its turn comes.") + "</p>";
+  if (d.accept_status && d.accept_status.length) h += '<p class="meta">Also counts as done if the answer is HTTP ' + esc(d.accept_status.join(" or ")) + ".</p>";
+  if (u.token && isPending(u) && data.units.some((x) => x.deps.includes(u.id))) h += '<p class="meta">Later steps use its result as <span class="ref">' + u.token + "</span>.</p>";
+  if (u.status === "skipped" && u.error) h += '<p class="meta">' + esc(u.error) + "</p>";
+  if (u.result != null) h += '<div class="result"><span>Result</span><pre>' + esc(typeof u.result === "string" ? u.result : JSON.stringify(u.result, null, 2)) + "</pre></div>";
+  return h;
+}
+
+function problemFor(u) {
+  if (u.status === "failed" || u.status === "unknown") return u.error ? {message: u.error} : null;
+  if (fresh) return problems.units[u.id] || null;
+  return u.conflict || problems.units[u.id] || null;
+}
+
+function problemHTML(u) {
+  const p = problemFor(u);
+  if (!p) return "";
+  let h = '<div class="problem"><p>' + esc(p.message) + "</p>";
+  if (p.diff) h += '<pre class="diff">' + diffLines(p.diff) + "</pre>";
+  const was = (i) => i.before !== undefined ? '<div class="was">In the rehearsal: <code>' + esc(i.before) + '</code></div><div class="now">Now: <code>' + esc(i.now) + "</code></div>" : "";
+  if (p.issues && p.issues.length === 1) h += was(p.issues[0]);
+  else if (p.issues && p.issues.length > 1) h += "<ul>" + p.issues.map((i) => "<li>" + esc(i.message) + was(i) + "</li>").join("") + "</ul>";
+  if (p.type === "changed" || p.type === "db") {
+    h += '<label class="force"><input type="checkbox" data-force="' + u.id + '"' + (forced.has(u.id) ? " checked" : "") + "> Apply it anyway" + (u.kind === "file" ? ", replacing what is there now" : "") + "</label>";
+  }
+  return h + "</div>";
+}
+
+function itemHTML(u, done) {
+  const p = !done && problemFor(u);
+  const open = opened.has(u.id) || !!p;
+  const uses = u.deps.length ? '<span class="uses" title="Uses the result of ' + esc(andList(nums(u.deps))) + '">uses ' + esc(andList(nums(u.deps))) + "</span>" : "<span></span>";
+  const shown = done || !["staged", "conflict"].includes(u.status) ? u.status : p ? "conflict" : "staged";
+  return '<li class="item s-' + shown + '" data-id="' + u.id + '"><div class="row">' +
+    (done ? "<span></span>" : '<input type="checkbox" id="t-' + u.id + '" data-tick="' + u.id + '"' + (ticked.has(u.id) ? " checked" : "") + (busy ? " disabled" : "") + ' aria-label="Apply change ' + u.n + '">') +
+    '<span class="light" title="' + esc(LIGHT[shown] || shown) + '" role="img" aria-label="' + esc(LIGHT[shown] || shown) + '"></span>' +
+    '<span class="num">' + u.n + "</span>" +
+    '<label class="title" for="t-' + u.id + '">' + esc(u.title) + "</label>" +
+    '<span class="kind">' + esc(KIND[u.kind] || u.kind) + "</span>" + uses +
+    '<button class="more" data-more="' + u.id + '" aria-expanded="' + open + '">' + (open ? "Hide" : "Details") + "</button></div>" +
+    '<div class="detail"' + (open ? "" : " hidden") + ">" + (done ? "" : problemHTML(u)) + detailHTML(u) + "</div></li>";
+}
+
+function counts(units) {
+  const c = {}, names = {file: ["file", "files"], db: ["database transaction", "database transactions"], web: ["web request", "web requests"], email: ["email", "emails"], tool: ["tool action", "tool actions"]};
+  for (const u of units) c[u.kind] = (c[u.kind] || 0) + 1;
+  return andList(Object.keys(names).filter((k) => c[k]).map((k) => plural(c[k], names[k][0], names[k][1])));
+}
+
+function blocked() {
+  if (!fresh) return "";
+  const drift = (problems.drift || []).filter((d) => !acceptAll);
+  if (drift.length) return "Something the agent read has changed. Look at it above; if it doesn't matter, tick Apply anyway.";
+  const stuck = pending().filter((u) => ticked.has(u.id) && problems.units[u.id] && !forced.has(u.id));
+  if (stuck.length) return andList(nums(stuck.map((u) => u.id))) + (stuck.length > 1 ? " need" : " needs") + " attention before anything can be applied: untick " + (stuck.length > 1 ? "them" : "it") + ", or tick Apply it anyway.";
+  return "";
+}
+
+function renderAsks() {
+  const asks = (data.requests || []).filter((r) => r.ns.length);
+  $("asks").innerHTML = asks.map((r) => {
+    const which = andList(r.ns.map((n) => "#" + n));
+    return '<div class="ask"><p><strong>The agent is waiting for ' + esc(which) + " to happen now.</strong> It needs the real result" + (r.ns.length > 1 ? "s" : "") + ' to carry on. Its reason: <span class="why">' + esc(r.reason) + '</span></p><div class="row2"><button class="go" data-ask="' + esc(r.id) + '"' + (busy ? " disabled" : "") + ">Apply " + esc(which) + ' now</button><button class="quiet" data-decline="' + esc(r.id) + '"' + (busy ? " disabled" : "") + ">Not now</button></div></div>";
+  }).join("");
+}
+
+function renderOutside() {
+  const out = (fresh && problems.outside) || [];
+  $("outsidebox").innerHTML = out.length ? '<div class="outside"><p><strong>' + plural(out.length, "file has", "files have") + " changed outside Rehearse since this session started.</strong> Those changes already happened and aren't in this changeset. If the agent has its own file or shell tools, turn them off for rehearsed work.</p><ul>" + out.slice(0, 12).map((o) => "<li>" + esc(o.change) + " " + esc(o.path) + "</li>").join("") + (out.length > 12 ? "<li>and " + (out.length - 12) + " more</li>" : "") + "</ul></div>" : "";
+}
+
+function renderCheck() {
+  const el = $("check");
+  if (!pending().length) { el.innerHTML = ""; return; }
+  if (!fresh) { el.innerHTML = '<p class="checking"><span class="light"></span>Checking that nothing the agent read or changed has moved since the rehearsal.</p>'; return; }
+  const drift = problems.drift || [];
+  const unitIds = Object.keys(problems.units || {}).filter((id) => byId(id) && isPending(byId(id))).sort((a, b) => byId(a).n - byId(b).n);
+  let h = "";
+  if (!drift.length && !unitIds.length) {
+    h = '<p class="ok"><span class="light good"></span>Nothing has changed since the rehearsal' + (checking ? ". Checking again" : "") + '. <button class="link" id="recheck">Check again</button></p>';
+  } else {
+    if (drift.length) {
+      h += '<div class="drift"><p><strong>' + (drift.length === 1 ? "Something the agent read has changed since." : drift.length + " things the agent read have changed since.") + "</strong> The agent decided what to do based on what it read, so look at what changed before you apply.</p><ul>";
+      for (const d of drift) {
+        h += '<li><div class="what">' + esc(d.what) + "</div><p>" + esc(d.message) + "</p>";
+        if (d.diff) h += '<pre class="diff">' + diffLines(d.diff) + "</pre>";
+        if (d.diffs && d.diffs.length) h += '<table class="changes"><tr><th>Where</th><th>When the agent read it</th><th>Now</th></tr>' + d.diffs.map((x) => "<tr><td>" + esc(x[0]) + "</td><td><code>" + esc(x[1]) + "</code></td><td><code>" + esc(x[2]) + "</code></td></tr>").join("") + "</table>";
+        h += "</li>";
+      }
+      h += '</ul><label class="accept"><input type="checkbox" id="acceptAll"' + (acceptAll ? " checked" : "") + "> Apply anyway: these changes don't matter for this task</label></div>";
+    }
+    if (unitIds.length) h += '<p class="warn">' + andList(unitIds.map((id) => "#" + byId(id).n)) + (unitIds.length > 1 ? " need" : " needs") + " attention: see below.</p>";
+    h += '<p style="margin-top:8px"><button class="link" id="recheck">Check again</button></p>';
+  }
+  el.innerHTML = h;
+}
+
+function render(forceRender) {
+  if (!data) return;
+  const json = JSON.stringify([data, problems, fresh, checking, busy]);
+  if (!forceRender && json === lastJson) return;
+  lastJson = json;
+  const pend = pending(), done = data.units.filter((u) => ["applied", "applying", "skipped"].includes(u.status));
+  let where = "<span>Folder <b>" + esc(data.workspace) + "</b></span>";
+  if (data.database) where += "<span>Database <b>" + esc(data.database) + "</b></span>";
+  if (data.upstreams.length) where += "<span>In front of <b>" + esc(data.upstreams.join(", ")) + "</b></span>";
+  $("where").innerHTML = where;
+  if (pend.length) {
+    $("headline").textContent = "The agent wants to make " + plural(pend.length, "change", "changes") + ".";
+    let sub = counts(pend) + ". Nothing has happened for real yet: tick what should happen, then apply it.";
+    const b = Object.entries(data.budget || {}).map(([k, v]) => v.used + " of " + v.limit + " " + k);
+    if (b.length) sub += " Budget used: " + b.join(", ") + ".";
+    $("sub").textContent = sub;
+  } else {
+    $("headline").textContent = done.length ? "Done. Nothing else is waiting." : "Nothing is waiting yet.";
+    $("sub").textContent = done.length ? "New changes appear here as the agent makes them." : "Changes appear here as your agent makes them, and nothing happens for real until you apply it.";
+  }
+  renderAsks();
+  renderCheck();
+  renderOutside();
+  $("sheet").hidden = !pend.length;
+  $("list").innerHTML = pend.map((u) => itemHTML(u, false)).join("");
+  $("donewrap").hidden = !done.length;
+  $("donesum").textContent = "Done (" + done.length + ")";
+  $("done").innerHTML = done.slice().reverse().map((u) => itemHTML(u, true)).join("");
+  const n = pend.filter((u) => ticked.has(u.id)).length, rest = pend.length - n, why = blocked();
+  const anyway = fresh && (problems.drift || []).length && acceptAll;
+  $("apply").textContent = n ? (anyway ? "Apply anyway: " : "Apply ") + plural(n, "change", "changes") : "Apply";
+  $("apply").disabled = busy || !n || !!why;
+  $("apply").hidden = !pend.length;
+  $("apply").title = why;
+  $("discardRest").hidden = !(rest && n);
+  $("discardRest").textContent = "Discard the " + plural(rest, "unticked change", "unticked changes");
+  $("discardRest").disabled = busy;
+  $("discardAll").hidden = !pend.length;
+  $("discardAll").disabled = busy;
+  $("discardAll").textContent = armed ? "Click again to discard all " + pend.length : "Discard everything";
+  if (why && !busy && !$("note").textContent) note(why);
+}
+
+function signature() {
+  return JSON.stringify(pending().map((u) => [u.id, u.status, u.detail]));
+}
+
+function scheduleCheck() {
+  clearTimeout(checkTimer);
+  checkTimer = setTimeout(runCheck, 600);
+}
+
+async function runCheck() {
+  if (checking || busy) { scheduleCheck(); return; }
+  if (!pending().length) return;
+  checking = true;
+  const s = sig;
+  render(true);
+  try {
+    problems = await api("/api/check");
+    checkedSig = s;
+    fresh = true;
+  } catch (e) {
+    note("Could not run the checks: " + e.message, "bad");
+  }
+  checking = false;
+  if (sig !== checkedSig) { fresh = false; scheduleCheck(); }
+  render(true);
+}
+
+async function refresh(forceRender) {
+  try {
+    data = await api("/api/changes");
+  } catch (e) {
+    note("Rehearse is not answering. Is it still running? (" + e.message + ")", "bad");
+    return;
+  }
+  for (const u of data.units) {
+    if (!known.has(u.id)) { known.add(u.id); if (isPending(u)) ticked.add(u.id); }
+    if (!isPending(u)) { ticked.delete(u.id); forced.delete(u.id); }
+  }
+  for (const u of pending()) if (ticked.has(u.id)) for (const d of needs(u.id)) if (!ticked.has(d)) ticked.delete(u.id);
+  const s = signature();
+  if (s !== sig) {
+    sig = s;
+    if (s !== checkedSig) { fresh = false; acceptAll = false; scheduleCheck(); }
+  }
+  render(forceRender);
+}
+
+async function doApply() {
+  const ids = pending().filter((u) => ticked.has(u.id)).map((u) => u.id);
+  if (!ids.length) return;
+  busy = true;
+  note("Applying " + plural(ids.length, "change", "changes") + ". The checks run once more first.");
+  render(true);
+  const accept = acceptAll ? (problems.drift || []).map((d) => d.key) : [];
+  try {
+    const r = await api("/api/apply", {ids, accept, force: [...forced].filter((i) => ids.includes(i))});
+    let msg = "", tone = "good";
+    if (r.problems) {
+      problems = r.problems; fresh = true; checkedSig = ""; tone = "bad";
+      msg = "Nothing was applied: something changed since the rehearsal. It is shown above and in the changes marked in red.";
+    } else {
+      if (r.applied.length) msg = "Applied " + plural(r.applied.length, "change", "changes") + ".";
+      if (r.stopped) {
+        tone = "bad";
+        msg += " Stopped at #" + r.stopped.n + ": " + r.stopped.error;
+        if (r.not_applied.length) msg += " " + andList(r.not_applied.map((i) => "#" + byId(i).n)) + (r.not_applied.length > 1 ? " were" : " was") + " not applied.";
+      }
+    }
+    if (r.held && r.held.length) msg += " " + andList(r.held.map((h) => "#" + h.n)) + (r.held.length > 1 ? " are" : " is") + " still waiting: " + (r.held.length > 1 ? "they use" : "it uses") + " a change you didn't tick.";
+    note(msg.trim(), tone);
+  } catch (e) {
+    note("Could not apply: " + e.message, "bad");
+  }
+  busy = false;
+  forced.clear();
+  acceptAll = false;
+  await refresh(true);
+}
+
+async function doAsk(rid) {
+  const r = (data.requests || []).find((x) => x.id === rid);
+  if (!r) return;
+  busy = true;
+  note("Applying what the agent asked for. The checks run first.");
+  render(true);
+  try {
+    const rep = await api("/api/apply", {ids: r.units, request: rid, accept: acceptAll ? (problems.drift || []).map((d) => d.key) : [], force: []});
+    if (rep.problems) { problems = rep.problems; fresh = true; checkedSig = ""; note("Nothing was applied: something changed since the rehearsal. See below.", "bad"); }
+    else if (rep.stopped) note("Stopped at #" + rep.stopped.n + ": " + rep.stopped.error, "bad");
+    else note("Done. The agent now has the real result" + (r.units.length > 1 ? "s." : "."), "good");
+  } catch (e) { note("Could not apply: " + e.message, "bad"); }
+  busy = false;
+  await refresh(true);
+}
+
+async function doDecline(rid) {
+  try { await api("/api/decline", {request: rid}); note("Told the agent: not now.", "good"); }
+  catch (e) { note("Could not answer: " + e.message, "bad"); }
+  await refresh(true);
+}
+
+async function doDiscard(ids) {
+  if (!ids.length) return;
+  busy = true;
+  render(true);
+  try {
+    const r = await api("/api/discard", {ids});
+    let msg = "Discarded " + plural(r.discarded.length, "change", "changes") + ".";
+    if (r.also.length) msg += " That includes " + andList(r.also.map((i) => "#" + byId(i).n)) + ", which used " + (r.discarded.length - r.also.length > 1 ? "their" : "its") + " result.";
+    note(msg, "good");
+  } catch (e) {
+    note("Could not discard: " + e.message, "bad");
+  }
+  busy = false;
+  armed = null;
+  await refresh(true);
+}
+
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.dataset.tick) setTick(t.dataset.tick, t.checked);
+  else if (t.dataset.force) { t.checked ? forced.add(t.dataset.force) : forced.delete(t.dataset.force); note(""); render(true); }
+  else if (t.id === "acceptAll") { acceptAll = t.checked; note(""); render(true); }
+});
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button");
+  if (!t) return;
+  if (t.dataset.more) { const id = t.dataset.more; opened.has(id) ? opened.delete(id) : opened.add(id); render(true); }
+  else if (t.id === "recheck") { fresh = false; checkedSig = ""; render(true); runCheck(); }
+  else if (t.id === "apply") doApply();
+  else if (t.dataset.ask) doAsk(t.dataset.ask);
+  else if (t.dataset.decline) doDecline(t.dataset.decline);
+  else if (t.id === "discardRest") doDiscard(pending().filter((u) => !ticked.has(u.id)).map((u) => u.id));
+  else if (t.id === "discardAll") {
+    if (armed) doDiscard(pending().map((u) => u.id));
+    else { armed = setTimeout(() => { armed = null; render(true); }, 4000); render(true); }
+  }
+});
+
+refresh(true);
+setInterval(() => { if (!busy && document.visibilityState === "visible") refresh(false); }, 2500);
+</script>
+</body>
+</html>

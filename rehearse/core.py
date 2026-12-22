@@ -1,0 +1,519 @@
+"""What every part of Rehearse shares: references, substitution, change states, hashing and the session store.
+
+A reference stands for a result that does not exist yet. A staged action that will produce something (a web request
+that creates a ticket, another tool's action) gets one base reference, rh- followed by eight characters. The agent
+writes `rh-k3j9xq2a` for the result's main value, or `rh-k3j9xq2a.url` for one field, anywhere in later steps. When the
+action is applied, its real result fills in every reference to it before anything that uses one is sent.
+
+The references are also the dependency map: a change depends on another exactly when its content contains one of the
+other's references, which a plain text search finds.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import sqlite3
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from . import __version__
+
+TOKEN_RE = re.compile(r"rh-[a-z2-7]{8}(?:\.[A-Za-z0-9_\-]+)*")
+_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567"
+# what a bare reference stands for: the first of these fields that the real result has
+PRIMARY_KEYS = ("id", "number", "key", "uuid", "name", "url", "html_url", "link", "self")
+URL_ALIASES = ("html_url", "web_url", "link", "href", "permalink", "self")
+
+STAGED, APPLYING, APPLIED, FAILED, CONFLICT, DISCARDED, UNKNOWN, SKIPPED = (
+    "staged", "applying", "applied", "failed", "conflict", "discarded", "unknown", "skipped")
+PENDING = (STAGED, FAILED, CONFLICT, UNKNOWN)
+SECRET_RE = re.compile(r"\$\{secret:([A-Za-z_][A-Za-z0-9_]{0,63})\}")
+KINDS = {"file": "files", "db": "sql", "web": "web", "email": "email", "tool": "tools"}
+SECRET_HEADERS = ("authorization", "proxy-authorization", "x-api-key", "api-key", "cookie", "x-auth-token")
+MASK = "••••••"
+
+MAX_BODY = 1024 * 1024
+ROWS_KEEP = 1000     # rows kept to compare when applying
+ROWS_HASH = 100000   # rows hashed
+
+
+def new_token() -> str:
+    return "rh-" + "".join(secrets.choice(_ALPHABET) for _ in range(8))
+
+
+def split_ref(ref: str):
+    """'rh-k3j9xq2a.data.url' -> ('rh-k3j9xq2a', ['data', 'url'])."""
+    base, _, rest = ref.partition(".")
+    return base, [p for p in rest.split(".") if p]
+
+
+def refs_in(value) -> list:
+    """Every reference in a JSON-like value, in order."""
+    found = []
+
+    def walk(v):
+        if isinstance(v, str):
+            found.extend(TOKEN_RE.findall(v))
+        elif isinstance(v, dict):
+            for k, x in v.items():
+                walk(k)
+                walk(x)
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                walk(x)
+
+    walk(value)
+    return found
+
+
+def bases_in(value) -> set:
+    return {split_ref(r)[0] for r in refs_in(value)}
+
+
+def sha(data):
+    if data is None:
+        return None
+    if isinstance(data, str):
+        data = data.encode("utf-8", "surrogatepass")
+    return hashlib.sha256(data).hexdigest()
+
+
+# looking a reference up in a real result
+
+def _scalar(v):
+    return isinstance(v, (str, int, float, bool)) and not (isinstance(v, str) and (len(v) > 500 or "\n" in v.strip()))
+
+
+def _primary(result):
+    if _scalar(result):
+        return True, result
+    if isinstance(result, dict):
+        for k in PRIMARY_KEYS:
+            if k in result and _scalar(result[k]):
+                return True, result[k]
+        wrapped = [v for v in result.values() if isinstance(v, dict)]
+        if len(wrapped) == 1:  # {"data": {"id": 5, ...}}
+            for k in PRIMARY_KEYS:
+                if k in wrapped[0] and _scalar(wrapped[0][k]):
+                    return True, wrapped[0][k]
+    return False, None
+
+
+def _find(cur, part):
+    if part in cur:
+        return True, cur[part]
+    folded = {str(k).lower(): k for k in cur}
+    if part.lower() in folded:
+        return True, cur[folded[part.lower()]]
+    return False, None
+
+
+def _step(cur, part):
+    if isinstance(cur, dict):
+        names = [part] + (list(URL_ALIASES) if part.lower() == "url" else [])
+        for name in names:
+            ok, v = _find(cur, name)
+            if ok:
+                return True, v
+            wrapped = [w for w in cur.values() if isinstance(w, dict) and _find(w, name)[0]]
+            if len(wrapped) == 1:  # one wrapper level, such as {"data": {...}}, is common in APIs
+                return _find(wrapped[0], name)
+        return False, None
+    if isinstance(cur, list) and part.isdigit() and int(part) < len(cur):
+        return True, cur[int(part)]
+    return False, None
+
+
+def lookup(result, path):
+    """Resolve a reference's field path against a real result: (found, value)."""
+    if not path:
+        return _primary(result)
+    cur = result
+    for part in path:
+        ok, cur = _step(cur, part)
+        if not ok:
+            return False, None
+    return True, cur
+
+
+# filling references in
+
+def as_text(value):
+    if isinstance(value, str):
+        return value
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False)
+    if value is None:
+        return ""
+    return str(value)
+
+
+def sql_escape(text):     # a reference inside an SQL string literal
+    return text.replace("'", "''")
+
+
+def url_escape(text):     # inside a URL
+    return urllib.parse.quote(text, safe=":/@,")
+
+
+def form_escape(text):    # inside an application/x-www-form-urlencoded body
+    return urllib.parse.quote_plus(text)
+
+
+def json_escape(text):    # inside a JSON text the agent wrote by hand
+    return json.dumps(text, ensure_ascii=False)[1:-1]
+
+
+def header_escape(text):  # inside a header or an email subject or address
+    return " ".join(text.splitlines())
+
+
+def substitute(value, resolve, escape=None):
+    """Fill in every reference that resolve(ref) -> (found, value) knows. Returns (new_value, unresolved_refs).
+
+    A string that is exactly one reference takes the real value's type (a number stays a number); a reference inside
+    longer text is replaced by the value's text, escaped for where it sits.
+    """
+    missing = []
+
+    def sub(s):
+        refs = TOKEN_RE.findall(s)
+        if not refs:
+            return s
+        if len(refs) == 1 and refs[0] == s.strip():
+            ok, val = resolve(refs[0])
+            if not ok:
+                missing.append(refs[0])
+                return s
+            return val
+
+        def rep(m):
+            ok, val = resolve(m.group(0))
+            if not ok:
+                missing.append(m.group(0))
+                return m.group(0)
+            t = as_text(val)
+            return escape(t) if escape else t
+
+        return TOKEN_RE.sub(rep, s)
+
+    def walk(v):
+        if isinstance(v, str):
+            return sub(v)
+        if isinstance(v, dict):
+            return {(as_text(walk(k)) if isinstance(k, str) else k): walk(x) for k, x in v.items()}
+        if isinstance(v, (list, tuple)):
+            return [walk(x) for x in v]
+        return v
+
+    out = walk(value)
+    return out, sorted(set(missing))
+
+
+def fill_request(req, resolve):
+    """Fill references into a web request, escaped for each place they sit in."""
+    headers = req.get("headers") or {}
+    ctype = next((str(v) for k, v in headers.items() if k.lower() == "content-type"), "").lower()
+    url, m1 = substitute(req["url"], resolve, url_escape)
+    headers, m2 = substitute(headers, resolve, header_escape)
+    body = req.get("body")
+    if isinstance(body, str):
+        esc = form_escape if "x-www-form-urlencoded" in ctype else json_escape if "json" in ctype else None
+        body, m3 = substitute(body, resolve, esc)
+    else:
+        body, m3 = substitute(body, resolve)
+    return dict(req, url=as_text(url), headers={k: as_text(v) for k, v in headers.items()}, body=body), \
+        sorted(set(m1 + m2 + m3))
+
+
+def fill_email(msg, resolve):
+    out, missing = {}, []
+    for k, v in msg.items():
+        val, m = substitute(v, resolve, None if k == "body" else header_escape)
+        if k != "body":
+            val = [header_escape(as_text(x)) for x in val] if isinstance(val, list) else header_escape(as_text(val))
+        out[k] = val
+        missing += m
+    return out, sorted(set(missing))
+
+
+def fill_sql(statement, resolve):
+    sql, m1 = substitute(statement["sql"], resolve, sql_escape)
+    params, m2 = substitute(statement.get("params") or [], resolve)
+    return as_text(sql), params, sorted(set(m1 + m2))
+
+
+# secrets: the agent writes ${secret:NAME}; the value is put in only when the request is sent, and only to the
+# hosts that secret is bound to. It is never stored, shown on the review page, or shown to the agent.
+
+class SecretError(ValueError):
+    pass
+
+
+def parse_secrets(specs):
+    """'NAME@host[,host...]' items, also separated by ; or new lines -> {NAME: [hosts]}."""
+    out = {}
+    for spec in specs or ():
+        for part in re.split(r"[;\n]", spec or ""):
+            part = part.strip()
+            if not part:
+                continue
+            name, sep, hosts = part.partition("@")
+            name = name.strip()
+            if not sep or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", name) or not hosts.strip():
+                raise ValueError("a secret is NAME@host, for example STRIPE_KEY@api.stripe.com (got %r)" % part)
+            out[name] = [h.strip().lower() for h in hosts.split(",") if h.strip()]
+    return out
+
+
+def _host_ok(host, allowed):
+    host = (host or "").lower().rstrip(".")
+    for h in allowed:
+        h = h[2:] if h.startswith("*.") else h
+        if host == h or host.endswith("." + h):
+            return True
+    return False
+
+
+def _strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            yield from _strings(k)
+            yield from _strings(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from _strings(v)
+
+
+def secrets_in(value):
+    return sorted({m.group(1) for s in _strings(value) for m in SECRET_RE.finditer(s)})
+
+
+def _replace(value, regex, getter, escape=None):
+    if isinstance(value, str):
+        return regex.sub(lambda m: (escape or (lambda t: t))(getter(m)), value)
+    if isinstance(value, dict):
+        return {_replace(k, regex, getter) if isinstance(k, str) else k: _replace(v, regex, getter, escape)
+                for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_replace(v, regex, getter, escape) for v in value]
+    return value
+
+
+def fill_secrets(req, secrets, environ=None):
+    """The request as it is sent, with secret values in. Raises SecretError if a secret isn't allowed here."""
+    names = secrets_in(req)
+    if not names:
+        return req
+    environ = os.environ if environ is None else environ
+    p = urllib.parse.urlsplit(req["url"])
+    host = (p.hostname or "").lower()
+    for name in names:
+        if name not in secrets:
+            have = ", ".join("%s (for %s)" % (n, ", ".join(h)) for n, h in sorted(secrets.items())) or "none"
+            raise SecretError("${secret:%s} is not a secret Rehearse can send. Secrets it can send: %s" % (name, have))
+        if not _host_ok(host, secrets[name]):
+            raise SecretError("${secret:%s} can only be sent to %s, not to %s" % (
+                name, ", ".join(secrets[name]), host or "that address"))
+        if p.scheme != "https" and host not in LOCAL_HOSTS:
+            raise SecretError("secrets are only sent over https; this request uses %s" % p.scheme)
+        if environ.get(name) is None:
+            raise SecretError("the secret %s is not set in Rehearse's environment" % name)
+
+    def value(m):
+        return environ[m.group(1)]
+
+    headers = req.get("headers") or {}
+    ctype = next((str(v) for k, v in headers.items() if k.lower() == "content-type"), "").lower()
+    body = req.get("body")
+    if isinstance(body, str):
+        esc = form_escape if "x-www-form-urlencoded" in ctype else json_escape if "json" in ctype else None
+        body = _replace(body, SECRET_RE, value, esc)
+    else:
+        body = _replace(body, SECRET_RE, value)
+    return dict(req, url=_replace(req["url"], SECRET_RE, value, url_escape),
+                headers=_replace(headers, SECRET_RE, value, header_escape), body=body)
+
+
+def mask_secrets(text, secrets, environ=None):
+    """Hide secret values that come back in an answer."""
+    if not secrets or not isinstance(text, str):
+        return text
+    environ = os.environ if environ is None else environ
+    for name in sorted(secrets):
+        v = environ.get(name)
+        if v and len(v) >= 6:
+            text = text.replace(v, "${secret:%s}" % name)
+    return text
+
+
+class Unresolved(Exception):
+    def __init__(self, refs):
+        super().__init__(", ".join(refs))
+        self.refs = refs
+
+
+# the database
+
+def sqlite_authorizer(action, *_):
+    if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH):
+        return sqlite3.SQLITE_DENY
+    return sqlite3.SQLITE_OK
+
+
+def sqlite_ro(path):
+    """A connection that cannot change the database."""
+    conn = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(os.path.abspath(path).replace(os.sep, "/")),
+                           uri=True, timeout=10)
+    try:
+        conn.execute("SELECT 1 FROM sqlite_master LIMIT 1")
+    except sqlite3.OperationalError:
+        # a WAL database whose -shm file is missing can't be opened read-only; refuse writes another way
+        conn.close()
+        conn = sqlite3.connect(path, timeout=10)
+        conn.execute("PRAGMA query_only = 1")
+    conn.set_authorizer(sqlite_authorizer)
+    return conn
+
+
+def norm_row(row):
+    return [("x'%s'" % bytes(v).hex()) if isinstance(v, (bytes, memoryview)) else v for v in row]
+
+
+def read_rows(cur):
+    """(columns, first ROWS_KEEP rows, hash of up to ROWS_HASH rows, row count) of a cursor's result."""
+    cols = [d[0] for d in cur.description] if cur.description else []
+    rows, h, n = [], hashlib.sha256(), 0
+    if cols:
+        for row in cur:
+            row = norm_row(row)
+            n += 1
+            if n <= ROWS_KEEP:
+                rows.append(row)
+            h.update(json.dumps(row, default=str, ensure_ascii=False).encode("utf-8"))
+            if n >= ROWS_HASH:
+                break
+    return cols, rows, h.hexdigest(), n
+
+
+def rows_hash(rows):
+    h = hashlib.sha256()
+    for row in rows:
+        h.update(json.dumps(row, default=str, ensure_ascii=False).encode("utf-8"))
+    return h.hexdigest()
+
+
+# the web
+
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
+
+
+def _opener(url):
+    """Local addresses are reached directly; everything else goes the way the user's system is set up."""
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    return _DIRECT if host in LOCAL_HOSTS else urllib.request.build_opener()
+
+
+def ping_review(session_dir, timeout=1.0):
+    """The review server's details if a Rehearse is serving this session right now, else None."""
+    try:
+        with open(os.path.join(session_dir, "server.json"), "rb") as f:
+            info = json.loads(f.read().decode("utf-8"))
+        req = urllib.request.Request("http://127.0.0.1:%d/api/ping" % int(info["port"]),
+                                     headers={"X-Rehearse-Key": info["key"]})
+        with _DIRECT.open(req, timeout=timeout) as r:
+            if json.loads(r.read().decode("utf-8")).get("session") == info.get("session"):
+                return info
+    except Exception:
+        pass
+    return None
+
+
+def fetch(method, url, headers=None, body=None, timeout=30):
+    """One real HTTP request: (status, headers, text, parsed JSON or None)."""
+    headers = {str(k): as_text(v) for k, v in (headers or {}).items()}
+    if not any(k.lower() == "user-agent" for k in headers):
+        headers["User-Agent"] = "rehearse/" + __version__
+    data = None
+    if body is not None:
+        if isinstance(body, (dict, list)):
+            data = json.dumps(body).encode("utf-8")
+            if not any(k.lower() == "content-type" for k in headers):
+                headers["Content-Type"] = "application/json"
+        else:
+            data = as_text(body).encode("utf-8")
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
+    try:
+        resp = _opener(url).open(req, timeout=timeout)
+        status, raw, rh = resp.status, resp.read(MAX_BODY + 1), dict(resp.headers)
+    except urllib.error.HTTPError as e:
+        status, raw, rh = e.code, e.read(MAX_BODY + 1), dict(e.headers or {})
+    text = raw[:MAX_BODY].decode("utf-8", "replace")
+    try:
+        parsed = json.loads(text) if text.strip() else None
+    except ValueError:
+        parsed = None
+    return status, rh, text, parsed
+
+
+# disk
+
+def atomic_write(path, data: bytes, mode=0o600):
+    """Write a file so that a crash leaves either the old content or the new, never a mix."""
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".rehearse-tmp-")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+class Store:
+    """One session on disk: state.json, written atomically after every change, and content-addressed blobs."""
+
+    def __init__(self, root):
+        self.root = root
+        os.makedirs(os.path.join(root, "blobs"), mode=0o700, exist_ok=True)
+
+    @property
+    def state_path(self):
+        return os.path.join(self.root, "state.json")
+
+    def put_blob(self, text: str) -> str:
+        h = sha(text)
+        path = os.path.join(self.root, "blobs", h)
+        if not os.path.exists(path):
+            atomic_write(path, text.encode("utf-8", "surrogatepass"))
+        return h
+
+    def blob(self, h: str) -> str:
+        with open(os.path.join(self.root, "blobs", h), "rb") as f:
+            return f.read().decode("utf-8", "surrogatepass")
+
+    def save(self, state):
+        atomic_write(self.state_path, json.dumps(state, indent=1, ensure_ascii=False).encode("utf-8"))
+
+    def load(self):
+        with open(self.state_path, "rb") as f:
+            return json.loads(f.read().decode("utf-8"))

@@ -292,8 +292,10 @@ blocked.
 - **Only what goes through Rehearse is staged and re-checked.** Changes made around it are shown, not prevented.
 - **GitHub applies on comments and approving reviews**, not on merge, in this version.
 - **Tested on every push:** Linux with Python 3.9 to 3.14 and Windows with Python 3.9 and 3.13, each from the
-  source and again from the installed package. On macOS (Python 3.13) the whole suite passes on Apple silicon and
-  on Intel; GitHub is often short of Mac runners, so Mac results can come later than the rest.
+  source and again from the installed package. Also on every push: the review page in a real browser, real
+  encrypted web services, every test inside folders named like "Dennis Brown ü 名前 (José)", and a fresh install
+  with the command above, used the way an agent app uses it, demo included. Macs, Apple silicon and Intel, run
+  the same with Python 3.13; GitHub is often short of Mac runners, so their results can come later.
 
 ## Tests
 

@@ -166,6 +166,7 @@ class Setup(unittest.TestCase):
         with open(os.path.join(tmp, ".claude", "settings.json"), "w", encoding="utf-8") as f:
             json.dump({"permissions": {"deny": ["Read(./.env)"]}, "model": "opus"}, f)
         env = dict(os.environ, PYTHONPATH=ROOT, HOME=tmp)
+        env.pop("GITHUB_ACTIONS", None)  # GitHub runs these tests too, and a public repository's runs have everything for free
         run = lambda *a: subprocess.run([sys.executable, "-m", "rehearse", "setup"] + list(a), env=env,
                                         capture_output=True, text=True, check=True).stdout
         out = run("claude-code", "--dir", tmp, "--sqlite", "app.db")
@@ -191,7 +192,8 @@ class Setup(unittest.TestCase):
         with open(os.path.join(tmp, ".cursor", "mcp.json"), encoding="utf-8") as f:  # Cursor and Claude Desktop start it anywhere
             self.assertEqual(json.load(f)["mcpServers"]["rehearse"]["args"][3:], [
                 "--api", "https://shop.test=" + os.path.join(tmp, "shop.json"), "--sqlite", os.path.join(tmp, "app.db")])
-        for wrong, says in ((["--budget", "email=20/day"], "comes with the Pro plan"), (["--budget", "email=lots"], "--budget takes KIND=N"),
+        for wrong, says in ((["--budget", "email=20/day"], "comes with the Pro plan"), (["--database", "postgres://db/shop"], "Postgres comes with the Pro plan"),
+                            (["--budget", "email=lots"], "--budget takes KIND=N"),
                             (["--secret", "KEY"], "KEY"), (["--api", "gone.json"], "can't read"), (["--undo", "gone.json"], "undo rules")):
             r = subprocess.run([sys.executable, "-m", "rehearse", "setup", "cursor", "--dir", os.path.join(tmp, ".claude")] + wrong,
                                env=dict(env, REHEARSE_HOME=os.path.join(tmp, "home")), capture_output=True, text=True)

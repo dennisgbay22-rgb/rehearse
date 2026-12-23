@@ -8,6 +8,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import uuid
 
 PASSWORD = "rehearse-test-pw"
 
@@ -43,7 +44,11 @@ class Server:
             if not shutil.which("runuser"):
                 return
             as_user = ["runuser", "-u", "postgres", "--"]
-        self.dir = tempfile.mkdtemp(prefix="rehearse-pg-")
+        if os.name == "nt":  # Postgres gives up an administrator's rights there, and then can't open a folder that mkdtemp keeps to this user
+            self.dir = os.path.join(tempfile.gettempdir(), "rehearse-pg-" + uuid.uuid4().hex)
+            os.mkdir(self.dir)
+        else:
+            self.dir = tempfile.mkdtemp(prefix="rehearse-pg-")
         self.mine = True  # its settings are known: it has TLS, and passwords are SCRAM
         data, sock = os.path.join(self.dir, "data"), os.path.join(self.dir, "sock")
         os.makedirs(sock)
@@ -54,9 +59,10 @@ class Server:
             shutil.chown(self.dir, "postgres")
             shutil.chown(sock, "postgres")
             shutil.chown(pw, "postgres")
-        subprocess.run(as_user + [initdb, "-D", data, "-U", "rehearse", "--pwfile", pw, "--auth-host=scram-sha-256",
-                                  "--auth-local=trust", "-E", "UTF8", "--no-locale"],
-                       check=True, capture_output=True)
+        made = subprocess.run(as_user + [initdb, "-D", data, "-U", "rehearse", "--pwfile", pw, "--auth-host=scram-sha-256",
+                                         "--auth-local=trust", "-E", "UTF8", "--no-locale"], capture_output=True)
+        if made.returncode:
+            raise RuntimeError("initdb: " + (made.stdout + made.stderr).decode("utf-8", "replace")[-1500:])
         key, cert = os.path.join(data, "server.key"), os.path.join(data, "server.crt")
         ssl_opts = []
         if shutil.which("openssl") and subprocess.run([

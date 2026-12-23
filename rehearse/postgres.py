@@ -22,6 +22,7 @@ REFUSED = {"copy", "listen", "notify", "unlisten", "vacuum", "cluster", "checkpo
            "execute", "deallocate", "declare", "fetch", "move", "close", "create database", "drop database", "alter system",
            "create tablespace", "drop tablespace", "create subscription", "alter subscription", "drop subscription", "reindex system",
            "reindex database"}
+WRITES = {"insert", "update", "delete", "merge", "truncate", "create", "alter", "drop", "grant", "revoke", "comment", "refresh"}
 SKIPPED = re.compile(r"[\s;]+|--[^\n\r]*")  # what may stand before a statement and between its words, besides /* */
 VOLATILE_RE = re.compile(r"\b(now|random|clock_timestamp|statement_timestamp|timeofday|gen_random_uuid|"
                          r"uuid_generate_v[14]|nextval|currval|lastval|txid_current|pg_current_xact_id|setseed)\s*\(|"
@@ -146,7 +147,8 @@ class PostgresBackend:
         not_real = self._unresolved([sql, params], set())  # including this transaction's own placeholders
         conn = self._connect()
         try:
-            kind, res = self._classify(conn, sql, params, not_real)
+            # any other statement is tried as a query first, and each one that isn't leaves an error in the server's log
+            kind, res = ("write", None) if first_words(sql)[0] in WRITES else self._classify(conn, sql, params, not_real)
             if kind == "read" and res is None and unresolved:
                 raise ToolError("This query uses %s, which doesn't exist until its change is applied, so it can't "
                                 "be run yet." % ", ".join(sorted(unresolved)))

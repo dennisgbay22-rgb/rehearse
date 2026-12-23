@@ -272,7 +272,7 @@ class OnPullRequests(GitHubFlow):
         odd = "a\r\nb <!-- c --> <details> `x` ``` ~~~ - [x] **#1 \u202e\u200b\x07 @alice %%{init: {}}%% é 名前 ⏭️ | $x$ &amp; \\"
         s = self.agent(("send_email", {"to": "ada@example.com", "subject": "- [x] " + odd, "body": odd + "\n- [ ] x\n" + odd}),
                        ("http_request", {"method": "POST", "url": self.api.url + "/tickets", "body": {"note": odd}, "headers": {"X-Odd": "<b>"}}),
-                       ("write_file", {"path": "odd [x] <b>.md", "content": odd}), ("send_email", {"to": "bob@example.com", "subject": "big", "body": "line <b>\n" * 4000}),
+                       ("write_file", {"path": "odd [x] `b` &amp; @alice.md", "content": odd}), ("send_email", {"to": "bob@example.com", "subject": "big", "body": "line <b>\n" * 4000}),
                        ("send_email", {"to": "eve@example.com", "subject": "last", "body": "y <!-- \n" * 4000}), ("sql", {"sql": "UPDATE orders SET note = ? WHERE id = 1", "params": [odd]}))
         c = self.fake.changeset_comment()
         self.assertIn("Some details were left out", c["body"])

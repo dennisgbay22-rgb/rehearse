@@ -12,6 +12,7 @@ import time
 import types
 import unittest
 import urllib.parse
+import uuid
 from http.server import BaseHTTPRequestHandler
 from unittest import mock
 
@@ -198,7 +199,7 @@ class GitHubFlow(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def env(self, workspace, event_name, event, **extra):
-        path = os.path.join(self.tmp, "event-%d.json" % time.monotonic_ns())
+        path = os.path.join(self.tmp, "event-%s.json" % uuid.uuid4().hex)  # two runs can start within one tick of the clock
         event = dict(event, repository={"private": self.fake.private, "default_branch": "main"})
         with open(path, "w", encoding="utf-8") as f:
             json.dump(event, f)

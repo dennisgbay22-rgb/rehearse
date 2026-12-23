@@ -38,6 +38,11 @@ from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, MASK, PENDING
 from .mcpclient import UpstreamError, result_text, result_value
 from .schema import validate
 
+# Before a difference in a web page or tool answer counts as the world having moved, Rehearse reads it once more
+# this long after the first two reads, so values that tick once a second (or on a coarse clock) show as changing
+# on their own.
+SETTLE_SECONDS = 1.1
+
 MISSING = object()
 
 
@@ -66,47 +71,50 @@ def _join(path, key):
     return "%s.%s" % (path, key) if path else str(key)
 
 
-def differences(old, a, b, path="", out=None, limit=8):
-    """Where `old` differs from now, ignoring whatever differs between two fresh reads `a` and `b`.
+def differences(old, a, *more, path="", out=None, limit=8):
+    """Where `old` differs from now, ignoring whatever differs between fresh reads `a`, `more[0]`, ...
 
-    Returns [path, before, now] triples. Whatever changes between two reads moments apart (a clock, a request id, a
+    Returns [path, before, now] triples. Whatever changes between reads moments apart (a clock, a request id, a
     view counter, a rotating token) changes on its own, so a difference there is not evidence that the world moved.
     """
     if out is None:
         out = []
     if len(out) >= limit:
         return out
-    if isinstance(old, dict) and isinstance(a, dict) and isinstance(b, dict):
-        for k in dict.fromkeys(list(old) + list(a) + list(b)):
-            ka, kb = a.get(k, MISSING), b.get(k, MISSING)
-            if (ka is MISSING) != (kb is MISSING):
+    if isinstance(old, dict) and isinstance(a, dict) and all(isinstance(m, dict) for m in more):
+        for k in dict.fromkeys(list(old) + list(a) + [x for m in more for x in m]):
+            ka, km = a.get(k, MISSING), [m.get(k, MISSING) for m in more]
+            if any((ka is MISSING) != (x is MISSING) for x in km):
                 continue  # a field that comes and goes on its own
             if ka is MISSING:
                 out.append([_join(path, k), _short(old[k]), "(absent)"])
             else:
-                differences(old.get(k, MISSING), ka, kb, _join(path, k), out, limit)
+                differences(old.get(k, MISSING), ka, *km, path=_join(path, k), out=out, limit=limit)
         return out
-    if isinstance(old, list) and isinstance(a, list) and isinstance(b, list):
-        if len(a) != len(b):
+    if isinstance(old, list) and isinstance(a, list) and all(isinstance(m, list) for m in more):
+        if any(len(m) != len(a) for m in more):
             return out  # a list whose length changes on its own, such as a live feed
         if len(old) != len(a):
             out.append([path or "$", "%d items" % len(old), "%d items" % len(a)])
             return out
-        for i, (o, x, y) in enumerate(zip(old, a, b)):
-            differences(o, x, y, "%s[%d]" % (path, i), out, limit)
+        for i, items in enumerate(zip(old, a, *more)):
+            differences(*items, path="%s[%d]" % (path, i), out=out, limit=limit)
         return out
-    if isinstance(old, str) and isinstance(a, str) and isinstance(b, str) and ("\n" in old or "\n" in a):
-        return _text_differences(old, a, b, path, out, limit)
-    if a != b:
+    if isinstance(old, str) and isinstance(a, str) and all(isinstance(m, str) for m in more) and (
+            "\n" in old or "\n" in a):
+        return _text_differences(old, a, more, path, out, limit)
+    if any(m != a for m in more):
         return out  # changes on its own
     if old != a:
         out.append([path or "$", _short(old), _short(a)])
     return out
 
 
-def _text_differences(old, a, b, path, out, limit):
+def _text_differences(old, a, more, path, out, limit):
     ol, al = old.splitlines()[:3000], a.splitlines()[:3000]
-    unstable = set(al) ^ set(b.splitlines()[:3000])  # lines that differ between the two fresh reads
+    unstable = set()  # lines that differ between the fresh reads
+    for m in more:
+        unstable |= set(al) ^ set(m.splitlines()[:3000])
     sm = difflib.SequenceMatcher(None, ol, al, autojunk=False)
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == "equal":
@@ -258,10 +266,16 @@ class Applying:
                         parsed = json.loads(text)
                     return status, parsed if parsed is not None else text[:100000]
                 (sa, a), (sb, b) = get(), get()
-                diffs = []
-                if sa == sb and sa != r["status"]:
-                    diffs.append(["status", str(r["status"]), str(sa)])
-                diffs += differences(self._read_value(r), a, b)
+
+                def web_diffs(*more):
+                    found = []
+                    if all(s == sa for s, _ in more) and sa != r["status"]:
+                        found.append(["status", str(r["status"]), str(sa)])
+                    return found + differences(self._read_value(r), a, *[v for _, v in more])
+                diffs = web_diffs((sb, b))
+                if diffs:  # two quick reads can agree on a clock that ticks once a second: look again a moment later
+                    time.sleep(SETTLE_SECONDS)
+                    diffs = web_diffs((sb, b), get())
                 if not diffs:
                     return None
                 return {"key": r["key"], "source": "web", "what": "%s %s" % (r["method"], r["url"]),
@@ -274,6 +288,9 @@ class Applying:
                     return result_value(res)
                 a, b = call(), call()
                 diffs = differences(self._read_value(r), a, b)
+                if diffs:  # two quick reads can agree on a clock that ticks once a second: look again a moment later
+                    time.sleep(SETTLE_SECONDS)
+                    diffs = differences(self._read_value(r), a, b, call())
                 if not diffs:
                     return None
                 return {"key": r["key"], "source": "tool",

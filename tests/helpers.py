@@ -57,6 +57,8 @@ class FakeAPI:
                 if self.path == "/status":
                     return self._send(200, {"balance": api.balance, "server_time": time.time(),
                                             "request_id": str(uuid.uuid4())})
+                if self.path == "/clock":  # a clock that ticks once a second, as many services' are
+                    return self._send(200, {"balance": api.balance, "now": int(time.time())})
                 if self.path == "/echo":
                     return self._send(200, {"headers": dict(self.headers)})
                 if self.path == "/page":

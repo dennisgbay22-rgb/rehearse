@@ -86,6 +86,15 @@ class Differences(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn("price: 15", found[0][2])
 
+    def test_a_later_read_shows_what_two_quick_reads_missed(self):
+        old = {"balance": 100, "now": 1000, "items": [{"seen": 1}], "page": "a\nupdated 1000\nz\n"}
+        a = {"balance": 100, "now": 1005, "items": [{"seen": 7}], "page": "a\nupdated 1005\nz\n"}
+        later = {"balance": 100, "now": 1006, "items": [{"seen": 8}], "page": "a\nupdated 1006\nz\n"}
+        self.assertEqual(len(differences(old, a, dict(a))), 3)  # two quick reads agree on the clock
+        self.assertEqual(differences(old, a, dict(a), later), [])  # a later look shows it changes on its own
+        moved = dict(a, balance=50)
+        self.assertEqual(differences(old, moved, dict(moved), dict(later, balance=50)), [["balance", "100", "50"]])
+
 
 if __name__ == "__main__":
     unittest.main()

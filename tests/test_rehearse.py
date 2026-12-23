@@ -202,6 +202,15 @@ class TheWorldMovedMeanwhile(RehearseCase):
         self.assertEqual(report["applied"], ["u1"], report)
         self.assertIsNotNone(self.real_rows("SELECT at FROM orders WHERE id = 2")[0][0])
 
+    def test_a_clock_that_ticks_once_a_second_is_not_mistaken_for_a_change(self):
+        self.ok("http_request", url=self.api.url + "/clock")
+        self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={})  # reads are checked for it
+        time.sleep(1.1)  # the clock has moved on since the agent read it; two quick reads now still agree
+        self.assertEqual(self.api_call("/api/check")["drift"], [])
+        self.api.balance = 75  # while a real change is still caught, and only that
+        drift = self.api_call("/api/check")["drift"]
+        self.assertEqual([d[0] for d in drift[0]["diffs"]], ["balance"], drift)
+
     def test_web_reads_ignore_what_changes_on_its_own(self):
         self.ok("http_request", url=self.api.url + "/status")
         self.ok("http_request", url=self.api.url + "/page")

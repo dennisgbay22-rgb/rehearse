@@ -1,5 +1,7 @@
 # Run an agent in GitHub Actions with Rehearse as its tool server, and post its changeset on the pull request.
 # Approval then happens on the pull request (see rehearse.yml): /rehearse apply.
+# Started by hand, a run has no pull request, so Rehearse opens one. Tick "Allow GitHub Actions to create and approve pull
+# requests" under Settings, Actions, General for that, or open the one it links to.
 name: Agent task
 on:
   workflow_dispatch:

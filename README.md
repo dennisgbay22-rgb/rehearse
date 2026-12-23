@@ -156,7 +156,9 @@ jobs:
 ```
 
 The publish step needs none of your keys or secrets. The approval workflow has them, and it looks at everything again
-before anything happens.
+before anything happens. When the run has no pull request yet, Rehearse opens one. GitHub allows that only with **Allow
+GitHub Actions to create and approve pull requests** ticked, under Settings → Actions → General. Without it, the run
+gives you a link to open it yourself, and the changeset is posted there.
 
 | Input | What it does | Default |
 |---|---|---|

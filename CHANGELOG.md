@@ -55,6 +55,8 @@ Also:
   Desktop, which start servers in any folder.
 - The first comment on a pull request says only what the agent's own job can know. It warned about email settings, secrets
   and licence keys that were missing there, although the approval workflow had them.
+- An agent's run that has no pull request, in a repository whose settings don't let runs open one, now gives you a link to open
+  it, and the changeset is posted there. It stayed in its branch before, where nobody saw it.
 - A tool that answers with an error when it's asked again counts as one that can't be read, not as a different answer.
 - Rehearse Enterprise 0.4.0 and 0.4.1 work with this version as they are.
 

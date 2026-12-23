@@ -179,7 +179,10 @@ class GitHub:
             self.react(comment["id"], "eyes")
         return bool(author) and (author in (self.me, "github-actions[bot]") or user.get("type") != "Bot" and self.can_write(author))
 
+    checked = None  # the commit that this run last reported the check on
+
     def status(self, sha_, state, description, url=None):
+        self.checked = sha_
         body = {"state": state, "context": "rehearse", "description": description[:140]}
         if url:
             body["target_url"] = url
@@ -219,6 +222,7 @@ class Context:
         self.secret_hosts = parse_secrets([env.get("REHEARSE_SECRETS", "")])
         self.gh = GitHub(self.token, self.repo, env.get("GITHUB_API_URL"), env.get("GITHUB_GRAPHQL_URL"))
         self.records = {}  # each changeset's folder, as GitHub had it when this run last looked
+        self.pushed = None  # the last commit that this run put on GitHub
         run_id = env.get("GITHUB_RUN_ID")
         self.run_url = "%s/%s/actions/runs/%s" % (self.server, self.repo, run_id) if run_id else None
 
@@ -316,6 +320,7 @@ def commit_and_push(ctx, ref, paths, message, own=None):
         pushed = _git(ctx, "push", "-q", "origin", "HEAD:refs/heads/%s" % ref, check=False)
         if pushed.returncode == 0:
             _git(ctx, "update-ref", remote, "HEAD")
+            ctx.pushed = head_sha(ctx)
             if own:
                 ctx.records[own] = record("HEAD")
             return True
@@ -1433,6 +1438,9 @@ def _from_here(session, checks):
                 partly=bool(out_of_reach) or len(drift) < len(checks["drift"]))
 
 
+OPENED = "An agent worked through Rehearse. Its changes are below, waiting for review."
+
+
 def publish(ctx, session_dir=None, pr=None):
     session_dir = session_dir or ctx.env.get("REHEARSE_SESSION") or _latest_session(
         ctx.env.get("REHEARSE_HOME") or os.path.join(os.path.expanduser("~"), ".rehearse"), workflow_run(ctx.env))
@@ -1487,25 +1495,32 @@ def publish(ctx, session_dir=None, pr=None):
             _git(ctx, "reset", "-q", "--keep", "HEAD~1")
     if not pr:
         base = ctx.env.get("REHEARSE_BASE") or (ctx.event.get("repository") or {}).get("default_branch") or "main"
+        title = "Rehearse: %d change%s from an agent run" % (len(pend), "" if len(pend) == 1 else "s")
         try:
             made = ctx.gh.request("POST", ctx.gh.r("/pulls"), {
-                "title": "Rehearse: %d change%s from an agent run" % (len(pend), "" if len(pend) == 1 else "s"),
-                "head": ref, "base": base,
-                "body": "An agent worked through Rehearse. Its changes are below, waiting for review."})
+                "title": title, "head": ref, "base": base, "body": OPENED})
         except GitHubError as e:
-            ctx.say("pushed the changeset to the branch %s, but could not open a pull request (%s). In the "
-                    "repository settings, allow GitHub Actions to create pull requests, or open one by hand." % (
-                        ref, e))
-            return 1
+            why = re.search(r'"message":\s*"([^"]+)"', str(e))
+            link = "%s/%s/compare/%s...%s?expand=1&title=%s" % (ctx.server, ctx.repo, *map(urllib.parse.quote, (base, ref, title)))
+            raise Refusal("The changeset is ready in the branch `%s`, but this run couldn't open a pull request for it (%s). Open it here, "
+                          "and Rehearse posts the changeset on it: %s\n\nTo let runs open it themselves, tick \"Allow GitHub Actions to create and "
+                          "approve pull requests\" under Settings, Actions, General." % (ref, why.group(1).rstrip(".") if why else e, link))
         pr, created = made["number"], True
     plan, problem = licence(ctx, ctx.private)
+    _post(ctx, session, pr, _from_here(session, session.check()), licence_text(problem) if plan is None and problem != "no key" else None,
+          created)
+    return 0
+
+
+def _post(ctx, session, pr, checks, licence_note, created=False):
+    """Put the changeset on its pull request, in place of the one that was there."""
+    sid, pend = session.state["session"], [u for u in session.units.values() if u["status"] in PENDING]
     try:  # shown on the changeset, so a reviewer sees what is left before approving
         session.shared = repository_budget(ctx, load_policy(ctx, ctx.gh.pull(pr)["base"]["ref"]))
     except (Refusal, GitHubError) as e:
         ctx.say(str(e))
     existing = find_changeset_comment(ctx, pr)
-    body = compose(session, {}, {"checks": _from_here(session, session.check()), "marker": {"published": ctx.gh.now()},
-                                 "licence": licence_text(problem) if plan is None and problem != "no key" else None})
+    body = compose(session, {}, {"checks": checks, "marker": {"published": ctx.gh.now()}, "licence": licence_note})
     if existing and existing[1].get("sid") == sid:
         posted = ctx.gh.edit(existing[0]["id"], body)
     else:
@@ -1523,7 +1538,28 @@ def publish(ctx, session_dir=None, pr=None):
                          if u["status"] in PENDING],
                 actor={"type": "agent", "name": "agent", "via": "github"})
     ctx.summary("Rehearse published %d change%s for review on #%d." % (len(pend), "" if len(pend) == 1 else "s", pr))
-    return 0
+
+
+def post_waiting(ctx, n, pr):
+    """An agent's run that may not open pull requests leaves its changeset in a branch of its own. Once a person has opened the
+    pull request, the changeset is posted there, as that run would have done."""
+    ref = pr["head"]["ref"]
+    m = re.fullmatch(r"rehearse/(\w[\w-]*)", ref)
+    if not m or (pr["head"].get("repo") or {}).get("full_name") != ctx.repo or find_changeset_comment(ctx, n):
+        return False
+    if ctx.event.get("action") == "opened" and (pr.get("body") or "").startswith(OPENED):
+        return False  # the run that has just opened it is about to
+    checkout(ctx, ref)
+    cdir = os.path.join(ctx.root, ".rehearse", m.group(1))
+    if not os.path.exists(os.path.join(cdir, "state.json")):
+        return False
+    verify_blobs(cdir)
+    session = PRSession(ctx, cdir, ref)
+    if not any(u["status"] in PENDING for u in session.units.values()):
+        return False
+    plan, problem = licence(ctx, ctx.private)
+    _post(ctx, session, n, session.check(), licence_text(problem) if plan is None else None)
+    return True
 
 
 # reacting to events
@@ -1577,7 +1613,7 @@ def run(ctx):
                 return 0
             return command(ctx, n, {"verb": "apply", "numbers": [], "all": False, "anyway": False, "merged": True, "at": pr.get("merged_at")},
                            (pr.get("merged_by") or {}).get("login"), None)
-        return keep_status(ctx, n, pr["head"]["sha"])
+        return 0 if post_waiting(ctx, n, pr) else keep_status(ctx, n, pr["head"]["sha"])
     ctx.say("nothing to do for %s events" % name)
     return 0
 
@@ -1678,6 +1714,12 @@ def command(ctx, n, cmd, actor, comment_id):
     except Exception as e:  # noqa: BLE001 - such as a changeset that was broken in the branch: a person has to know
         traceback.print_exc()
         return _stopped(ctx, n, _plain("%s: %s" % (type(e).__name__, e))[:500], comment_id)
+    finally:
+        if ctx.pushed and ctx.gh.checked != ctx.pushed:  # the check belongs to one commit, and a discard or an undo adds another
+            try:
+                keep_status(ctx, n, ctx.pushed)
+            except GitHubError as e:
+                ctx.say(str(e))
 
 
 def _stopped(ctx, n, why, comment_id):
@@ -1824,9 +1866,11 @@ def _command(ctx, n, cmd, actor, comment_id):
     if not pending and verb != "undo":
         raise Refusal("There is nothing left to do here: everything in this changeset has been dealt with.")
     if not shows(comment["body"], session) and _bare(show().get("body") or "") != _bare(comment["body"]):
+        wrote = re.search(r"\[Rehearse\]\([^)]*\) (\d[\w.]*)</sub>", comment["body"])
         raise Refusal("Nothing was done: the changeset comment didn't show the changeset exactly as it is in the branch%s. It has "
                       "been written again. Look at it, then comment again." % (
-                          "" if info.get("v", 1) > 1 else ", because an older version of Rehearse wrote it"))
+                          ", because an older version of Rehearse wrote it" if info.get("v", 1) < 2 else
+                          "; Rehearse %s wrote it, and this is %s" % (wrote.group(1), __version__) if wrote and wrote.group(1) != __version__ else ""))
     if verb == "discard":
         nums = [k for k in by_n if by_n[k]["status"] in PENDING] if cmd["all"] else cmd["numbers"]
         if not nums:

@@ -21,7 +21,7 @@ from helpers import ROOT, FakeAPI, FakeSMTP
 
 sys.path.insert(0, ROOT)
 
-from rehearse import github, plugins  # noqa: E402
+from rehearse import github, plugins, services  # noqa: E402
 from rehearse.core import NoLookupHTTPServer  # noqa: E402
 from rehearse.session import Session  # noqa: E402
 
@@ -40,6 +40,7 @@ class FakeGitHub:
         self.statuses, self.reactions, self.files = [], [], {}
         self.teams = {}  # {team: {person: state}}
         self.licences, self.polar_down = {}, False
+        self.runs_may_open = False  # pull requests: off in GitHub's settings until someone allows it
         self.next_id = 100
         self.me = "github-actions[bot]"  # the account behind the run's token
         self.editors = {}  # who edited which comment last, by its node id
@@ -124,6 +125,12 @@ class FakeGitHub:
                     if len(p) == 8 and p[7] == "reactions":
                         fake.reactions.append((int(p[6]), body["content"]))
                         return self._send(201, {"content": body["content"], "user": {"login": fake.me}})
+                    if len(p) == 5 and p[4] == "pulls":
+                        if not fake.runs_may_open:
+                            return self._send(403, {"message": "GitHub Actions is not permitted to create or approve pull requests."})
+                        fake.pulls[8] = {"number": 8, "title": body["title"], "body": body["body"], "base": {"ref": body["base"], "repo": {"full_name": REPO}},
+                                         "head": {"ref": body["head"], "sha": "x", "repo": {"full_name": REPO}}}
+                        return self._send(201, fake.pulls[8])
                     if p[4:5] == ["statuses"]:
                         fake.statuses.append(dict(body, sha=p[5]))
                         return self._send(201, {})
@@ -221,12 +228,12 @@ class GitHubFlow(unittest.TestCase):
         env.update(extra)
         return env
 
-    def publish(self):
-        """An agent works through Rehearse in a checkout of the pull request's branch, then publishes."""
+    def work(self, branch="feature"):
+        """An agent works through Rehearse in a checkout of this branch. Returns the checkout and the session."""
         ws = os.path.join(self.tmp, "agent-run")
         if os.path.exists(ws):
             ws += "-%d" % len(os.listdir(self.tmp))
-        git(self.tmp, "clone", "-q", "-b", "feature", self.remote, ws)
+        git(self.tmp, "clone", "-q", "-b", branch, self.remote, ws)
         s = Session(home=os.path.join(self.tmp, "home"), workspace=ws, sqlite=os.path.join(ws, "shop.db"),
                     start_review=False, watch_outside=False, log=lambda m: None)
         t = s.call("http_request", {"method": "POST", "url": self.api.url + "/tickets", "body": {"title": "Refund"}})
@@ -236,9 +243,23 @@ class GitHubFlow(unittest.TestCase):
         s.call("sql", {"sql": "UPDATE orders SET status = 'refunded', note = ? WHERE id = 1", "params": [t + ".url"]})
         s.call("send_email", {"to": "boss@example.com", "subject": "Big one", "body": "x", "when": t + ".id > 9999"})
         s.call("write_file", {"path": "unrelated.txt", "content": "independent\n"})
+        return ws, s
+
+    def publish(self):
+        """An agent works on the pull request's branch, and its run publishes there."""
+        ws, s = self.work()
         ctx = github.Context(self.env(ws, "pull_request", {"pull_request": {"number": 7}}, REHEARSE_SESSION=s.dir))
         self.assertEqual(github.publish(ctx), 0)
         return s.state["session"]
+
+    def head(self, branch="feature"):
+        return git(self.remote, "rev-parse", branch).strip()
+
+    def opened(self, n, action="opened"):
+        """The approval workflow's run for a pull request that was opened, or got a new commit."""
+        pr = self.fake.pulls[n]
+        ws = os.path.join(self.tmp, "opened-%s" % uuid.uuid4().hex)
+        return github.main("run", self.env(ws, "pull_request", {"action": action, "pull_request": pr}, REHEARSE_WORKDIR=ws))
 
     def comment_event(self, login, body, workspace=None):
         c = self.fake.user_comment(7, login, body)
@@ -369,6 +390,67 @@ class GitHubFlow(unittest.TestCase):
         body = agent("job-2", edit)  # what this job can see is still said
         self.assertIn("notes.txt has changed since the agent read it", body)
         self.assertEqual(body.count(">\n> - "), 1, body)
+
+    def test_a_run_that_may_not_open_a_pull_request(self):
+        """GitHub's own setting for new repositories. The run says where to open one, and opening it brings the changeset."""
+        ws, s = self.work("main")
+        sid, summary = s.state["session"], os.path.join(self.tmp, "summary.md")
+        self.assertEqual(github.main("publish", self.env(ws, "workflow_dispatch", {}, REHEARSE_SESSION=s.dir, GITHUB_STEP_SUMMARY=summary)), 1)
+        with open(summary, encoding="utf-8") as f:
+            said = f.read()
+        self.assertIn("GitHub Actions is not permitted to create or approve pull requests)", said)
+        self.assertIn("https://github.com/%s/compare/main...rehearse/%s?expand=1&title=Rehearse%%3A%%206%%20changes%%20from" % (REPO, sid), said)
+        self.assertEqual(self.fake.comments, {})
+
+        def pull(n, ref, repo=REPO):
+            self.fake.pulls[n] = {"number": n, "body": "", "head": {"ref": ref, "sha": "sha-%d" % n, "repo": {"full_name": repo}},
+                                  "base": {"ref": "main", "repo": {"full_name": REPO}}}
+        pull(8, "rehearse/" + sid)
+        self.assertEqual(self.opened(8), 0)
+        self.assertEqual(self.opened(8, "synchronize"), 0)
+        body, = [c["body"] for c in self.fake.comments[8]]  # posted once
+        self.assertIn("### Rehearse: the agent wants to make 6 changes", body)
+        self.assertIn("\u2705 Checked", body)
+        self.assertEqual({x["state"] for x in self.fake.statuses}, {"pending"})
+        c = self.fake.user_comment(8, "alice", "/rehearse apply")
+        ev = {"action": "created", "issue": {"number": 8, "pull_request": {"url": "x"}}, "comment": c, "sender": {"login": "alice", "type": "User"}}
+        ws = os.path.join(self.tmp, "approval")
+        self.assertEqual(github.main("run", self.env(ws, "issue_comment", ev, REHEARSE_WORKDIR=ws)), 0, self.fake.comments[8][-1]["body"])
+        self.assertEqual(self.tickets(), 1)
+        self.assertIn("ticket http://", git(self.remote, "show", "rehearse/%s:notes.txt" % sid))
+        for n, ref, repo in ((9, "rehearse/" + sid, "evil/shop"), (10, "rehearse/20990101-000000-abcd", REPO), (11, "feature", REPO), (12, "rehearse/" + sid, REPO)):
+            if n == 10:
+                git(self.remote, "branch", ref, "main")  # there is no changeset in it
+            pull(n, ref, repo)
+            self.assertEqual(self.opened(n), 0)
+            self.assertNotIn(n, self.fake.comments)  # a fork's, an empty one, another branch, and one where everything is done
+            self.assertEqual((self.fake.statuses[-1]["sha"], self.fake.statuses[-1]["state"]), ("sha-%d" % n, "success"))
+
+    def test_a_run_that_opens_the_pull_request(self):
+        self.fake.runs_may_open = True
+        ws, s = self.work("main")
+        self.assertEqual(github.main("publish", self.env(ws, "workflow_dispatch", {}, REHEARSE_SESSION=s.dir)), 0)
+        self.assertEqual(self.fake.pulls[8]["title"], "Rehearse: 6 changes from an agent run")
+        self.assertIn("the agent wants to make 6 changes", self.fake.changeset_comment(8)["body"])
+        posted = self.fake.comments.pop(8)  # with a person's token, GitHub starts the approval workflow before the run has commented
+        self.assertEqual(self.opened(8), 0)
+        self.assertNotIn(8, self.fake.comments)
+        self.fake.comments[8] = posted
+        self.assertEqual(self.opened(8, "synchronize"), 0)
+        self.assertEqual(len(self.fake.comments[8]), 1)
+
+    def test_the_check_is_on_every_commit_that_rehearse_adds(self):
+        """GitHub ties a check to one commit. A repository can require this one before merging."""
+        rule = services.planned({"method": "POST", "url": self.api.url + "/tickets"}, "DELETE /tickets/{id}")
+        with mock.patch.dict(services.SERVICES, {"127.0.0.1": ("Test", [rule])}):
+            self.publish()
+            for say, state, words in (("discard 6", "pending", "5 changes are waiting for approval"), ("apply 1", "pending", "Rehearse: 1 applied, 4 waiting"),
+                                      ("discard all", "success", "No agent changes are waiting"), ("undo all", "success", "No agent changes are waiting")):
+                before = self.head()
+                self.assertEqual(self.comment_event("alice", "/rehearse " + say), 0, self.fake.comments[7][-1]["body"])
+                last = self.fake.statuses[-1]
+                self.assertNotEqual(self.head(), before, say)
+                self.assertEqual((last["sha"], last["state"], last["description"]), (self.head(), state, words), say)
 
     def test_unticking_in_the_comment_cascades_and_holds_back(self):
         self.publish()

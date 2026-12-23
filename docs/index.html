@@ -223,6 +223,7 @@ jobs:
           <li>GitHub on private repositories</li>
           <li>Approvals from the GitHub mobile app, and receipts in every pull request</li>
           <li>A check you can require before merging, and apply on merge</li>
+          <li>Postgres, your own server or a hosted one</li>
           <li>Budgets across agents, such as 20 emails a day</li>
           <li>Commercial use of the local tool</li>
         </ul>
@@ -248,7 +249,6 @@ jobs:
           <li>Everything in Team</li>
           <li>Sign-in with your identity provider (SSO), team review over HTTPS</li>
           <li>Audit trail for your SIEM: Splunk, Datadog, Elastic, syslog and CEF</li>
-          <li>Postgres</li>
           <li>Runs inside your network, with licences that work offline</li>
           <li>Support terms that fit your company</li>
         </ul>
@@ -262,14 +262,14 @@ jobs:
   <section>
     <h2>Questions</h2>
     <details><summary>Does the agent know it's in a rehearsal?</summary><p>Yes, and that's the point. Its tools say what is staged, and it gets honest placeholders instead of invented answers. Nothing depends on fooling it, which is why the whole thing is small and predictable.</p></details>
-    <details><summary>What can Rehearse stage?</summary><p>Files of any kind in a workspace, SQLite databases, web requests that change something (POST, PUT, PATCH, DELETE), email, and the write tools of any MCP server you put it in front of. Reads always happen for real.</p></details>
+    <details><summary>What can Rehearse stage?</summary><p>Files of any kind in a workspace, SQLite and Postgres databases, web requests that change something (POST, PUT, PATCH, DELETE), email, and the write tools of any MCP server you put it in front of. Reads always happen for real.</p></details>
     <details><summary>What if something changes while I'm reviewing?</summary><p>At approval, Rehearse checks every file, replays every database statement and reads again everything the agent read. If anything really changed, nothing happens and you see exactly what moved. You can still apply anyway.</p></details>
     <details><summary>What if the agent needs a real result to decide what to do?</summary><p>It can attach a condition to a change, such as "only if the refund is over $100", which is checked with real values at approval. If it truly needs the value now, it asks you to apply one change early, and continues with the real result.</p></details>
     <details><summary>Can I take something back after I approved it?</summary><p>Often, with the Team plan. Rehearse knows how to undo the usual actions on Stripe, Slack, GitHub, Notion, HubSpot, Asana, Trello, Google Calendar, Jira, Zendesk and Twilio, and the agent can say how for other services. You see before you approve what can be undone. A sent email can't be.</p></details>
     <details><summary>Can the agent go around Rehearse?</summary><p>Only through tools Rehearse doesn't control. <code>rehearse setup claude-code</code> switches off Claude Code's own file and shell tools for the project, and Rehearse shows any file in the workspace that was changed outside it. It can't see what other tools do elsewhere, so give the agent no others.</p></details>
     <details><summary>Is Rehearse a sandbox?</summary><p>No, and it works with the one you have. Your container, virtual machine or CI runner decides what an agent can reach. With Rehearse, your people decide what it may change, each change happens once, and there is a record of who said yes. With Enterprise, that record goes to your SIEM.</p></details>
     <details><summary>Where do my keys and data go?</summary><p>Nowhere new. Locally, everything stays on your computer. On GitHub, everything runs in your own Actions with your own secrets. Licence keys are checked with Polar, the payment provider, and if Polar can't be reached your work isn't blocked.</p></details>
-    <details><summary>Postgres?</summary><p>Yes, with Rehearse Enterprise: the agent's writes are rehearsed in transactions that are always rolled back, new ids stay placeholders until they are real, and everything is applied in one checked transaction. SQLite is built in.</p></details>
+    <details><summary>Postgres?</summary><p>Yes, with every paid plan, and free on public repositories: your own server or a hosted one, with nothing else to install. The agent's writes are rehearsed in transactions that are always rolled back, new ids stay placeholders until they are real, and everything you approve is applied in one checked transaction. SQLite is free.</p></details>
     <details><summary>Can it run inside our own network?</summary><p>Yes. Rehearse runs where your agents run, with no Rehearse cloud service. Rehearse Enterprise adds sign-in with your identity provider, an audit trail for your SIEM, and signed licences that work with no internet access at all.</p></details>
   </section>
 

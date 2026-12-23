@@ -19,6 +19,9 @@ body{margin:0}
 main{max-width:680px;margin:0 auto;padding:56px 24px 80px}
 a{color:var(--ref)}
 h1{font:400 clamp(32px,5vw,46px)/1.1 var(--serif);margin:0 0 18px}
+h2{font:400 clamp(25px,3.6vw,31px)/1.2 var(--serif);margin:44px 0 12px}
+.note{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:10px 26px;margin:26px 0;font:19px/1.6 var(--serif)}
+.sign{font-style:italic}
 ol{padding-left:22px}
 li{margin-bottom:14px}
 code{font:14.5px var(--mono);background:#E4ECF6;color:var(--ref);padding:1px 5px;border-radius:4px}
@@ -30,7 +33,17 @@ pre{font:14px/1.55 var(--mono);background:var(--ink);color:#E8EEEB;padding:16px 
 <body>
 <main>
   <p><span class="cue" aria-hidden="true"></span><a href="./">Rehearse</a></p>
-  <h1>Thanks. Your Rehearse plan has started.</h1>
+  <h1>You're in! <span aria-hidden="true">🎭</span></h1>
+  <p>Thanks, your plan has started. <a href="#setup">Your licence key and setup</a> are just below.</p>
+  <div class="note">
+    <p>Welcome to Rehearse, where your AI agent gets a dress rehearsal and you get the best seat in the house.</p>
+    <p>From now on, your agent can put on its big dramatic performance: rewriting files, emailing everybody, refunding the whole world. And none of it happens until you, the director, say so.</p>
+    <p>Love a scene? Keep it. Hate it? Cut it. The agent won't even sulk.</p>
+    <p>So grab a coffee, take the director's chair and enjoy the show. I'm so happy you're here.</p>
+    <p>Break a leg! (The agent's, not yours.)</p>
+    <p class="sign">Dennis Norman Brown</p>
+  </div>
+  <h2 id="setup">Before the curtain goes up</h2>
   <p>Your licence key is waiting in your customer portal. Polar, our payment provider, has emailed you a link to it.</p>
   <ol>
     <li><strong>Copy your licence key</strong> from the customer portal. Open the link in Polar's email, or go to <a href="https://polar.sh/rehearse/portal">your customer portal</a> and sign in with the email you used at checkout.</li>

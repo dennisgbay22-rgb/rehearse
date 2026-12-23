@@ -136,6 +136,8 @@ class ReviewServer:
                     return self._run(lambda: dict(s.changes(), viewer=self._actor(), may_act=self._may_act()))
                 if url.path == "/api/check":
                     return self._run(s.check)
+                if url.path == "/api/picture":
+                    return self._run(lambda: s.file_picture((query.get("id") or [""])[0], (query.get("side") or [""])[0]) or {})
                 return self._send(404, {"error": "not found"})
 
             def do_POST(self):
@@ -151,7 +153,7 @@ class ReviewServer:
                     return self._denied("wrong origin")
                 if not self._key_ok(self.headers.get("X-Rehearse-Key")):
                     return self._denied("missing key")
-                if url.path in ("/api/apply", "/api/decline", "/api/discard") and not self._may_act():
+                if url.path in ("/api/apply", "/api/decline", "/api/discard", "/api/undo") and not self._may_act():
                     return self._denied("only approvers can do that")
                 try:
                     length = int(self.headers.get("Content-Length") or 0)
@@ -182,6 +184,15 @@ class ReviewServer:
                         with events.acting(actor):
                             return s.decline(str(body.get("request") or ""), str(body.get("note") or ""))
                     return self._run(decline)
+                if url.path == "/api/undo" and body.get("keep"):
+                    return self._run(s.keep)
+                if url.path == "/api/undo":
+                    return self._run(lambda: s.undo(ids("ids"), actor=actor))
+                if url.path == "/api/whatif":  # pretending changes nothing, so anyone who can look may ask
+                    try:
+                        return self._send(200, {"outcome": s.whatif(body.get("assume"))})
+                    except ValueError as e:
+                        return self._send(400, {"error": str(e)})
                 if url.path == "/api/discard":
                     return self._run(lambda: s.discard(ids("ids"), actor=actor))
                 return self._send(404, {"error": "not found"})

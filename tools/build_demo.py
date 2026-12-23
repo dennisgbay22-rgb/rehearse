@@ -1,5 +1,4 @@
 """Build docs/demo.html: the real review page, running on recorded data in the browser (no server)."""
-import json
 import os
 import re
 

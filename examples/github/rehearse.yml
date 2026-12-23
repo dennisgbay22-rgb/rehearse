@@ -6,6 +6,10 @@ on:
     types: [created, edited]
   pull_request_review:
     types: [submitted]
+  # Reports the "rehearse" check on every pull request, so you can require it before merging
+  # (Settings, Rules, Require status checks to pass, rehearse).
+  pull_request:
+    types: [opened, reopened, synchronize, closed]
 permissions:
   contents: write
   pull-requests: write
@@ -16,15 +20,19 @@ concurrency:  # one at a time for each pull request, and none is dropped
   queue: max
 jobs:
   rehearse:
-    if: ${{ github.event.review || (github.event.issue.pull_request && contains(github.event.comment.body, 'rehearse')) }}
+    if: ${{ github.event.pull_request || (github.event.issue.pull_request && contains(github.event.comment.body, 'rehearse')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: dennisgbay22-rgb/rehearse@v0
         with:
           # Free on public repositories. Private repositories need a licence key: https://dennisgbay22-rgb.github.io/rehearse/
           license-key: ${{ secrets.REHEARSE_LICENSE_KEY }}
-          # When to apply: comment (/rehearse apply), or comment,review to apply on an approving review too.
+          # When to apply: comment (/rehearse apply). Add review to apply on an approving review too, or merge to apply
+          # once the pull request is merged: comment,review,merge
           apply-on: comment
+          # Only when approvers or CODEOWNERS name teams, such as @acme/payments: a token that may read your
+          # organization's members. The run's own token can't.
+          # org-token: ${{ secrets.ORG_READ_TOKEN }}
           # Secrets the agent may use, each bound to the hosts it may be sent to:
           # secrets: |
           #   STRIPE_KEY@api.stripe.com

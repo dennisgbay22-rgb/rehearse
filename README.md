@@ -70,8 +70,8 @@ rehearse setup claude-desktop    # adds Rehearse to Claude Desktop for the curre
 rehearse setup cursor            # adds Rehearse to this project in Cursor
 ```
 
-Add `--sqlite app.db`, `--secret STRIPE_KEY@api.stripe.com` or `--budget email=10` to any of them. Then ask your agent
-to do something, and when it's done run `rehearse review`.
+Add `--sqlite app.db`, `--secret STRIPE_KEY@api.stripe.com`, `--api stripe.json` or `--budget email=10` to any of them.
+Then ask your agent to do something, and when it's done run `rehearse review`.
 
 Or by hand, for any app that uses MCP tools:
 
@@ -88,7 +88,7 @@ Or by hand, for any app that uses MCP tools:
 
 **In front of servers you already use.** Put a server's own command after `--`, or list several in a file in the
 usual `mcpServers` format and run `rehearse serve --servers servers.json`. Their read tools run for real; everything
-else is staged.
+else is staged. Secrets bound with `--secret` aren't handed on to them: what a server needs goes in its own `env`.
 
 ```
 rehearse serve --workspace ~/project -- npx -y @modelcontextprotocol/server-github
@@ -113,12 +113,17 @@ Untick a box and what uses it unticks too. **Approve with a comment, from anywhe
 | `/rehearse approve` | Adds your approval, where the repository's policy asks for more than one |
 | `/rehearse discard 2` | Discards a change for good, and whatever uses it |
 | `/rehearse check` | Checks again whether anything has moved |
+| `/rehearse what if 1.total=50` | Shows what would happen with a pretend result; nothing is sent |
+| `/rehearse undo 2` | Takes back something that happened, where that's possible |
 
 It runs inside **your own GitHub Actions with your own secrets**: there's no server, and your keys never leave your
 account. Progress is recorded in the pull request's branch as it happens, so a cancelled run leaves an exact record,
 and the receipt stays in the pull request's history. The changeset is tamper-evident: if it's edited after it was
 shown, or the comment is edited to show something else, nothing is applied. What the agent read isn't put in the
 repository, only fingerprints that tell whether it has changed since. Changesets from forks are never applied.
+
+About a thousand changes fit on one pull request. The list is always whole, and what doesn't fit in the comment in full
+is a link away, on pages that nobody can change unnoticed.
 
 **Set it up** in two steps:
 
@@ -129,11 +134,12 @@ name: Rehearse
 on:
   issue_comment: { types: [created, edited] }
   pull_request_review: { types: [submitted] }
+  pull_request: { types: [opened, reopened, synchronize, closed] }
 permissions: { contents: write, pull-requests: write, issues: write, statuses: write }
 concurrency: { group: "rehearse-${{ github.event.issue.number || github.event.pull_request.number }}", queue: max }
 jobs:
   rehearse:
-    if: ${{ github.event.review || (github.event.issue.pull_request && contains(github.event.comment.body, 'rehearse')) }}
+    if: ${{ github.event.pull_request || (github.event.issue.pull_request && contains(github.event.comment.body, 'rehearse')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: dennisgbay22-rgb/rehearse@v0
@@ -153,7 +159,8 @@ jobs:
 |---|---|---|
 | `mode` | `run` reacts to `/rehearse` comments, ticked boxes and approving reviews; `publish` posts the agent's changeset | `run` |
 | `license-key` | Your licence key; free on public repositories | |
-| `apply-on` | `comment`, or `comment,review` to apply on an approving review too | `comment` |
+| `apply-on` | `comment`; add `review` to apply on an approving review too, or `merge` to apply once the pull request is merged | `comment` |
+| `org-token` | Only when approvers or CODEOWNERS name teams: a token that may read your organization's members | |
 | `secrets` | Secrets the agent may use, one `NAME@host` per line, each sent only to its hosts | |
 | `database` | A database URL with its password, from a secret (Postgres needs Rehearse Enterprise) | |
 | `github-token` | The token for comments and the branch's record | `github.token` |
@@ -165,9 +172,19 @@ change, and who may. They're read from the base branch, so a pull request can't 
 default branch has rules too, both count, and the stricter one holds. An approval covers what was ticked when it was given:
 
 ```json
-{ "approvers": ["alice", "bob", "carol"], "required_approvals": 1, "required_approvals_for": {"db": 2, "web": 2},
-  "budgets": {"email": "20/day", "web": "10/hour, 100/week"} }
+{ "approvers": ["alice", "@acme/payments"], "required_approvals": 1, "required_approvals_for": {"db": 2, "web": 2},
+  "code_owners": true, "budgets": {"email": "20/day", "web": "10/hour, 100/week"} }
 ```
+
+- **Teams.** `@acme/payments` in `approvers` means anyone in that GitHub team.
+- **Code owners.** With `"code_owners": true`, every file change also needs one of the owners your `CODEOWNERS` file
+  names for it. An owner's approval counts for their own files and for nothing else.
+- **A required check.** The workflow above reports a check named `rehearse` on every pull request: green when no
+  agent's changes are waiting, yellow while they are. Require it under **Settings → Rules → Require status checks
+  to pass**, and nothing merges before someone has decided.
+- **Apply on merge.** With `apply-on: comment,merge`, merging the pull request applies its ticked changes, if the
+  person who merged may approve them. The record then goes to the branch it was merged into; if the workflow may not
+  write there, nothing is applied.
 
 `budgets` limits what every agent in the repository may really do together, and comes with every paid plan (it needs
 no approvers). The count is kept in the repository itself, in the git ref `refs/rehearse/budgets`.
@@ -195,6 +212,19 @@ http_request(method="POST", url="https://api.example.com/users", body={...}, acc
 send_email(..., when="rh-p2x7mq4b._status == 409")      # the user already existed
 ```
 
+The other branch is `else`, so nothing has to be written twice, and there are a few helpers for the usual questions:
+
+```python
+send_email(to="manager@example.com", ..., when="rh-k3j9xq2a.amount > 10000")                 # change 2
+send_email(to="team@example.com", ..., when="else #2 and rh-k3j9xq2a.amount > 100")          # change 3
+send_email(to="log@example.com", ..., when="else #2, #3")                                    # everything else
+# exists(x), empty(x), len(x), lower(x), contains(x, "vip"), starts(x, "a"), ends(x, "a"), matches(x, "INV-*"), days_since(x)
+```
+
+**What if?** On the review page, type a pretend result ("the refund is 50") and see at once which changes would happen,
+which would be skipped, why, and exactly what would be sent. Nothing is. The agent can check its own branches the same
+way, with `rehearse_status(assume={"1": {"amount": 50}})`.
+
 When an agent truly needs a real value to carry on, it calls `rehearse_apply_now` with its reason. You see the
 request at the top of the review page, apply that change early (or decline), and the agent continues with the real
 result.
@@ -209,6 +239,24 @@ result.
 
 If anything really changed, nothing happens and you see exactly what moved. You can still apply anyway. Approval
 replays the recorded actions; it doesn't run the agent again, and the agent is never fooled about what is real.
+
+**5. A way back** ([Team plan](#pricing), and free on public repositories). A change that happened can often be taken
+back, and you see which before you approve:
+
+- Rehearse knows how to undo the usual actions on Stripe, Slack, GitHub, Notion, HubSpot, Asana,
+  Trello, Google Calendar, Jira, Zendesk and Twilio, and says what can't be undone (a sent email, a refund).
+- For any other service, the agent says how when it stages the request (`undo="DELETE /tickets/{id}"`), or you do, in
+  a file: `rehearse serve --undo undo.json`.
+- A file goes back to what it was, unless someone has changed it since.
+- If an approval stops partway, the review page and the pull request offer to take back what had already happened.
+
+An undo is a new, real action: it needs an approver, asks twice, runs once, and is in the receipt.
+
+**6. Mistakes are caught in the rehearsal.** Give Rehearse a service's own description (OpenAPI 3, which Stripe, GitHub,
+Twilio and most others publish) with `rehearse serve --api stripe.json`. An address that doesn't exist, a missing field, a
+wrong type, or JSON where a form is expected goes straight back to the agent, with what is close to it. So does a
+placeholder for a field that the answer isn't described as having. If the description is out of date, the agent can
+insist, and you see the warning.
 
 ### Safe by default
 
@@ -230,7 +278,7 @@ replays the recorded actions; it doesn't run the agent again, and the agent is n
 
 | | While the agent works | When you approve |
 |---|---|---|
-| **Files**: `read_file`, `write_file`, `edit_file`, `delete_file`, `list_directory` | Reads are real; changes go to a private copy the agent sees | Each file must still be the version the agent started from; written in one step |
+| **Files** of any kind: `read_file`, `write_file`, `edit_file`, `copy_file`, `move_file`, `delete_file`, `list_directory` | Reads are real, pictures included; changes go to a private copy the agent sees | Each file must still be the version the agent started from; written in one step, byte for byte |
 | **SQLite**: `sql` | Reads are real; writes run on a private copy, so the agent sees their effect | Replayed in one real transaction; every answer must match, or nothing is committed |
 | **Web**: `http_request` | GET, HEAD and OPTIONS are real; POST, PUT, PATCH and DELETE are staged | Sent in order, each with its own `Idempotency-Key` |
 | **Email**: `send_email` | Staged | Sent through your mail server with a fixed `Message-ID`, or saved as `.eml` files |
@@ -239,11 +287,19 @@ replays the recorded actions; it doesn't run the agent again, and the agent is n
 **Budgets.** `--budget email=5 --budget web=20` caps how many changes of each kind can wait for review at once
 (`files`, `sql`, `web`, `email`, `tools`).
 
-**Budgets across agents.** Add a period, and the budget limits what really happens, counted over every agent
+**Budgets across agents** ([Pro plan](#pricing)). Add a period, and the budget limits what really happens, counted over every agent
 together. `rehearse budget email=20/day web=100/week` covers every agent on the computer. On GitHub,
 `"budgets": {"email": "20/day"}` in `.github/rehearse.json` covers every pull request in the repository. Approving more
 than is left applies nothing, and says when there's room again. Two approvals at the same moment can't both take the
 last place, and what didn't happen after all (a condition that didn't hold, a refusal) isn't counted.
+
+**Alerts** ([Team plan](#pricing)). Hear about it when a changeset needs you, when something changed since the rehearsal, or when the agent asks
+for a real result now. Set `REHEARSE_SLACK_WEBHOOK`, `REHEARSE_TEAMS_WEBHOOK` or `REHEARSE_ALERT_WEBHOOK` where Rehearse
+runs. `REHEARSE_ALERT_DETAIL=counts` leaves out what the changes are.
+
+**Files of any kind and size.** Pictures, PDFs, archives and big texts are copied aside when they are staged, compared by
+their SHA-256, and put in place byte for byte. The review page shows pictures before and after. Up to 100 MB each, or
+more with `--max-file`. Moving a file deletes the old one only once the new one is there.
 
 **Sending email.** Give Rehearse `REHEARSE_SMTP_HOST`, `REHEARSE_SMTP_PORT` (587), `REHEARSE_SMTP_SECURITY` (`starttls`,
 `ssl` or `none`), `REHEARSE_SMTP_USER`, `REHEARSE_SMTP_PASSWORD` and `REHEARSE_SMTP_FROM` in its environment, or
@@ -258,6 +314,7 @@ last place, and what didn't happen after all (a condition that didn't hold, a re
 | `rehearse review` | Open the review page; if the agent app is closed, Rehearse serves the waiting changeset itself |
 | `rehearse status` | List the changes waiting for review |
 | `rehearse budget` | Show or set the budget every agent on the computer shares, such as `email=20/day` |
+| `rehearse key` | Save your licence key on this computer, and show what your plan has |
 | `rehearse demo` | Try it with a made-up task |
 | `rehearse github init` | Add the approval workflow to a repository |
 | `rehearse sessions`, `rehearse clean` | List changesets; delete finished ones older than a week |
@@ -272,8 +329,8 @@ For companies that run agents against production: everything above, plus
 - **An audit trail for your SIEM.** Every staged change, approval, discard, refusal, drift and sign-in, chained by
   hashes so a missing or edited record shows, to Splunk, Datadog, Elastic, any syslog collector (JSON or CEF) or a
   webhook.
-- **Postgres**, with writes rehearsed in transactions that are always rolled back, new ids as placeholders until
-  they are real, and one checked transaction at approval.
+- **Postgres.** The agent's `sql` tool works on Postgres as it does on SQLite: every write is rehearsed in a transaction
+  that is always rolled back, and applied in one checked transaction when you approve.
 - **Runs entirely inside your network**: proxies, your own certificate authority, GitHub Enterprise Server, a
   container image, and signed licences that work with no internet access at all.
 
@@ -283,7 +340,7 @@ It is a separate package that plugs into Rehearse, for customers only.
 
 ## Pricing
 
-Everything local is free for personal use, and everything on public repositories is free. Companies need a plan.
+The local tool is free for personal use, and everything on public repositories is free. Companies need a plan.
 Every paid plan starts with a **7-day free trial**. It needs a card, and the plan's price is charged when the 7 days end
 unless you cancel first.
 
@@ -292,10 +349,13 @@ unless you cancel first.
 | Price | $0 | **$49** a month | **$299** a month | Custom, from **$1,500** a month |
 | Who | Personal and noncommercial use | Up to 5 people | Your whole company | Your whole company |
 | Local tool and review page | ✅ | ✅ commercial use | ✅ commercial use | ✅ |
-| GitHub on public repositories | ✅ | ✅ | ✅ | ✅ |
-| GitHub on private repositories | | ✅ | ✅ | ✅ |
+| Files of any kind, conditions, "what if", checks against an API's own description | ✅ | ✅ | ✅ | ✅ |
+| GitHub on public repositories, with every GitHub feature | ✅ | ✅ | ✅ | ✅ |
+| GitHub on private repositories, with a check you can require and apply on merge | | ✅ | ✅ | ✅ |
 | Budgets across agents, such as 20 emails a day | | ✅ | ✅ | ✅ |
-| Approval policies | | | ✅ | ✅ |
+| Approval policies, with GitHub teams and code owners | | | ✅ | ✅ |
+| Undo: take back what has happened | | | ✅ | ✅ |
+| Alerts in Slack, Microsoft Teams or any webhook | | | ✅ | ✅ |
 | Sign-in with your identity provider (SSO), team review over HTTPS | | | | ✅ |
 | Audit trail for your SIEM (Splunk, Datadog, Elastic, syslog and CEF) | | | | ✅ |
 | Postgres | | | | ✅ |
@@ -303,24 +363,26 @@ unless you cancel first.
 | Support | | | Priority | Custom terms |
 | | [Install](#try-it-in-two-minutes) | [**Start the free trial**](https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4) | [**Start the free trial**](https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj) | [**Start the free trial**](https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE) or [write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) |
 
-After checkout, your licence key is in your customer portal (Polar emails you the link). Add it to the repository as
-the secret `REHEARSE_LICENSE_KEY`. Keys are checked directly with Polar, and if Polar can't be reached, your work isn't
-blocked. Enterprise customers can use a signed licence instead of a key: put it in the step's `env` as
+After checkout, your licence key is in your customer portal (Polar emails you the link). For GitHub, add it to the
+repository as the secret `REHEARSE_LICENSE_KEY`. On a computer, run `rehearse key` with it. Keys are checked directly with
+Polar, and if Polar can't be reached, your work isn't blocked. Enterprise customers can use a signed licence instead of a key: put it in the step's `env` as
 `REHEARSE_LICENSE`, and the package's folder in `enterprise-path`.
 
 ## Limits of this version
 
-- **Text files only**: UTF-8, up to 5 MB each.
+- **Line-by-line comparison is for texts up to 5 MB.** For bigger and binary files you see what they are, pictures before
+  and after, and the places an edit changed.
 - **SQLite built in.** Postgres comes with Rehearse Enterprise.
+- **Undo isn't time travel.** It sends the opposite request, so people may already have seen the message or the ticket.
+- **API descriptions are OpenAPI 3**, as JSON (or YAML if PyYAML is installed).
 - **Placeholders can be copied, not read.** For decisions on real values, use conditions or `rehearse_apply_now`.
 - **Idempotency depends on the service.** A service that ignores `Idempotency-Key` can still do a change twice if you
   retry one marked "may or may not have happened". Check before you retry.
 - **Only what goes through Rehearse is staged and re-checked.** Changes made around it are shown, not prevented.
 - **Reads are real.** An agent can put what it has read into the address of a page it asks for. For work with private
   data, use `--no-http`, or a network that only reaches the hosts you choose.
-- **GitHub applies on comments and approving reviews**, not on merge, in this version.
 - **Tested on every push:** Linux with Python 3.9 to 3.14 and Windows with Python 3.9 and 3.13, each from the
-  source and again from the installed package. Also on every push: the review page in a real browser, real
+  source and again from the installed package. Also on every push: the review page in Chrome's, Firefox's and Safari's engines, real
   encrypted web services, every test inside folders named like "Dennis Brown ü 名前 (José)", and a fresh install
   with the command above, used the way an agent app uses it, demo included. Macs, Apple silicon and Intel, run
   the same with Python 3.13; GitHub is often short of Mac runners, so their results can come later.
@@ -337,6 +399,9 @@ every kind of drift, conditions, apply-now, secrets, typed schemas, bypass detec
 crash recovery, the review page's access checks, and the GitHub flow from publishing to approval policies and
 tampering, including this repository's own demo published and applied in separate runs, as on GitHub, and the hooks
 that plugins use. `test_security.py` holds what nobody may be able to do.
+
+`python bench/workflows.py` does three everyday jobs directly and then through Rehearse. It shows the time each takes, and
+checks that the result is the same.
 
 ## About
 

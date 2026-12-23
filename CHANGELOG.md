@@ -1,5 +1,60 @@
 # Changelog
 
+## 0.3.6
+
+Take back what happened, see what would happen, and approve with your whole team. Workflows that use `@v0` get this version by
+themselves; on a computer, run `pipx upgrade rehearse`.
+
+Before you update:
+
+- **Security: other servers don't get your bound secrets any more.** A server that Rehearse stands in front of was started with
+  everything in Rehearse's environment, so one with a tool that shows its settings could show the agent a `--secret` value. It
+  no longer gets those, nor Rehearse's own settings, nor the run's `GITHUB_TOKEN`, and secrets are hidden in what it answers. If a
+  server needs one, give it in the server's own `env` in the servers file.
+- **To use the new check, or apply on merge, copy the workflow from the README again.** It now also starts for pull requests.
+- **On a computer, a budget for every agent together now comes with the Pro plan.** One that you've already set with
+  `rehearse budget` keeps counting. If an agent app's settings have one, such as `--budget email=20/day`, save your key with
+  `rehearse key` first, or take it out: without the plan, Rehearse says so and doesn't start there.
+
+Free:
+
+- **What if?** Type a pretend result and see what every waiting change would do: on the review page, with
+  `/rehearse what if 1.total=50`, or for the agent with `rehearse_status`.
+- **Files of any kind and size.** Copy, move, pictures, base64, texts over 5 MB, up to 100 MB each (`--max-file`).
+- **Better branches.** `else #3` for the other case, and `exists`, `empty`, `len`, `lower`, `contains`, `starts`, `ends`,
+  `matches` and `days_since` in conditions.
+- **Requests checked against the API's own description** (`--api openapi.json`), and placeholders against what an answer
+  is described as having, before anyone is asked to approve.
+- **Finding things in a big changeset**: search, filters, open all, and links between connected changes.
+
+Pro (and free on public repositories):
+
+- **A `rehearse` check on every pull request**, which you can require before merging, and `apply-on: merge`.
+- **Pull requests with hundreds of changes.** About a thousand fit now, where a few hundred stopped with an error. What the
+  comment can't show in full is one link away, on pages in the branch that nobody can change unnoticed. And files are
+  committed together: approving 120 of them took hundreds of pushes, and now takes two.
+
+Team (and free on public repositories):
+
+- **Undo.** Take back what happened, from the review page or with `/rehearse undo 2`. Rehearse knows how on Stripe, Slack,
+  GitHub, Notion, HubSpot, Asana, Trello, Google Calendar, Jira, Zendesk and Twilio; the agent or a file (`--undo`) can
+  say how for others. Before you approve, each change says whether it can be undone. If an approval stops partway, you're
+  offered to take back what had already happened.
+- **GitHub teams and code owners** as approvers.
+- **Alerts** in Slack, Microsoft Teams or any webhook when a person is needed.
+
+Also:
+
+- **A refused request can be retried.** After a clear refusal (a declined card, say) the retry gets a new idempotency key.
+  With the old one, services such as Stripe answered with the first refusal again for a day, even once the cause was
+  fixed. After an unclear outcome the key stays the same, so nothing happens twice.
+- Slack's refusals count as failures now, although Slack sends them with HTTP 200.
+- Each request's own reference at the service (such as Stripe's `req_...`) is kept in the receipt, for their support.
+- Where only part of a long difference is shown, it says how many lines are missing and where the whole file is.
+- `rehearse setup` checks its options at once, takes `--api` and `--undo`, and writes full paths for Cursor and Claude
+  Desktop, which start servers in any folder.
+- Rehearse Enterprise 0.4.0 and 0.4.1 work with this version as they are.
+
 ## 0.3.5
 
 **Security.** Checking Rehearse's own code before an outside review turned up ways around an approval, and a way for a

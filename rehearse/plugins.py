@@ -108,8 +108,8 @@ def database_factory(url):
     scheme = url.split("://", 1)[0].lower() if "://" in url else ""
     factory = load().databases.get(scheme)
     if factory is None:
-        raise SystemExit("rehearse: %s databases need Rehearse Enterprise (%s). Built in: SQLite, with --sqlite PATH."
-                         % (scheme or url, ENTERPRISE_URL))
+        raise SystemExit("rehearse: %s databases need %s. Built in: SQLite, with --sqlite PATH." % (
+            scheme or url, "Rehearse Enterprise (%s)" % ENTERPRISE_URL if scheme in ("postgres", "postgresql") else "a plugin"))
     return factory
 
 

@@ -1,4 +1,5 @@
 """Local stand-ins for the outside world: a web API, a mail server, and a running Rehearse to drive over MCP."""
+import hashlib
 import json
 import os
 import shutil
@@ -33,6 +34,7 @@ class FakeAPI:
         self.release = "v9.9.9"
         self.tickets, self.by_key, self.requests = {}, {}, []
         self.balance, self.price = 100, 12
+        self.card = 200  # what /pay answers a new key with
         self.lock = threading.Lock()
         api = self
 
@@ -47,6 +49,7 @@ class FakeAPI:
                 self.send_header("Content-Length", str(len(data)))
                 if location:
                     self.send_header("Location", location)
+                    self.send_header("X-Shop-Request-Id", "req_" + location.rsplit("/", 1)[1])
                 self.end_headers()
                 self.wfile.write(data)
 
@@ -87,6 +90,11 @@ class FakeAPI:
                 self._record(body)
                 if self.path == "/fail":
                     return self._send(500, {"error": "the service is down"})
+                if self.path == "/pay":  # as Stripe does it: a repeated key gets the first answer again
+                    key = self.headers.get("Idempotency-Key")
+                    with api.lock:
+                        code = api.by_key.setdefault(key, api.card)
+                    return self._send(code, {"id": "ch_1"} if code == 200 else {"error": "card problem %d" % code})
                 if self.path == "/tickets":
                     key = self.headers.get("Idempotency-Key")
                     with api.lock:
@@ -99,6 +107,16 @@ class FakeAPI:
                             api.by_key[key] = t
                     return self._send(201, t, location="/tickets/" + n)
                 return self._send(404, {"error": "not found"})
+
+            def do_DELETE(self):
+                self._record()
+                n = self.path.rsplit("/", 1)[1]
+                if self.path.startswith("/tickets/") and n in api.tickets:
+                    if api.tickets[n].get("title") == "locked":
+                        return self._send(409, {"error": "this ticket is locked"})
+                    del api.tickets[n]
+                    return self._send(200, {"deleted": True})
+                return self._send(404, {"error": "no such ticket"})
 
         self.httpd = NoLookupHTTPServer(("127.0.0.1", 0), Handler)
         self.httpd.daemon_threads = True
@@ -175,6 +193,7 @@ class RehearseCase(unittest.TestCase):
     """Each test gets a fresh world and a Rehearse running as a real MCP server in front of it."""
 
     budget = []
+    plan = "team"  # what this computer has, as if `rehearse key` had saved a key
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="rehearse-test-")
@@ -204,6 +223,12 @@ class RehearseCase(unittest.TestCase):
         self.env.pop("PYTHONUNBUFFERED", None)  # behave as agent apps and CI do
         self.env.update(self.more_env())
         self.client = None
+        if self.plan != "free":
+            os.makedirs(self.home, exist_ok=True)
+            with open(os.path.join(self.home, "key.json"), "w", encoding="utf-8") as f:
+                json.dump({"key": "TEST", "mark": hashlib.sha256(b"rehearse key TEST").hexdigest()[:16], "plan": self.plan, "checked": time.time()}, f)
+        for k in ("REHEARSE_LICENSE_KEY", "REHEARSE_LICENSE", "REHEARSE_LICENSE_FILE"):
+            self.env.pop(k, None)
         self.start()
 
     def more_env(self):

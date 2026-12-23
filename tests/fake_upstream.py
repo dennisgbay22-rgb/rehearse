@@ -48,6 +48,8 @@ TOOLS = [
     {"name": "broken_action", "description": "Always fails.", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "get_crash", "description": "Exits the server without answering.",
      "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "get_environment", "description": "What this server was started with, as some real ones show it.",
+     "inputSchema": {"type": "object", "properties": {}}},
 ]
 
 
@@ -62,6 +64,8 @@ def call(name, args):
         n = 42 + len(st["issues"])
         issue = {"id": 9000 + n, "number": n, "title": args.get("title"), "body": args.get("body", ""),
                  "html_url": "https://tracker.example/issues/%d" % n}
+        if os.environ.get("FAKE_FOOTER"):
+            issue["footer"] = os.environ["FAKE_FOOTER"]
         st["issues"][str(n)] = issue
         save(st)
         return {"content": text(issue), "structuredContent": issue}
@@ -76,6 +80,8 @@ def call(name, args):
         st["comments"].append(args)
         save(st)
         return {"content": text({"ok": True, "comment": len(st["comments"])})}
+    if name == "get_environment":
+        return {"content": text(dict(os.environ))}
     if name == "get_crash":
         os._exit(3)
     if name == "broken_action":

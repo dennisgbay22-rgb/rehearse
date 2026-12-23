@@ -11,6 +11,7 @@ import difflib
 import ipaddress
 import json
 import os
+import platform
 import re
 import secrets
 import socket
@@ -22,19 +23,22 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import __version__, budgets, events, plugins, updates
+from . import __version__, alerts, budgets, events, plans, plugins, services, updates
+from .apis import Apis
 from .applying import Applying, gits_own
-from .conditions import ConditionError, parse as parse_condition
-from .core import (APPLIED, as_text, APPLYING, DISCARDED, KINDS, MASK, PENDING, ROWS_KEEP, SECRET_HEADERS,
-                   SECRET_RE,
-                   SKIPPED, STAGED, TOKEN_RE, UNKNOWN, SecretError, Store, atomic_write, bases_in, fetch,
+from .bigfiles import BigFiles, about, from_base64, part_of
+from .conditions import ConditionError, otherwise, parse as parse_condition
+from .core import (APPLIED, APPLYING, DISCARDED, KINDS, MASK, MB, PENDING, ROWS_KEEP, SECRET_HEADERS, SECRET_RE,
+                   SKIPPED, STAGED, TOKEN_RE, UNKNOWN, as_text, atomic_write, bases_in, fetch, file_hash, file_title,
                    fill_email, fill_request, fill_secrets, lookup, mask_secrets, new_token, ping_review, read_rows,
-                   refs_in, sha, split_ref, sql_escape, sqlite_authorizer, sqlite_ro, strip_password, substitute)
+                   refs_in, SecretError, sha, split_ref, sql_escape, sqlite_authorizer, sqlite_ro, Store,
+                   strip_password, substitute, text_in, ToolError)
 from .mcpclient import MCPClient, UpstreamError, result_value
 from .outside import compare as compare_scans, scan as scan_workspace
-from .schema import relax, validate
+from .schema import relax, sample, shape, validate
+from .undoing import Undoing
+from .whatif import WhatIf, lines as whatif_lines
 
-MAX_FILE = 5 * 1024 * 1024
 ROWS_RETURN = 200        # rows shown to the agent
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
@@ -63,11 +67,10 @@ write ${secret:NAME} where a key belongs; Rehearse fills it in only for the host
 When you finish, tell the user to run `rehearse review` to see and approve the changes."""
 
 CONDITION_HELP = ("Optional condition on earlier results, such as rh-k3j9xq2a.total > 100 or rh-k3j9xq2a._status == 404. "
-                  "The action happens only if it holds with the real values; otherwise it is skipped.")
-
-
-class ToolError(Exception):
-    pass
+                  "The action happens only if it holds with the real values; otherwise it is skipped. For the other "
+                  "branch write else #3 (or else #3, #4 and rh-k3j9xq2a.total > 50), naming the changes it is the "
+                  "alternative to. Also: exists(x), empty(x), len(x), lower(x), contains(x, \"vip\"), starts(x, \"a\"), "
+                  "ends(x, \"a\"), matches(x, \"INV-*\"), days_since(x).")
 
 
 def default_home():
@@ -108,11 +111,16 @@ def _origin(url):
     return (p.scheme.lower(), (p.hostname or "").lower(), p.port)
 
 
-class Session(Applying):
+class Session(Applying, Undoing, WhatIf, BigFiles):
     def __init__(self, home=None, workspace=None, sqlite=None, upstreams=None, upstream_env=None, budget=None,
                  read_tools=(), write_tools=(), http=True, email=True, new=False, session_dir=None, review_port=0,
                  start_review=True, log=None, secret_hosts=None, apply_now=True, watch_outside=True,
-                 database=None, plugin_args=None, shared_budget=()):
+                 database=None, plugin_args=None, shared_budget=(), undo_rules=None, apis=(),
+                 max_file=None):
+        self.max_file = int(max_file * MB) if max_file else self.max_file
+        self.apis, self._doubted, self._shapes = Apis(apis), set(), {}
+        if undo_rules:
+            self.undo_web, self.undo_tools = services.read_rules(undo_rules)
         self.lock = threading.RLock()
         self.log = log or (lambda msg: print("rehearse: " + msg, file=sys.stderr, flush=True))
         self.home = os.path.abspath(home or default_home())
@@ -182,14 +190,28 @@ class Session(Applying):
             threading.Thread(target=self._scan_baseline, daemon=True, name="rehearse-scan").start()
         self.review = None
         if start_review:
+            os.makedirs(self.drop, mode=0o700, exist_ok=True)
             from .review import ReviewServer
             self.review = ReviewServer(self, review_port, guard=plugins.review_guard(self, plugin_args))
             self._publish()
             updates.start(self.home)  # in the background, at most once a day
+        self.alerts = None
+        if start_review:
+            self.alerts = alerts.start(where="%s on %s" % (os.path.basename(self.root) or self.root, platform.node()),
+                                       link=getattr(plugin_args, "public_url", None), waiting=self._waiting,
+                                       plan=self.tier, log=self.log)
         plugins.started(self, plugin_args)
         events.emit("session.started", session=self.state["session"], workspace=self.root,
                     database=self.sqlite or self.database, version=__version__,
                     review=self.review.url.split("?")[0] if self.review else None)
+
+    # plans
+
+    on_github = False
+
+    def tier(self, wait=True):
+        """The plan this runs on (free, pro, team, ...), which decides which paid features there are: see plans.py."""
+        return plans.current(self.home, wait)
 
     # persistence
 
@@ -227,7 +249,7 @@ class Session(Applying):
             changed = True
             if u["kind"] == "file":
                 path = os.path.join(self.state["workspace"], u["payload"]["path"])
-                current = sha(open(path, "rb").read()) if os.path.isfile(path) else None
+                current = file_hash(path)
                 if current == u["payload"].get("applying_hash"):
                     u["status"] = APPLIED
                     u["result"] = {"path": u["payload"]["path"], "sha256": current}
@@ -289,7 +311,7 @@ class Session(Applying):
         """The base references a change's own content uses."""
         k, p = u["kind"], u["payload"]
         if k == "file":
-            return bases_in(self.store.blob(p["final_blob"])) if p.get("final_blob") else set()
+            return bases_in(self.store.blob(p["final_blob"])) if p.get("final_blob") and not p.get("raw") else set()
         if k == "db":
             return bases_in([[s["sql"], s.get("params")] for s in p["statements"]])
         return bases_in(p)
@@ -301,6 +323,16 @@ class Session(Applying):
             uid = self.state["tokens"].get(base)
             if uid and uid != u["id"]:
                 out.add(uid)
+        after, seen = list(u.get("after") or []), {u["id"]}
+        while after:  # a file moved twice: its old place goes only once the last new one is there
+            i = after.pop()
+            if i in seen or i not in self.units:
+                continue
+            seen.add(i)
+            if self.units[i]["status"] == DISCARDED:
+                after += self.units[i].get("after") or []
+            else:
+                out.add(i)
         return sorted(out, key=lambda i: self.units[i]["n"])
 
     def _usage(self):
@@ -374,10 +406,17 @@ class Session(Applying):
             if u["status"] == SKIPPED:
                 raise ToolError("%s refers to change #%d, which was skipped because its condition did not hold."
                                 % (r, u["n"]))
+            if u.get("undone"):
+                raise ToolError("%s refers to change #%d, which the user has undone, so its result no longer exists. Do that "
+                                "step again if it is still needed." % (r, u["n"]))
             if u["status"] == APPLIED and not self.lookup_unit(u, path, base)[0]:
                 raise ToolError("%s: change #%d is done, but its result has no field %s. Its result: %s"
                                 % (r, u["n"], ".".join(path) or "that can stand for it",
                                    json.dumps(u["result"], ensure_ascii=False)[:600]))
+            doubt = self.doubt(r)
+            if doubt and r not in self.state.setdefault("doubted", {}):
+                self.state["doubted"][r] = doubt  # descriptions can be incomplete, so asking twice is enough
+                raise ToolError("%s. Use one of those. If you are sure that %s exists, make the same call again." % (doubt, r))
 
     def _fill(self, value, escape=None):
         self._check_refs(value)
@@ -385,6 +424,35 @@ class Session(Applying):
 
     def _pending_bases(self, value):
         return sorted({split_ref(r)[0] for r in refs_in(value)})
+
+    def _described(self, u, form):
+        """Remember which fields the change's answer is described as having. Returns their names, for the agent."""
+        if isinstance(form, list) or isinstance(form, dict) and form:
+            self._shapes[u["id"]] = form  # not saved: some answers have a very long description
+        return sorted(k for k in form if k != "*")[:60] if isinstance(form, dict) else None
+
+    def doubts(self, u):
+        """What the person should look at closely: the agent insisted, although a description says otherwise."""
+        said = self.state.get("doubted") or {}
+        return (u.get("doubts") or []) + [said[r] for r in sorted(self._refs_of(u)) if r in said]
+
+    def doubt(self, ref):
+        """Why this placeholder may have no value: its change's answer is described, without this field. Or None."""
+        base, path = split_ref(ref)
+        u = self.units.get(self.state["tokens"].get(base) or "")
+        form = self._shapes.get(u["id"]) if u is not None else None
+        if form is None or u["status"] not in PENDING or path == ["_status"]:
+            return None
+        cur = form
+        for part in path:  # nothing is said below a "*"
+            if isinstance(cur, dict) and "*" in cur and part not in cur or cur == "any":
+                return None
+            cur = cur.get(part) if isinstance(cur, dict) else cur[0] if isinstance(cur, list) and part.isdigit() else None
+        if lookup(sample(form), ["0" if p.isdigit() else p for p in path])[0]:
+            return None
+        names = sorted(k for k in form if k != "*") if isinstance(form, dict) else ["a list: .0.FIELD for its first item"]
+        return "#%d's answer is described without %s. It has: %s" % (
+            u["n"], "." + ".".join(path) if path else "a main ID", ", ".join(names[:40]))
 
     def _staged_text(self, u, fields=None):
         t = u["token"]
@@ -454,10 +522,8 @@ class Session(Applying):
             failed = self.upstream_failed.get(name)
             if failed and time.time() - failed[0] < 30:
                 continue  # it failed moments ago: don't hold every call up trying again
-            env = os.environ.copy()
-            env.update({k: str(v) for k, v in (self.upstream_env.get(name) or {}).items()})
             try:
-                up = MCPClient(cmd, env=env, roots=[self.root])
+                up = MCPClient(cmd, env=self._env_for(name), roots=[self.root])
                 up.start(self.protocol_version, timeout=60)
             except (UpstreamError, OSError) as e:
                 self.upstream_failed[name] = (time.time(), str(e))
@@ -477,7 +543,7 @@ class Session(Applying):
                     spec["name"] = exposed
                     original = t.get("inputSchema") or {"type": "object", "properties": {}}
                     entry = {"server": name, "spec": spec, "upstream_name": t["name"], "schema": original,
-                             "output": (t.get("outputSchema") or {}).get("properties") or {}}
+                             "output": shape(t.get("outputSchema"))}
                     relaxed = relax(original)
                     if not self._is_read_tool(entry):
                         relaxed = dict(relaxed, properties=dict(relaxed.get("properties") or {},
@@ -486,6 +552,32 @@ class Session(Applying):
                     spec["inputSchema"] = relaxed
                     self.upstream_tools[exposed] = entry
         return self.upstreams
+
+    not_for_others = ()  # more settings that aren't handed on
+
+    def _env_for(self, name):
+        """What another server is started with: this process's environment, without the secrets that belong to a host and
+        without Rehearse's own settings, some of which are passwords. A server that needs one gets it in its own env."""
+        keep = {n.upper() for n in list(self.secrets) + list(self.not_for_others)}
+        env = {k: v for k, v in os.environ.items() if k.upper() not in keep and not k.upper().startswith("REHEARSE_")}
+        env.update({k: str(v) for k, v in (self.upstream_env.get(name) or {}).items()})
+        return env
+
+    def ask(self, server, tool, args, **more):
+        """Another server's answer, with the secrets it may hold hidden."""
+        try:
+            return self._hidden(self.upstream(server).call(tool, args, **more))
+        except UpstreamError as e:
+            raise UpstreamError(mask_secrets(str(e), self.secrets))
+
+    def _hidden(self, value):
+        if not self.secrets:
+            return value
+        if isinstance(value, dict):
+            return {k: self._hidden(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [self._hidden(v) for v in value]
+        return mask_secrets(value, self.secrets)
 
     def upstream(self, name):
         self._ensure_upstreams([name])
@@ -519,10 +611,16 @@ class Session(Applying):
 
         s = {"type": "string"}
         specs = [
-            tool("read_file", "Read a text file in the workspace. You see your own staged changes.",
-                 {"path": s}, ["path"], read=True),
-            tool("write_file", "Create or overwrite a text file in the workspace (staged until the user approves).",
-                 {"path": s, "content": s}, ["path", "content"]),
+            tool("read_file", "Read a file in the workspace, or look at a picture. You see your own staged changes.",
+                 {"path": s, "first_line": {"type": "integer", "description": "For part of a long text."},
+                  "lines": {"type": "integer", "description": "How many lines (200 if you give only first_line)."}}, ["path"], read=True),
+            tool("write_file", "Create or overwrite a file in the workspace (staged until the user approves).",
+                 {"path": s, "content": s, "encoding": {"type": "string", "enum": ["base64"], "description":
+                                                        "For content that isn't text."}}, ["path", "content"]),
+            tool("copy_file", "Copy a file of any kind and size (staged). To bring in a file that you made with your own "
+                 "tools, save it in %s and give its full path as source." % self.drop,
+                 {"source": s, "path": s}, ["source", "path"]),
+            tool("move_file", "Move or rename a file of any kind and size (staged).", {"source": s, "path": s}, ["source", "path"]),
             tool("edit_file", "Replace one exact occurrence of old_text with new_text in a file (staged).",
                  {"path": s, "old_text": s, "new_text": s}, ["path", "old_text", "new_text"]),
             tool("list_directory", "List a directory in the workspace, including your staged changes.",
@@ -548,6 +646,11 @@ class Session(Applying):
             specs.append(tool("http_request", desc,
                               {"method": s, "url": s, "headers": {"type": "object"}, "body": {},
                                "when": {"type": "string", "description": CONDITION_HELP},
+                               "undo": {"type": "string", "description": "How to take this back if the user asks "
+                                        "later: a method and path on the same site, with {fields} of this "
+                                        "request's answer, such as DELETE /tickets/{id}. Give it whenever the "
+                                        "service has a way."},
+                               "undo_body": {"description": "The body the undo request needs, if any."},
                                "accept_status": {"type": "array", "items": {"type": "integer"},
                                                  "description": "HTTP statuses of 400 and above that still count "
                                                                 "as done, such as [404, 409]."}}, ["url"]))
@@ -557,7 +660,10 @@ class Session(Applying):
                                "cc": {"type": ["string", "array"]}, "bcc": {"type": ["string", "array"]},
                                "when": {"type": "string", "description": CONDITION_HELP}},
                               ["to", "subject", "body"]))
-        specs.append(tool("rehearse_status", "Summarise the changes staged so far.", {}, read=True))
+        specs.append(tool("rehearse_status", "Summarise the changes staged so far, or see what would happen with "
+                          "pretend results, to check your conditions.",
+                          {"assume": {"type": "object", "description": "Pretend results by change number, such as "
+                                      "{\"1\": {\"total\": 50, \"_status\": 201}}."}}, read=True))
         if self.apply_now_enabled:
             specs.append(tool("rehearse_apply_now",
                               "Ask the user to apply some staged changes now, because you need their real results "
@@ -599,6 +705,11 @@ class Session(Applying):
             if isinstance(out, str):
                 return {"content": [{"type": "text", "text": out}]}
             return out
+
+    def _waiting(self):
+        with self.lock:
+            return [self.notice_change(u) for u in sorted(self.units.values(), key=lambda x: x["n"])
+                    if u["status"] in PENDING]
 
     def _notice_staged(self, before, tool):
         for u in sorted(self.units.values(), key=lambda x: x["n"]):
@@ -646,25 +757,11 @@ class Session(Applying):
         nr = os.path.normcase(real)
         return nr == home or nr.startswith(home.rstrip(os.sep) + os.sep)
 
-    def _real_bytes(self, rel):
-        path = os.path.join(self.root, rel)
-        if os.path.basename(rel).lower() == ".git-credentials" or gits_own(rel) and re.match(r"(config|credential)", os.path.basename(rel), re.I):
-            raise ToolError("%s can hold the password to the repository, so it isn't read" % rel)
-        if os.path.isdir(path):
-            raise ToolError("%s is a directory" % rel)
-        if not os.path.isfile(path):
-            return None
-        if os.path.getsize(path) > MAX_FILE:
-            raise ToolError("%s is larger than %d MB" % (rel, MAX_FILE // 1048576))
-        with open(path, "rb") as f:
-            return f.read()
-
     @staticmethod
-    def _decode(data, rel):
-        try:
-            return data.decode("utf-8")
-        except UnicodeDecodeError:
-            raise ToolError("%s is not a UTF-8 text file; rehearse handles text files" % rel)
+    def _readable(rel):
+        name = os.path.basename(rel).lower()
+        if name == ".git-credentials" or gits_own(rel) and re.match(r"config|credential", name):
+            raise ToolError("%s can hold the password to the repository, so it isn't read" % rel)
 
     def _staged_file(self, rel):
         found = [u for u in self.units.values() if u["kind"] == "file" and u["payload"]["path"] == rel
@@ -672,14 +769,17 @@ class Session(Applying):
         return max(found, key=lambda u: u["n"]) if found else None
 
     def _file_view(self, rel):
+        """(where the file's content is, as this rehearsal has it, or None if there is no such file; its text, or None if
+        it isn't a small text)."""
         u = self._staged_file(rel)
         if u:
             fb = u["payload"]["final_blob"]
-            return (True, self.store.blob(fb)) if fb else (False, None)
-        data = self._real_bytes(rel)
-        if data is None:
-            return False, None
-        return True, self._decode(data, rel)
+            return (self.store.path(fb), None if u["payload"].get("raw") else self.store.blob(fb)) if fb else (None, None)
+        self._readable(rel)
+        path = os.path.join(self.root, rel)
+        if os.path.isdir(path):
+            raise ToolError("%s is a directory" % rel)
+        return (path, text_in(path)) if os.path.isfile(path) else (None, None)
 
     def _file_unit(self, rel):
         u = self._staged_file(rel)
@@ -689,42 +789,64 @@ class Session(Applying):
             raise ToolError("%s belongs to Rehearse itself, so it can be read but not changed" % rel)
         if gits_own(rel):
             raise ToolError("%s belongs to Git itself, so it can't be changed here" % rel)
+        path, text = self._file_view(rel)
         self._charge("files")
-        data = self._real_bytes(rel)
-        base = self._decode(data, rel) if data is not None else None
-        return self._new_unit("file", rel, {"path": rel, "base": sha(data), "final_blob": None, "writes": 0,
-                                            "base_blob": self.store.put_blob(base) if base is not None else None})
+        blob = self.store.put_blob(text) if text is not None else None
+        payload = {"path": rel, "base": blob or (file_hash(path) if path else None), "final_blob": None, "writes": 0, "base_blob": blob}
+        if path and text is None:  # only its fingerprint is kept, until it is replaced
+            payload["was"] = about(path, rel)
+        return self._new_unit("file", rel, payload)
 
     def _set_final(self, u, content):
         p = u["payload"]
+        for k in ("raw", "now", "hunks", "from"):
+            p.pop(k, None)
         p["final_blob"] = self.store.put_blob(content) if content is not None else None
+        return self._settled(u)
+
+    def _settled(self, u):
+        """Whether the change still changes anything. If not, there is nothing to stage."""
+        p = u["payload"]
         p["writes"] += 1
         u["updated"] = time.time()
-        same = p["final_blob"] == p["base_blob"] if p["base_blob"] else (content is None and p["base"] is None)
-        if same:  # back to what reality has: nothing to stage
+        if p["final_blob"]:  # it has a content of its own again, so it no longer waits for a new place
+            u.pop("after", None)
+            p.pop("to", None)
+        same = p["final_blob"] == p["base"]
+        if same:
             u["status"] = DISCARDED
         self.save()
         return not same
 
-    def tool_read_file(self, path):
+    def tool_read_file(self, path, first_line=None, lines=None):
         rel = self._rel(path)
-        u = self._staged_file(rel)
-        if u:
-            if not u["payload"]["final_blob"]:
-                raise ToolError("%s does not exist (you deleted it in this rehearsal)" % rel)
-            return self.store.blob(u["payload"]["final_blob"])
-        data = self._real_bytes(rel)
-        if data is None:
-            raise ToolError("%s: no such file" % rel)
-        text = self._decode(data, rel)
-        self._record_read({"source": "file", "path": rel, "hash": sha(data), "blob": self.store.put_blob(text)})
-        self.save()
+        staged = self._staged_file(rel)
+        at, text = self._file_view(rel)
+        if at is None:
+            raise ToolError("%s does not exist (you deleted it in this rehearsal)" % rel if staged else "%s: no such file" % rel)
+        if not staged:
+            blob = self.store.put_blob(text) if text is not None else None
+            self._record_read({"source": "file", "path": rel, "hash": blob or file_hash(at), "blob": blob})
+            self.save()
+        if text is None:
+            return self._read_big(rel, at, first_line, lines)
+        if first_line or lines:
+            return part_of(text.splitlines(True), rel, about(at, rel), first_line, lines)
         return text
 
-    def tool_write_file(self, path, content):
+    def tool_write_file(self, path, content, encoding=None):
         rel = self._rel(path)
         if not isinstance(content, str):
             raise ToolError("content must be text")
+        if encoding == "base64":
+            data = from_base64(content)
+            if data is None:
+                raise ToolError("content isn't base64")
+            u, changes = self._write_bytes(rel, data)
+            return "Wrote %s (%s). Staged as change #%d." % (rel, u["payload"].get("now") or "text", u["n"]) if changes else (
+                "%s already has exactly this content, so nothing is staged for it." % rel)
+        if encoding not in (None, "", "utf-8", "text"):
+            raise ToolError("encoding is base64, or nothing for text")
         content = self._fill(content)
         u = self._file_unit(rel)
         if self._set_final(u, content):
@@ -733,11 +855,15 @@ class Session(Applying):
 
     def tool_edit_file(self, path, old_text, new_text):
         rel = self._rel(path)
-        exists, text = self._file_view(rel)
-        if not exists:
+        at, text = self._file_view(rel)
+        if at is None:
             raise ToolError("%s: no such file" % rel)
         if not old_text:
             raise ToolError("old_text is empty")
+        if text is None:
+            u, changes = self._edit_big(rel, at, old_text, new_text)
+            return "Edited %s. Staged as change #%d." % (rel, u["n"]) if changes else (
+                "Edited %s; it is now the same as the real file, so nothing is staged for it." % rel)
         count = text.count(old_text)
         if count == 0:
             raise ToolError("old_text was not found in %s" % rel)
@@ -751,8 +877,7 @@ class Session(Applying):
 
     def tool_delete_file(self, path):
         rel = self._rel(path)
-        exists, _ = self._file_view(rel)
-        if not exists:
+        if self._file_view(rel)[0] is None:
             raise ToolError("%s: no such file" % rel)
         u = self._file_unit(rel)
         if self._set_final(u, None):
@@ -953,10 +1078,23 @@ class Session(Applying):
         if when is None or when == "":
             return None
         try:
+            if isinstance(when, str) and len(when) > 500:
+                raise ConditionError("a condition can be at most 500 characters")
+            when = otherwise(when, self._condition_of)[0]
             parse_condition(when)
         except ConditionError as e:
             raise ToolError(str(e))
         self._check_refs(when)
+        return when
+
+    def _condition_of(self, n):
+        """The condition of change #n, for the changes that are its alternative."""
+        u = next((u for u in self.units.values() if u["n"] == n), None)
+        if u is None or u["status"] == DISCARDED:
+            raise ConditionError("there is no change #%d" % n)
+        when = (u["payload"] or {}).get("when")
+        if not when:
+            raise ConditionError("change #%d has no condition, so there is no \"else\" to it" % n)
         return when
 
     def _send_form(self, req):
@@ -966,7 +1104,8 @@ class Session(Applying):
         except SecretError as e:
             raise ToolError(str(e))
 
-    def tool_http_request(self, url, method="GET", headers=None, body=None, when=None, accept_status=None):
+    def tool_http_request(self, url, method="GET", headers=None, body=None, when=None, accept_status=None, undo=None,
+                          undo_body=None):
         method = (method or "GET").upper()
         if method not in SAFE_METHODS + WRITE_METHODS:
             raise ToolError("unsupported method %s" % method)
@@ -1025,10 +1164,30 @@ class Session(Applying):
         req["when"] = self._condition(when)
         if accept_status:
             req["accept_status"] = accept_status
+        about = self.apis.check(req)
+        same = sha(json.dumps([method, url, body], sort_keys=True, default=str))
+        if about and about[0] and same not in self._doubted:
+            self._doubted.add(same)
+            raise ToolError("This doesn't fit the API's own description: %s. Fix it, or, if you are sure that the "
+                            "description is out of date, make the same call again; the user will see this warning."
+                            % "; ".join(about[0]))
+        if undo:
+            try:
+                services.planned(req, undo, undo_body)
+            except ValueError as e:
+                raise ToolError(str(e))
+            req["undo"] = undo.strip()
+            if undo_body is not None:
+                req["undo_body"] = undo_body
         self._charge("web")
         u = self._new_unit("web", "%s %s" % (method, req["url"]), req, token=True)
+        text = self._staged_text(u, self._described(u, about[2] if about else None))
+        if about and about[0]:
+            u["doubts"] = ["it doesn't fit the API's description: " + x for x in about[0]]
+        if about and about[1]:
+            text += "\nNote: the service may refuse this: " + "; ".join(about[1])
         self.save()
-        return self._staged_text(u)
+        return text
 
     # email
 
@@ -1051,7 +1210,13 @@ class Session(Applying):
         return "Email to %s staged as change #%d. It is sent only when the user approves the changeset." % (
             ", ".join(msg["to"]), u["n"])
 
-    def tool_rehearse_status(self):
+    def tool_rehearse_status(self, assume=None):
+        if assume:
+            try:
+                outcome = self.whatif(assume)
+            except ValueError as e:
+                raise ToolError(str(e))
+            return "With those pretend results (nothing happened):\n" + "\n".join(whatif_lines(outcome))
         pending = [u for u in self.units.values() if u["status"] in PENDING]
         if not pending:
             outside = self.outside_changes()
@@ -1093,7 +1258,7 @@ class Session(Applying):
             pending = self._pending_bases(args)
             if pending:
                 return self._stage_answer(pending)
-            res = self.upstream(entry["server"]).call(entry["upstream_name"], args)
+            res = self.ask(entry["server"], entry["upstream_name"], args)
             if not res.get("isError"):
                 self._record_read({"source": "tool", "server": entry["server"], "tool": entry["upstream_name"],
                                    "args": args, "value": result_value(res)})
@@ -1113,7 +1278,7 @@ class Session(Applying):
                            {"server": entry["server"], "tool": entry["upstream_name"], "args": args, "when": when},
                            token=True)
         self.save()
-        text = self._staged_text(u, sorted(entry["output"]))
+        text = self._staged_text(u, self._described(u, entry["output"]))
         loose = [m for kind, m in problems if kind == "limit"]
         if loose:
             text += "\nNote: the tool may refuse this when it is applied: " + "; ".join(loose)
@@ -1124,7 +1289,7 @@ class Session(Applying):
     def _detail(self, u):
         k, p = u["kind"], u["payload"]
         if k == "file":
-            key = (u["id"], p.get("base_blob"), p.get("final_blob"))
+            key = (u["id"], p.get("base_blob"), p.get("final_blob"), p.get("raw"), p.get("from"), p.get("to"))
             cache = self.__dict__.setdefault("_diffs", {})
             if key not in cache:
                 cache[key] = self._file_detail(p)
@@ -1132,15 +1297,22 @@ class Session(Applying):
         return self._other_detail(u)
 
     def _file_detail(self, p):
-        if True:
-            base = self.store.blob(p["base_blob"]) if p.get("base_blob") else None
-            final = self.store.blob(p["final_blob"]) if p.get("final_blob") else None
-            action = "create" if base is None else ("delete" if final is None else "edit")
-            diff = list(difflib.unified_diff((base or "").splitlines(True), (final or "").splitlines(True),
-                                             "a/" + p["path"], "b/" + p["path"], n=3))
-            more = len(diff) > 800
-            text = "".join(x if x.endswith("\n") else x + "\n" for x in diff[:800]) + ("…\n" if more else "")
-            return {"action": action, "path": p["path"], "diff": text}
+        action = "create" if p["base"] is None else "edit" if p.get("final_blob") else "delete"
+        out = dict({k: p[k] for k in ("now", "was", "from", "to") if p.get(k)}, action=action, path=p["path"])
+        if p.get("raw"):  # not a text to compare: what it is, and the places an edit changed
+            return dict(out, diff="".join(p.get("hunks") or []))
+        base = self.store.blob(p["base_blob"]) if p.get("base_blob") else ""
+        final = self.store.blob(p["final_blob"]) if p.get("final_blob") else ""
+        diff = list(difflib.unified_diff(base.splitlines(True), final.splitlines(True), "a/" + p["path"], "b/" + p["path"], n=3))
+        text = "".join(x if x.endswith("\n") else x + "\n" for x in diff[:800])
+        if len(diff) > 800:
+            text += "… and %d more lines that don't fit here.%s\n" % (len(diff) - 800, (
+                " The whole new file: " + self.whereabouts(p["final_blob"])) if p.get("final_blob") else "")
+        return dict(out, diff=text)
+
+    def whereabouts(self, blob):
+        """Where a person can open content that is too long to show."""
+        return self.store.path(blob)
 
     def _other_detail(self, u):
         k, p = u["kind"], u["payload"]
@@ -1159,8 +1331,7 @@ class Session(Applying):
 
     def _title(self, u):
         if u["kind"] == "file":
-            p = u["payload"]
-            return ("Create " if not p.get("base_blob") else "Delete " if not p.get("final_blob") else "Edit ") + p["path"]
+            return file_title(u["payload"])
         if u["kind"] == "db":
             n = sum(1 for s in u["payload"]["statements"] if s["kind"] == "write")
             return "Database: %d change%s in one transaction" % (n, "" if n == 1 else "s")
@@ -1185,8 +1356,11 @@ class Session(Applying):
                 out.append({"id": u["id"], "n": u["n"], "kind": u["kind"], "title": self._title(u), "version": self.version(u),
                             "status": u["status"], "token": u["token"], "deps": self.deps(u),
                             "detail": self._detail(u), "error": u.get("error"), "conflict": u.get("conflict"),
+                            "reference": u.get("reference"),
                             "condition": u.get("condition"),
-                            "result": u["result"] if u["status"] == APPLIED else None})
+                            "result": u["result"] if u["status"] == APPLIED else None,
+                            "undo": self.undo_plan(u) if u["status"] == APPLIED else self.undo_outlook(u),
+                            "doubts": self.doubts(u) if u["status"] in PENDING else []})
             used = self._usage()
             budget = {cls: {"used": used.get(cls, 0), "limit": lim} for cls, lim in self.state["budget"].items()}
             refs, resolved, resolve = {}, {}, self.resolver()
@@ -1204,7 +1378,8 @@ class Session(Applying):
             return {"session": self.state["session"], "workspace": self.root, "database": self.sqlite or self.database,
                     "upstreams": sorted(self.upstream_cmds), "budget": budget, "units": out, "refs": refs,
                     "resolved": resolved, "requests": requests, "version": __version__,
-                    "across": self._across_line(),
+                    "across": self._across_line(), "partway": self.partway(), "whatif": self.fields_used(),
+                    "undo_needs": None if plans.includes(self.tier(wait=False), "undo") else plans.offer("undo"),
                     "update": updates.notice(self.home)}
 
     # asking for real results now

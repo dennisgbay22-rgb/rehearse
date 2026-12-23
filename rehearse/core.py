@@ -41,7 +41,9 @@ KINDS = {"file": "files", "db": "sql", "web": "web", "email": "email", "tool": "
 SECRET_HEADERS = ("authorization", "proxy-authorization", "x-api-key", "api-key", "cookie", "x-auth-token")
 MASK = "••••••"
 
-MAX_BODY = 1024 * 1024
+MB = 1024 * 1024
+MAX_BODY = MB
+TEXT = 5 * MB  # texts up to this size are shown and compared line by line; larger ones are handled like binary files
 ROWS_KEEP = 1000     # rows kept to compare when applying
 ROWS_HASH = 100000   # rows hashed
 
@@ -85,6 +87,42 @@ def sha(data):
     if isinstance(data, str):
         data = data.encode("utf-8", "surrogatepass")
     return hashlib.sha256(data).hexdigest()
+
+
+def file_hash(path):
+    """A file's SHA-256, read in pieces, or None if there is no such file."""
+    if not os.path.isfile(path):
+        return None
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for piece in iter(lambda: f.read(MB), b""):
+            digest.update(piece)
+    return digest.hexdigest()
+
+
+def text_in(path):
+    """A file's text, or None if it isn't UTF-8 text small enough to be handled as one."""
+    if os.path.getsize(path) > TEXT:
+        return None
+    with open(path, "rb") as f:
+        data = f.read()
+    try:
+        return data.decode("utf-8") if b"\0" not in data else None
+    except UnicodeDecodeError:
+        return None
+
+
+class ToolError(Exception):
+    """Said to the agent."""
+
+
+def file_title(p):
+    """What a file change does, in a few words."""
+    if p["base"] is None:
+        return "Create %s%s" % (p["path"], ", a copy of %s" % p["from"] if p.get("from") else "")
+    if not p.get("final_blob"):
+        return "Delete %s%s" % (p["path"], ", moved to %s" % p["to"] if p.get("to") else "")
+    return "%s %s" % ("Replace" if p.get("raw") and not p.get("hunks") else "Edit", p["path"])
 
 
 # looking a reference up in a real result
@@ -609,23 +647,35 @@ def fetch(method, url, headers=None, body=None, timeout=30, stay=False):
 
 # disk
 
-def atomic_write(path, data: bytes, mode=0o600):
-    """Write a file so that a crash leaves either the old content or the new, never a mix."""
+def atomic_write(path, data, mode=0o600, name=None):
+    """Write a file so that a crash leaves either the old content or the new, never a mix. data is bytes, or a file to
+    copy; with name(sha256) given, that says where it goes, None for nowhere. Returns the content's SHA-256."""
     directory = os.path.dirname(os.path.abspath(path))
     fd, tmp = tempfile.mkstemp(dir=directory, prefix=".rehearse-tmp-")
+    digest = hashlib.sha256()
     try:
         with os.fdopen(fd, "wb") as f:
-            f.write(data)
+            for piece in [data] if isinstance(data, bytes) else iter(lambda: data.read(MB), b""):
+                digest.update(piece)
+                f.write(piece)
             f.flush()
             os.fsync(f.fileno())
         os.chmod(tmp, mode)
-        os.replace(tmp, path)
+        to = name(digest.hexdigest()) if name else path
+        os.replace(tmp, to) if to else os.unlink(tmp)
+        return digest.hexdigest()
     except BaseException:
         try:
             os.unlink(tmp)
         except OSError:
             pass
         raise
+
+
+def within(path, root):
+    """Whether a file's folder is really inside root, links followed."""
+    folder, root = (os.path.normcase(os.path.realpath(p)) for p in (os.path.dirname(path), root))
+    return folder == root or folder.startswith(root.rstrip(os.sep) + os.sep)
 
 
 class Store:
@@ -647,13 +697,45 @@ class Store:
         return h
 
     def blob(self, h: str) -> str:
-        if not re.fullmatch(r"[0-9a-f]{64}", h):
-            raise ValueError("%r is not the name of a stored content" % h[:80])
-        with open(os.path.join(self.root, "blobs", h), "rb") as f:
+        with open(self.path(h), "rb") as f:
             data = f.read()
         if sha(data) != h:
             raise ValueError("the stored content %s has been changed" % h[:12])
         return data.decode("utf-8", "surrogatepass")
+
+    def path(self, h):
+        if h != "new" and not re.fullmatch(r"[0-9a-f]{64}", str(h)):  # a changeset can come from a repository
+            raise ValueError("%r is not the name of a stored content" % str(h)[:80])
+        return os.path.join(self.root, "blobs", h)
+
+    def _unless_there(self, h):
+        return None if os.path.exists(self.path(h)) else self.path(h)
+
+    def put_bytes(self, data):
+        return atomic_write(self.path("new"), data, name=self._unless_there)
+
+    def put_file(self, path):
+        """Copy a file aside, of any size. Returns the SHA-256 it is kept under."""
+        with open(path, "rb") as f:
+            return atomic_write(self.path("new"), f, name=self._unless_there)
+
+    def keep(self, path, h):
+        """Keep a file that is about to be replaced or deleted. A link costs nothing; where links don't work, it is copied."""
+        if not os.path.exists(self.path(h)):
+            try:
+                os.link(path, self.path(h))
+            except (OSError, NotImplementedError, AttributeError):
+                self.put_file(path)
+        return h
+
+    def take(self, h, path, mode):
+        """Put a kept content in place, byte for byte."""
+        def intact(digest):
+            if digest != h:
+                raise OSError("the stored content for %s was damaged, so it was not put in place" % path)
+            return path
+        with open(self.path(h), "rb") as f:
+            atomic_write(path, f, mode, name=intact)
 
     def save(self, state):
         atomic_write(self.state_path, json.dumps(state, indent=1, ensure_ascii=False).encode("utf-8"))

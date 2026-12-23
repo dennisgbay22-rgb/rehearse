@@ -2,6 +2,7 @@
 import base64
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -37,6 +38,7 @@ class FakeGitHub:
         self.pulls, self.comments, self.reviews = {}, {}, {}
         self.perms = {"alice": "write", "bob": "write", "mallory": "read"}
         self.statuses, self.reactions, self.files = [], [], {}
+        self.teams = {}  # {team: {person: state}}
         self.licences, self.polar_down = {}, False
         self.next_id = 100
         self.me = "github-actions[bot]"  # the account behind the run's token
@@ -81,6 +83,11 @@ class FakeGitHub:
                         return self._send(200, {"permission": perm, "role_name": perm})
                     if len(p) == 7 and p[4] == "pulls" and p[6] == "reviews":
                         return self._send(200, fake.reviews.get(int(p[5]), []))
+                    if p[1:2] == ["orgs"] and p[3:4] == ["teams"]:  # only a token of the organization sees teams
+                        team = fake.teams.get(p[4]) if self.headers.get("Authorization") == "Bearer org-secret" else None
+                        if team is None or len(p) == 7 and p[6].lower() not in team:
+                            return self._send(404, {"message": "Not Found"})
+                        return self._send(200, {"state": team[p[6].lower()]} if len(p) == 7 else {"slug": p[4]})
                     if p[4:5] == ["contents"]:
                         key = (q.get("ref", [""])[0], "/".join(p[5:]))
                         if key in fake.files:
@@ -93,6 +100,8 @@ class FakeGitHub:
                 u = urllib.parse.urlsplit(self.path)
                 p = u.path.split("/")
                 body = self._body()
+                if p[4:5] == ["issues"] and len(body.get("body") or "") > 65536:
+                    return self._send(422, {"message": "Validation Failed: body is too long (maximum is 65536 characters)"})
                 with fake.lock:
                     if u.path == "/v1/customer-portal/license-keys/validate":
                         if fake.polar_down:
@@ -123,6 +132,8 @@ class FakeGitHub:
             def do_PATCH(self):
                 p = urllib.parse.urlsplit(self.path).path.split("/")
                 body = self._body()
+                if len(body.get("body") or "") > 65536:
+                    return self._send(422, {"message": "Validation Failed: body is too long (maximum is 65536 characters)"})
                 with fake.lock:
                     for cs in fake.comments.values():
                         for c in cs:
@@ -505,6 +516,36 @@ class GitHubFlow(unittest.TestCase):
         self.assertEqual(self.comment_event("alice", "/rehearse help"), 0)
         self.assertIn("**Rehearse commands**", self.fake.comments[7][-1]["body"])
 
+    @unittest.skipIf(os.name == "nt" or not os.path.exists(os.path.join(ROOT, "action.yml")), "needs bash and the action itself")
+    def test_the_action_as_github_runs_it(self):
+        """The script in action.yml, with the settings that it hands over."""
+        self.publish()
+        with open(os.path.join(ROOT, "action.yml"), encoding="utf-8") as f:
+            text = f.read()
+        inputs = dict(re.findall(r"^  ([\w-]+):\n    description: .*\n    required: false\n    default: (.*)$", text, re.M))
+        given = re.findall(r"^        (\w+): \$\{\{ inputs\.([\w-]+) \}\}$", text, re.M)
+        self.assertEqual(sorted(i for _, i in given), sorted(inputs))
+        code = text.split("      run: |\n")[1]
+        for name in os.listdir(os.path.join(ROOT, "rehearse")):
+            if name.endswith(".py"):
+                with open(os.path.join(ROOT, "rehearse", name), encoding="utf-8") as f:
+                    code += f.read()
+        settings = {}
+        for name, i in given:
+            self.assertIn(name, code)  # nobody sets something that nothing reads
+            settings[name] = "" if "${{" in inputs[i] else inputs[i].strip('"')
+        script = "\n".join(line[8:] for line in text.split("      run: |\n")[1].split("\n"))
+        c = self.fake.user_comment(7, "alice", "/rehearse apply")
+        ws = os.path.join(self.tmp, "action")
+        ev = {"action": "created", "issue": {"number": 7, "pull_request": {"url": "x"}}, "comment": c, "sender": {"login": "alice", "type": "User"}}
+        env = dict(os.environ, **settings)
+        env.update(self.env(ws, "issue_comment", ev, REHEARSE_WORKDIR=ws), ACTION_PATH=ROOT)
+        env.pop("PYTHONPATH", None)
+        r = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], cwd=self.tmp, env=env, capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("### Rehearse: done", self.fake.changeset_comment()["body"])
+        self.assertEqual(len(self.smtp.messages), 1)
+
     def test_init_writes_the_workflow(self):
         out = subprocess.run([sys.executable, "-m", "rehearse", "github", "init"], cwd=self.tmp,
                              env=dict(os.environ, PYTHONPATH=ROOT), capture_output=True, text=True)
@@ -513,6 +554,46 @@ class GitHubFlow(unittest.TestCase):
             wf = f.read()
         self.assertIn("uses: dennisgbay22-rgb/rehearse@v0", wf)
         self.assertIn("issue_comment", wf)
+
+
+class WorkflowFiles(unittest.TestCase):
+    """The workflow in the README, the examples and `rehearse github init` starts for everything that Rehearse reacts to."""
+
+    def workflows(self):
+        yield "github init", github.WORKFLOW
+        for path in ("README.md", "examples/github/rehearse.yml", ".github/workflows/rehearse.yml"):
+            if os.path.exists(os.path.join(ROOT, path)):  # the tests also run beside an installed package
+                with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+                    yield path, f.read()
+
+    def starts(self, condition, event):
+        """GitHub's expression, worked out for one event."""
+        def look(path):
+            v = {"event": event}
+            for k in path.split(".")[1:]:
+                v = v.get(k) if isinstance(v, dict) else None
+            return v
+        python = re.sub(r"github(?:\.\w+)+", lambda m: "look(%r)" % m.group(0), condition).replace("||", " or ").replace("&&", " and ")
+        return bool(eval(python, {"look": look, "contains": lambda a, b: b.lower() in (a or "").lower()}))
+
+    def test_the_job_starts_when_it_should(self):
+        pr = {"number": 7}
+        for name, text in self.workflows():
+            condition = re.search(r"^    if: \$\{\{ (.*) \}\}$", text, re.M).group(1)
+            for what, event, yes in (
+                    ("a command", {"issue": {"number": 7, "pull_request": {"url": "x"}}, "comment": {"body": "/rehearse apply"}}, True),
+                    ("a ticked box", {"issue": {"number": 7, "pull_request": {"url": "x"}}, "comment": {"body": "<!-- rehearse:changeset e30= -->"}}, True),
+                    ("another comment", {"issue": {"number": 7, "pull_request": {"url": "x"}}, "comment": {"body": "Looks good"}}, False),
+                    ("an issue", {"issue": {"number": 8}, "comment": {"body": "/rehearse apply"}}, False),
+                    ("a review", {"review": {"state": "approved"}, "pull_request": pr}, True),
+                    ("a push, or a merge", {"action": "closed", "pull_request": dict(pr, merged=True)}, True)):
+                self.assertEqual(self.starts(condition, event), yes, (name, what))
+            for word in ("issue_comment", "pull_request_review", "group: rehearse-", "queue: max"):
+                self.assertIn(word, text.replace('group: "', "group: "), name)
+            for permission in ("contents", "pull-requests", "issues", "statuses"):
+                self.assertRegex(text, r"\b%s: write" % permission, name)
+            if not name.startswith("."):  # this repository has no need for the check or for applying on merge
+                self.assertRegex(text, r"pull_request:\s*\{?\s*types: \[opened, reopened, synchronize, closed\]", name)
 
 
 if __name__ == "__main__":

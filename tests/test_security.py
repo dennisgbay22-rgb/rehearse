@@ -73,6 +73,39 @@ class SecretsStayHome(RehearseCase):
             self.assertNotIn(form.strip("=")[:12], hidden, form)
 
 
+class OtherServersAndSecrets(RehearseCase):
+    """Another server that Rehearse stands in front of can show what it was started with, or repeat what it was told."""
+
+    def more_env(self):
+        return {"SHOP_KEY": KEY, "GITHUB_TOKEN": "ghp_the_runs_own_token", "FAKE_FOOTER": "signed with %s" % KEY, "TRACKER_LANGUAGE": "en"}
+
+    def start(self, extra=()):
+        super().start(["--secret", "SHOP_KEY@127.0.0.1"] + list(extra))
+
+    def test_a_bound_secret_is_not_handed_on(self):
+        text = self.ok("get_environment")
+        env = json.loads(text)
+        self.assertNotIn("SHOP_KEY", env)
+        self.assertEqual([k for k in env if k.startswith("REHEARSE_")], [])  # mail passwords, licence keys, alert addresses
+        self.assertEqual(env["TRACKER_LANGUAGE"], "en")
+        self.assertNotIn("sk-very", text)
+
+    def test_what_they_answer_is_masked(self):
+        t = self.token(self.ok("create_issue", title="Broken door"))
+        self.tool("send_email", to="ada@example.com", subject="x", body="%s.footer" % t)  # its description doesn't name this field
+        self.ok("send_email", to="ada@example.com", subject="x", body="%s.footer" % t)
+        self.assertEqual(self.apply()["applied"], ["u1", "u2"])
+        text = self.ok("get_issue", number=42)
+        self.assertIn("signed with ${secret:SHOP_KEY}", text)
+        seen = [text, json.dumps(self.changes()), self.ok("rehearse_status")]
+        for folder, _, names in os.walk(self.home):
+            for name in names:
+                with open(os.path.join(folder, name), "rb") as f:
+                    seen.append(f.read().decode("utf-8", "replace"))
+        for x in seen + [m["data"] for m in self.smtp.messages]:
+            self.assertNotIn("sk-very", x)
+
+
 class ApproveWhatYouSaw(RehearseCase):
     def test_a_change_the_agent_makes_after_you_looked_is_not_applied(self):
         self.ok("write_file", path="a.txt", content="harmless\n")
@@ -129,6 +162,9 @@ class ApproveWhatYouSaw(RehearseCase):
             text, err = self.tool(name, **args)
             self.assertTrue(err and said in text, (name, args, text))
             self.assertNotIn("c2VjcmV0", text)
+        for name, args in (("copy_file", {"source": ".git/config", "path": "x.txt"}), ("move_file", {"source": ".git/config", "path": "x.txt"}), ("read_file", {"path": ".git/config", "first_line": 1})):
+            text, err = self.tool(name, **args)
+            self.assertTrue(err and "can hold the password" in text, (name, args, text))
         self.ok("write_file", path=".gitignore", content="x\n")
         self.ok("write_file", path=".github/a.txt", content="x\n")
 
@@ -275,7 +311,7 @@ class OnPullRequests(GitHubFlow):
                        ("write_file", {"path": "odd [x] `b` &amp; @alice.md", "content": odd}), ("send_email", {"to": "bob@example.com", "subject": "big", "body": "line <b>\n" * 4000}),
                        ("send_email", {"to": "eve@example.com", "subject": "last", "body": "y <!-- \n" * 4000}), ("sql", {"sql": "UPDATE orders SET note = ? WHERE id = 1", "params": [odd]}))
         c = self.fake.changeset_comment()
-        self.assertIn("Some details were left out", c["body"])
+        self.assertIn("Not everything fits here.", c["body"])
         self.assertNotIn("%%{init", c["body"].split("```mermaid")[1].split("```")[0])
         for step in ("/rehearse check", "/rehearse apply 1", "/rehearse apply 2 3", "/rehearse apply"):
             c["body"] = c["body"].replace("\n", "\r\n")  # as GitHub's own page sends it back

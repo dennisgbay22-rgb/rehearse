@@ -8,6 +8,7 @@ own schema is kept, and the real values are checked against it before the tool i
 from __future__ import annotations
 
 import re
+import urllib.parse
 
 PLACEHOLDER_PATTERN = r"^rh-[a-z2-7]{8}(\.[A-Za-z0-9_\-]+)*$"
 PLACEHOLDER = {"type": "string", "pattern": PLACEHOLDER_PATTERN,
@@ -55,16 +56,57 @@ def relax(schema):
     return dict(outside, anyOf=[s, PLACEHOLDER])
 
 
-def _resolve(schema, root):
-    ref = schema.get("$ref")
-    if not isinstance(ref, str) or not ref.startswith("#/"):
-        return schema
-    node = root
-    for part in ref[2:].split("/"):
-        if not isinstance(node, dict) or part not in node:
-            return {}
-        node = node[part]
-    return node if isinstance(node, dict) else {}
+def follow(schema, root):
+    """The schema a $ref leads to (through others, if it does)."""
+    for _ in range(20):
+        ref = schema.get("$ref") if isinstance(schema, dict) else None
+        if not isinstance(ref, str) or not ref.startswith("#/"):
+            return schema if isinstance(schema, dict) else {}
+        schema = root
+        for part in ref[2:].split("/"):
+            part = urllib.parse.unquote(part).replace("~1", "/").replace("~0", "~")
+            schema = schema.get(part) if isinstance(schema, dict) else None
+    return {}
+
+
+def shape(schema, root=None, depth=3):
+    """The fields a described answer has, as nested types: {"id": "integer", "owner": {"email": "string"}}; a list is
+    [the shape of an item]. None when it isn't said. Below `depth`, and where other fields are allowed, "*" says so."""
+    root = root if root is not None else schema
+    s = follow(schema, root) if isinstance(schema, dict) else {}
+    parts = [shape(x, root, depth) for key in ("allOf", "anyOf", "oneOf") for x in s.get(key) or []]
+    props = s.get("properties")
+    if isinstance(props, dict) and props:
+        if depth <= 0:
+            return {"*": "any"}
+        fields = {k: shape(v, root, depth - 1) or "any" for k, v in props.items()}
+        if s.get("additionalProperties"):
+            fields["*"] = "any"
+        parts.append(fields)
+    dicts = [p for p in parts if isinstance(p, dict)]
+    if dicts:
+        out = {}
+        for p in dicts:
+            out.update(p)
+        return out
+    if any(isinstance(p, list) for p in parts):
+        return next(p for p in parts if isinstance(p, list))
+    if isinstance(s.get("items"), dict):
+        return [shape(s["items"], root, depth) or "any"]
+    kinds = [t for t in _types(s) if t != "null"]
+    if kinds and kinds[0] not in ("object", "array"):
+        return kinds[0]
+    return next((p for p in parts if p), None)
+
+
+SAMPLES = {"integer": 1, "number": 1.5, "boolean": True, "string": "text", "any": "text"}
+
+
+def sample(form):
+    """A made-up answer of this shape."""
+    if isinstance(form, dict):
+        return {k: sample(v) for k, v in form.items()}
+    return [sample(x) for x in form] if isinstance(form, list) else SAMPLES.get(form, "text")
 
 
 def _type_ok(value, t):
@@ -110,8 +152,10 @@ def validate(value, schema, root=None, path="", wildcard=False, out=None):
     if not isinstance(schema, dict) or len(out) >= 8:
         return out
     root = root if root is not None else schema
-    schema = _resolve(schema, root)
+    schema = follow(schema, root)
     where = path or "the arguments"
+    if value is None and schema.get("nullable"):  # how OpenAPI 3.0 says that null is fine
+        return out
     if wildcard and isinstance(value, str) and _TOKEN.search(value):
         return out
     for key in ("anyOf", "oneOf"):
@@ -148,12 +192,12 @@ def validate(value, schema, root=None, path="", wildcard=False, out=None):
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         for key, bad in (("minimum", lambda v, m: v < m), ("maximum", lambda v, m: v > m),
                          ("exclusiveMinimum", lambda v, m: v <= m), ("exclusiveMaximum", lambda v, m: v >= m)):
-            if isinstance(schema.get(key), (int, float)) and bad(value, schema[key]):
+            if isinstance(schema.get(key), (int, float)) and not isinstance(schema[key], bool) and bad(value, schema[key]):
                 out.append(("limit", "%s is out of range (%s %s)" % (where, key, schema[key])))
     if isinstance(value, dict):
         props = schema.get("properties") or {}
         for req in schema.get("required") or []:
-            if req not in value:
+            if req not in value and not follow(props.get(req) or {}, root).get("readOnly"):
                 out.append(("required", "%s needs %s" % (where, req)))
         for k, v in value.items():
             sub = path + "." + k if path else k

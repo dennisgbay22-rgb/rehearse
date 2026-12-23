@@ -22,11 +22,15 @@ inputs:
     required: false
     default: ""
   apply-on:
-    description: "When to apply: comment (/rehearse apply), or comment,review to apply on an approving review too."
+    description: "When to apply: comment (/rehearse apply). Add review to apply on an approving review too, or merge to apply once the pull request is merged."
     required: false
     default: comment
   session:
     description: For publish, the Rehearse session folder to post (default the latest with changes waiting).
+    required: false
+    default: ""
+  org-token:
+    description: "Only when approvers or CODEOWNERS name teams: a token that may read the organization's members (the run's own token can't)."
     required: false
     default: ""
   database:
@@ -47,6 +51,7 @@ runs:
         REHEARSE_LICENSE_KEY: ${{ inputs.license-key }}
         REHEARSE_SECRETS: ${{ inputs.secrets }}
         REHEARSE_APPLY_ON: ${{ inputs.apply-on }}
+        REHEARSE_ORG_TOKEN: ${{ inputs.org-token }}
         REHEARSE_SESSION: ${{ inputs.session }}
         REHEARSE_MODE: ${{ inputs.mode }}
         REHEARSE_DATABASE: ${{ inputs.database }}

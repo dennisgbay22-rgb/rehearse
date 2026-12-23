@@ -11,8 +11,8 @@ import time
 import webbrowser
 
 from . import __version__
-from . import budgets, plugins, updates
-from .core import APPLYING, PENDING, parse_secrets, ping_review, strip_password, visible
+from . import budgets, plans, plugins, updates
+from .core import APPLYING, PENDING, file_title, parse_secrets, ping_review, strip_password, visible
 
 def _home():
     from .session import default_home
@@ -45,9 +45,39 @@ def _budget(items):
     return out, across
 
 
+def _needs(feature, wait=True):
+    plan = plans.current(_home(), wait)
+    if not plans.includes(plan, feature):
+        raise SystemExit("rehearse: " + plans.missing(feature))
+
+
+def cmd_key(args):
+    """Show, save or remove this computer's licence key."""
+    home = _home()
+    if args.key == "remove":
+        print("The key was removed from this computer." if plans.forget(home) else "No key is saved on this computer.")
+        return 0
+    if args.key:
+        plan = plans.keep(home, args.key.strip())
+        if plan is None:
+            print("That key isn't valid. It's in your customer portal: https://polar.sh/rehearse/portal")
+            return 1
+        print("Saved. This computer has the %s plan." % plan.capitalize() if plan != "unverified" else
+              "Saved. Polar couldn't be reached to check it, so Rehearse checks it again later.")
+        return 0
+    plan = plans.current(home)
+    print("Polar couldn't be reached to check this computer's key. Everything works meanwhile." if plan == "unverified" else
+          "This computer has the %s plan." % plan.capitalize())
+    for feature, name in (("budgets", "A budget for every agent together"), ("undo", "Undo"), ("alerts", "Alerts in Slack, Teams or a webhook")):
+        print("  %-36s %s" % (name, "yes" if plans.includes(plan, feature) else "comes with %s" % plans.NEEDS[feature].capitalize()))
+    return 0
+
+
 def cmd_budget(args):
     """Show or set the budget every agent on this computer shares."""
     home = _home()
+    if args.budget and args.budget != ["clear"]:
+        _needs("budgets")
     if args.budget == ["clear"]:
         budgets.set_computer_limits(home, [])
     elif args.budget:
@@ -165,10 +195,27 @@ def _desktop_config():
 
 def cmd_setup(args):
     """Put Rehearse into an agent app, and close the agent's own way around it where the app allows."""
+    from .apis import Apis
+    from .services import read_rules
     here = os.path.abspath(args.dir or os.getcwd())
+
+    def own(path):
+        """A path as this app needs it: Claude Code starts Rehearse in the project, the others start it anywhere."""
+        return path if args.client == "claude-code" else os.path.normpath(os.path.join(here, path))
+    # what would stop Rehearse from starting is said here, where someone reads it, and not in an agent app's log
+    if _budget(args.budget)[1]:
+        _needs("budgets")
+    _secret_hosts(args.secret)
     extra = []
+    for given in args.api or []:
+        base, sep, path = given.partition("=") if re.match(r"https?://[^=]+=", given) else ("", "", given)
+        Apis([base + sep + os.path.join(here, path)])
+        extra += ["--api", base + sep + own(path)]
+    if args.undo:
+        read_rules(os.path.join(here, args.undo))
+        extra += ["--undo", own(args.undo)]
     if args.sqlite:
-        extra += ["--sqlite", args.sqlite]
+        extra += ["--sqlite", own(args.sqlite)]
     if args.database:  # never a password in a settings file: it goes in the entry's environment
         extra += ["--database", strip_password(args.database)]
         if strip_password(args.database) != args.database:
@@ -242,11 +289,14 @@ def cmd_serve(args, upstream):
             raise SystemExit("rehearse: give --workspace: the current folder is %s, the whole disk" % here)
         _say("no --workspace given, so the workspace is the current folder: %s" % here)
     per_changeset, across = _budget(args.budget)
+    if across:
+        _needs("budgets", wait=False)
     session = Session(workspace=args.workspace, sqlite=args.sqlite, upstreams=ups, upstream_env=envs,
                       budget=per_changeset, shared_budget=across, read_tools=args.read_tool, write_tools=args.write_tool,
                       http=not args.no_http, email=not args.no_email, new=args.new, review_port=args.port,
                       secret_hosts=_secret_hosts(args.secret), apply_now=not args.no_apply_now,
-                      database=args.database or os.environ.get("REHEARSE_DATABASE") or None, plugin_args=args)
+                      database=args.database or os.environ.get("REHEARSE_DATABASE") or None, plugin_args=args,
+                      undo_rules=args.undo, apis=args.api, max_file=args.max_file)
     if args.open:
         _open(session.review.url)
     if updates.line(session.home):
@@ -307,8 +357,7 @@ def cmd_status(args):
     for u in units:
         title = u["title"]
         if u["kind"] == "file":
-            p = u["payload"]
-            title = ("Create " if not p.get("base_blob") else "Delete " if not p.get("final_blob") else "Edit ") + p["path"]
+            title = file_title(u["payload"])
         elif u["kind"] == "db":
             n = sum(1 for x in u["payload"]["statements"] if x["kind"] == "write")
             title = "Database: %d change%s in one transaction" % (n, "" if n == 1 else "s")
@@ -363,6 +412,7 @@ def main(argv=None):
         prog="rehearse",
         description="A dress rehearsal for everything your AI agent does: its changes are staged, you review "
                     "them, and only what you approve happens, exactly once.")
+    plans.use_saved(_home())
     api = plugins.load()
     parser.add_argument("--version", action="version", version="rehearse " + __version__ + (
         " (with %s)" % ", ".join(api.names) if api.names else ""))
@@ -385,6 +435,12 @@ def main(argv=None):
                    help="treat this other-server tool as read-only (its calls happen for real)")
     s.add_argument("--write-tool", action="append", default=[], metavar="NAME",
                    help="treat this other-server tool as one that changes things (its calls are staged)")
+    s.add_argument("--max-file", metavar="MB", type=float, help="the largest file the agent may stage (default 100 MB)")
+    s.add_argument("--api", metavar="FILE", action="append",
+                   help="a service's OpenAPI 3 description; requests to it are checked against it before they are staged "
+                        "(repeatable; URL=FILE when the file doesn't say where the service is)")
+    s.add_argument("--undo", metavar="FILE",
+                   help="a JSON list of how to undo actions of your own services and tools")
     s.add_argument("--no-http", action="store_true", help="don't offer the http_request tool")
     s.add_argument("--no-email", action="store_true", help="don't offer the send_email tool")
     s.add_argument("--port", type=int, default=0, help="the review page's port (default: any free port)")
@@ -404,6 +460,8 @@ def main(argv=None):
     st.add_argument("--database", metavar="URL", help="a database URL (see rehearse serve --help)")
     st.add_argument("--budget", action="append", default=[], metavar="KIND=N")
     st.add_argument("--secret", action="append", default=[], metavar="NAME@HOST")
+    st.add_argument("--api", action="append", metavar="FILE", help="a service's OpenAPI 3 description (see rehearse serve --help)")
+    st.add_argument("--undo", metavar="FILE", help="how to undo actions of your own services (see rehearse serve --help)")
     st.add_argument("--allow-shell", action="store_true", help="Claude Code: keep its shell tool on")
 
     r = sub.add_parser("review", help="open the review page")
@@ -417,6 +475,11 @@ def main(argv=None):
                                    "`rehearse budget clear` to remove them all.")
     b.add_argument("budget", nargs="*", metavar="KIND=N/PERIOD",
                    help="such as email=20/day, web=100/week or sql=50/hour")
+    k = sub.add_parser("key", help="show or save this computer's licence key",
+                       description="Save the licence key from your customer portal, for the features of a paid plan on this "
+                                   "computer. Without a key it shows which plan this computer has. `rehearse key remove` "
+                                   "takes the key away.")
+    k.add_argument("key", nargs="?", help="the key, or remove")
     sub.add_parser("status", help="list the changes waiting for review")
     sub.add_parser("sessions", help="list changesets")
     c = sub.add_parser("clean", help="delete finished changesets")
@@ -454,6 +517,8 @@ def main(argv=None):
         return github_main(args.mode)
     if args.cmd == "budget":
         return cmd_budget(args)
+    if args.cmd == "key":
+        return cmd_key(args)
     if args.cmd == "status":
         return cmd_status(args)
     if args.cmd == "sessions":

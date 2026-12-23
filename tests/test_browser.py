@@ -1,8 +1,10 @@
 """The review page in a real browser: what a person sees, ticks and clicks, checked against what really happened.
 
-Needs Playwright and its Chromium (pip install playwright; python -m playwright install chromium). Without them
-these tests are skipped, unless REHEARSE_TEST_BROWSER=1 (as on CI), where a missing browser is a failure.
+Needs Playwright and its Chromium (pip install playwright; python -m playwright install chromium). Without them these
+tests are skipped, unless REHEARSE_TEST_BROWSER names a browser (chromium, firefox or webkit, as on CI): then a missing one
+is a failure.
 """
+import base64
 import os
 import sys
 import unittest
@@ -16,13 +18,14 @@ try:
 except ImportError:  # pragma: no cover - depends on the machine
     sync_playwright = None
 
-REQUIRED = os.environ.get("REHEARSE_TEST_BROWSER") == "1"
+REQUIRED = bool(os.environ.get("REHEARSE_TEST_BROWSER"))
+BROWSER = os.environ.get("REHEARSE_TEST_BROWSER") if os.environ.get("REHEARSE_TEST_BROWSER") in ("firefox", "webkit") else "chromium"
 WAIT = 20000  # ms: CI machines can be slow
 
 
 def setUpModule():
     if sync_playwright is None and REQUIRED:
-        raise RuntimeError("REHEARSE_TEST_BROWSER=1 but Playwright isn't installed")
+        raise RuntimeError("REHEARSE_TEST_BROWSER is set, but Playwright isn't installed")
 
 
 @unittest.skipIf(sync_playwright is None, "Playwright isn't installed")
@@ -32,12 +35,12 @@ class ReviewPageInABrowser(RehearseCase):
         super().setUp()
         self.pw = sync_playwright().start()
         try:
-            self.browser = self.pw.chromium.launch()
+            self.browser = getattr(self.pw, BROWSER).launch()
         except Exception as e:  # noqa: BLE001
             self.pw.stop()
             if REQUIRED:
                 raise
-            self.skipTest("Playwright has no Chromium here: %s" % e)
+            self.skipTest("Playwright has no %s here: %s" % (BROWSER, e))
         self.problems = []
 
     def tearDown(self):
@@ -70,10 +73,114 @@ class ReviewPageInABrowser(RehearseCase):
     def unit_ids(self):
         return {u["n"]: u["id"] for u in self.changes()["units"]}
 
+    def test_taking_something_back(self):
+        self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={"title": "Refund Ada"},
+                undo="DELETE /tickets/{id}")
+        self.ok("send_email", to="ada@example.com", subject="Hello", body="x")
+        page = self.open()
+        self.ready_to_apply(page, "Apply 2 changes")
+        page.locator("#list [data-more]").first.click()
+        expect(page.locator("#list")).to_contain_text("Can be undone afterwards")
+        page.locator("#list [data-more]").nth(1).click()
+        expect(page.locator("#list")).to_contain_text("an email that was sent can't be called back")
+        page.locator("#apply").click()
+        expect(page.locator("#donesum")).to_be_visible()
+        self.assertEqual(len(self.api.tickets), 1)
+        if not page.locator("#donewrap").get_attribute("open"):
+            page.locator("#donesum").click()
+        for more in page.locator("#done [data-more][aria-expanded=false]").all():
+            more.click()
+        button = page.locator("[data-undo]")
+        expect(button).to_have_count(1)  # not on the email
+        button.click()  # the first click only asks
+        expect(button).to_contain_text("Click again")
+        self.assertEqual(len(self.api.tickets), 1)
+        self.shot(page, "undo-asked")
+        button.click()
+        expect(page.locator("#done")).to_contain_text("Undone:")
+        self.assertEqual(self.api.tickets, {})
+        expect(page.locator("[data-undo]")).to_have_count(0)
+        self.shot(page, "undo-done")
+        self.assertEqual(self.problems, [])
+
+    def test_stopping_partway_offers_a_way_back(self):
+        self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={"title": "Refund Ada"},
+                undo="DELETE /tickets/{id}")
+        self.ok("send_email", to="ada@example.com", subject="Your refund", body="x")
+        self.ok("http_request", method="POST", url=self.api.url + "/fail", body={})
+        page = self.open()
+        self.ready_to_apply(page, "Apply 3 changes")
+        page.locator("#apply").click()
+        expect(page.locator(".partway")).to_contain_text("It stopped at #3, but #1 and #2 had already happened.")
+        expect(page.locator("#undoRound")).to_have_text("Undo #1")
+        self.shot(page, "partway")
+        page.locator("#undoRound").click()
+        expect(page.locator("#undoRound")).to_have_text("Click again to undo #1")
+        self.assertEqual(len(self.api.tickets), 1)
+        page.locator("#undoRound").click()
+        expect(page.locator("#note")).to_have_text("Undid #1.")
+        self.assertEqual(self.api.tickets, {})
+        expect(page.locator("#undoRound")).to_have_count(0)
+        page.locator("#keepRound").click()
+        expect(page.locator(".partway")).to_have_count(0)
+        self.assertEqual(self.problems, [])
+
+    def test_trying_out_what_would_happen(self):
+        r = self.token(self.ok("http_request", method="POST", url=self.api.url + "/refunds", body={"order": 7}))
+        self.ok("send_email", to="ada@example.com", subject="Your refund of $%s.total" % r, body="It's on its way.",
+                when="%s.total > 100" % r)
+        self.ok("send_email", to="ada@example.com", subject="Store credit instead", body="Hello Ada", when="else #2")
+        self.ok("write_file", path="log.txt", content="refund %s.id\n" % r)
+        page = self.open()
+        self.ready_to_apply(page, "Apply 4 changes")
+        page.locator("#whatif summary").first.click()
+        expect(page.locator("#wiout")).to_contain_text("can't be said yet")
+        page.locator('[data-pretend="1|total"]').fill("150")
+        expect(page.locator("#wiout .w-happen")).to_have_count(3)
+        expect(page.locator("#wiout .w-skip")).to_contain_text("Store credit instead")
+        page.locator("#wiout .w-happen summary").nth(1).click()
+        expect(page.locator("#wiout")).to_contain_text("Subject: Your refund of $150")
+        self.shot(page, "whatif")
+        page.locator('[data-pretend="1|total"]').fill("20")
+        expect(page.locator("#wiout .w-skip")).to_contain_text("Your refund of")
+        page.wait_for_timeout(3000)  # the page looks for news every 2.5 seconds: what was typed stays
+        expect(page.locator('[data-pretend="1|total"]')).to_have_value("20")
+        expect(page.locator('[data-pretend="1|total"]')).to_be_focused()
+        self.assertEqual(self.api.writes(), [])
+        self.assertEqual(self.problems, [])
+
+    def test_seeing_a_picture_before_and_after(self):
+        from test_bigfiles import png
+        with open(os.path.join(self.ws, "logo.png"), "wb") as f:
+            f.write(png(160, 90))
+        self.ok("write_file", path="logo.png", content=base64.b64encode(png(200, 120, b"\xc0\x50\x30")).decode(), encoding="base64")
+        self.ok("move_file", source="logo.png", path="img/logo.png")
+        page = self.open()
+        self.ready_to_apply(page, "Apply 2 changes")
+        for more in page.locator("#list [data-more]").all():
+            more.click()
+        expect(page.locator("#list figure img[src]")).to_have_count(2)
+        sizes = page.eval_on_selector_all("#list figure img", "all => all.map(i => [i.naturalWidth, i.naturalHeight])")
+        self.assertEqual(sorted(sizes), [[160, 90], [200, 120]])
+        self.shot(page, "pictures")
+        page.locator("#apply").click()
+        expect(page.locator("#donesum")).to_be_visible()
+        self.assertEqual(self.problems, [])
+
+    def shot(self, page, name):
+        """Pictures for a person to look at, when REHEARSE_TEST_SHOTS names a folder."""
+        where = os.environ.get("REHEARSE_TEST_SHOTS")
+        if where:
+            for label, width in (("desk", 1280), ("phone", 390)):
+                page.set_viewport_size({"width": width, "height": 900})
+                page.screenshot(path=os.path.join(where, "%s-%s.png" % (name, label)), full_page=True)
+            page.set_viewport_size({"width": 1280, "height": 900})
+
     def test_nothing_is_hidden_and_nothing_runs(self):
         self.ok("send_email", to="ada@example.com", subject="invoice\u202efdp.exe", body="pay\u200bpal <img src=x onerror=\"document.title='ran'\"> \U000e0041 Zoë \u05e9\u05dc\u05d5\u05dd")
         page = self.open()
         self.ready_to_apply(page, "Apply 1 change")
+        page.locator("#list [data-more]").first.click()
         for text in ("invoice[U+202E]fdp.exe", "pay[U+200B]pal <img src=x", "[U+E0041] Zoë \u05e9\u05dc\u05d5\u05dd"):
             expect(page.locator("#list")).to_contain_text(text)
         page.evaluate("document.querySelector('#list').insertAdjacentHTML('beforeend', '<img src=x onerror=\"document.title=1234\">')")  # as if a check had been missed
@@ -191,6 +298,58 @@ class ReviewPageInABrowser(RehearseCase):
         expect(page.locator("#apply")).to_be_visible()
         self.assertEqual(self.problems, [])
 
+    def test_finding_things_in_a_big_changeset(self):
+        for k in range(12):
+            self.ok("write_file", path="docs/page-%02d.md" % k, content="Page %d%s\n" % (k, " mentions Ada" if k == 7 else ""))
+        ticket = self.token(self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={"title": "Refund"}))
+        self.ok("send_email", to="ada@example.com", subject="Your refund", body="See %s.url" % ticket)
+        ids = self.unit_ids()
+        page = self.open()
+        self.ready_to_apply(page, "Apply 14 changes")
+        shown = page.locator("#list li.item")
+
+        page.locator("#q").fill("ada")  # in a file's contents and in an email's address
+        expect(shown).to_have_count(2)
+        expect(page.locator("#shown")).to_contain_text("Showing 2 of 14. 12 ticked changes are hidden and will be applied too.")
+        expect(page.locator("#apply")).to_have_text("Apply 14 changes")
+        page.locator("#q").fill("nothing like this")
+        expect(page.locator("#nomatch")).to_be_visible()
+        page.locator("#showAll").click()
+        expect(shown).to_have_count(14)
+
+        page.locator('[data-only="file"]').click()
+        expect(shown).to_have_count(12)
+        page.locator("#untickShown").click()
+        expect(page.locator("#apply")).to_have_text("Apply 2 changes")
+        page.locator('[data-only="web"]').click()
+        page.locator("#untickShown").click()  # the email uses the ticket, so it goes too
+        expect(page.locator("#note")).to_contain_text("Also unticked #14")
+        page.locator('[data-only="email"]').click()
+        page.locator("#tickShown").click()
+        expect(page.locator("#note")).to_contain_text("Also ticked #13")
+        expect(page.locator("#apply")).to_have_text("Apply 2 changes")
+
+        page.locator('[data-jump="%s"]' % ids[13]).first.click()  # from the email to the request it uses
+        expect(page.locator('[data-id="%s"] .detail' % ids[13])).to_contain_text("Its result is used by #14")
+        expect(page.locator('[data-only="all"]')).to_have_attribute("aria-pressed", "true")
+        page.locator("#openAll").click()
+        expect(page.locator("#list .detail:not([hidden])")).to_have_count(14)
+        page.locator("#openAll").click()
+        expect(page.locator("#list .detail:not([hidden])")).to_have_count(0)
+        self.assertEqual(self.problems, [])
+
+    def test_a_thousand_changes_stay_quick(self):
+        for k in range(1000):
+            self.ok("write_file", path="many/%04d.txt" % k, content="number %d\n" % k * 30)
+        page = self.open()
+        expect(page.locator("#headline")).to_have_text("The agent wants to make 1000 changes.")
+        self.ready_to_apply(page, "Apply 1000 changes")
+        took = page.evaluate("""() => { const q = document.getElementById("q"), t = performance.now();
+            q.value = "0999"; q.dispatchEvent(new Event("input", {bubbles: true})); return performance.now() - t; }""")
+        expect(page.locator("#list li.item")).to_have_count(1)
+        self.assertLess(took, 500, "finding one of 1000 changes took %d ms" % took)
+        self.assertEqual(self.problems, [])
+
 
 
 @unittest.skipIf(sync_playwright is None, "Playwright isn't installed")
@@ -213,11 +372,10 @@ class UpdateNoticeInABrowser(ReviewPageInABrowser):
         expect(page.locator("#list li.item")).to_have_count(1)
         self.assertEqual(self.problems, [])
 
-    # the inherited tests run here too, now with a notice on the page; skip them to keep the run short
-    test_a_person_unticks_a_change_applies_the_rest_and_later_the_rest = None
-    test_a_change_in_the_world_is_shown_and_applying_anyway_is_a_choice = None
-    test_discarding_everything_needs_a_second_click_and_nothing_happens = None
-    test_the_page_fits_a_phone_and_shows_details = None
+
+for name in [n for n in dir(ReviewPageInABrowser) if n.startswith("test_")]:
+    if name not in UpdateNoticeInABrowser.__dict__:
+        setattr(UpdateNoticeInABrowser, name, None)  # those run once, above
 
 if __name__ == "__main__":
     unittest.main()

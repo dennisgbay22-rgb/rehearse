@@ -24,7 +24,7 @@ jobs:
           - os: windows-latest
             python: "3.9"
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40  # Git is slow on Windows, and every test runs twice
+    timeout-minutes: 60  # Git is slow on Windows, and every test runs twice
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
@@ -32,7 +32,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Run the tests
         working-directory: tests
-        run: python ci.py test_core test_rehearse test_frictions test_github test_plugins test_budgets test_security
+        run: python ci.py all
       - name: Build and install the package
         run: |
           python -m pip install build
@@ -47,7 +47,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/installed/tests/__pycache__"
           cd "$RUNNER_TEMP/installed/tests"
           python -c "import rehearse; print(rehearse.__file__); assert 'site-packages' in rehearse.__file__"
-          python ci.py test_core test_rehearse test_frictions test_github test_plugins test_budgets test_security
+          python ci.py all
 
   real-world:
     name: browser and real web services (${{ matrix.os }})
@@ -56,22 +56,25 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
-      REHEARSE_TEST_BROWSER: "1"
       REHEARSE_TEST_INTERNET: "1"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Install a browser to drive
+      - name: Install browsers to drive
         run: |
           python -m pip install playwright
-          python -m playwright install --with-deps chromium
-      - name: The review page in a real browser, and real encrypted web services
+          python -m playwright install --with-deps chromium firefox webkit
+      - name: The review page in Chrome's, Firefox's and Safari's engines
+        shell: bash
         working-directory: tests
-        run: python ci.py test_browser test_internet
+        run: for b in chromium firefox webkit; do REHEARSE_TEST_BROWSER=$b python ci.py test_browser || exit 1; done
+      - name: Real encrypted web services
+        working-directory: tests
+        run: python ci.py test_internet
 
   awkward-folders:
     name: folder names with spaces, accents and Japanese (${{ matrix.os }})
@@ -80,7 +83,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
@@ -88,7 +91,7 @@ jobs:
           python-version: "3.13"
       - name: Run every test inside a home folder like "Dennis Brown ü 名前 (José)"
         working-directory: tests
-        run: python awkward.py ci.py test_core test_rehearse test_frictions test_github test_plugins test_budgets test_security
+        run: python awkward.py ci.py all
 
   client-install:
     name: install as a client does (${{ matrix.os }})

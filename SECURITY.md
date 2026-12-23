@@ -7,7 +7,7 @@ Please report one privately first, not in a public issue.
 
 | Version | Supported |
 |---|---|
-| 0.3.5 and newer | Yes |
+| 0.3.6 and newer | Yes |
 | Older | No: please update |
 
 ## Reporting a vulnerability

@@ -30,14 +30,15 @@ import time
 import urllib.error
 from email.message import EmailMessage
 
-from . import budgets, events
+from . import budgets, events, services
 from .conditions import ConditionError, evaluate as evaluate_condition
-from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, MASK, PENDING, SECRET_HEADERS, SKIPPED, UNKNOWN,
-                   SecretError, Unresolved, as_text, atomic_write, fetch, fill_email, fill_request, fill_secrets,
-                   fill_sql, mask_secrets, read_rows, refs_in, sha, split_ref, sqlite_authorizer, sqlite_ro,
-                   substitute, tls_context, visible)
+from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, MASK, PENDING, SKIPPED, UNKNOWN, as_text,
+                   atomic_write, fetch, file_hash, fill_email, fill_request, fill_secrets, fill_sql, mask_secrets,
+                   read_rows, refs_in, SecretError, sha, split_ref, sqlite_authorizer, sqlite_ro, substitute, text_in,
+                   tls_context, Unresolved, visible, within)
 from .mcpclient import UpstreamError, result_text, result_value
 from .schema import validate
+from .undoing import keepable
 
 # Before a difference in a web page or tool answer counts as the world having moved, Rehearse reads it once more
 # this long after the first two reads, so values that tick once a second (or on a coarse clock) show as changing
@@ -164,29 +165,15 @@ def _mail_addresses(items):
     return out
 
 
-def _file_hash(path):
-    if not os.path.isfile(path):
-        return None
-    with open(path, "rb") as f:
-        return sha(f.read())
-
-
 def gits_own(rel):
     """Whether a path is in a .git folder: its settings and hooks are commands that Git runs."""
     return any(part.rstrip(". ").lower() in (".git", "git~1") for part in rel.replace("\\", "/").split("/"))
 
 
-def _within(path, root):
-    """Whether a file's folder is really inside root, links followed."""
-    folder, root = (os.path.normcase(os.path.realpath(p)) for p in (os.path.dirname(path), root))
-    return folder == root or folder.startswith(root.rstrip(os.sep) + os.sep)
-
-
 def _file_text(path):
     try:
-        with open(path, "rb") as f:
-            return f.read().decode("utf-8")
-    except (OSError, UnicodeDecodeError):
+        return text_in(path)
+    except OSError:
         return None
 
 
@@ -295,11 +282,11 @@ class Applying:
             self._only_reads(r)
             if src == "file":
                 path = os.path.join(self.root, r["path"])
-                now = _file_hash(path)
+                now = file_hash(path)
                 if now == r["hash"]:
                     return None
-                before = self.store.blob(r["blob"]) if r.get("blob") else ""
-                after = _file_text(path)
+                before = self.store.blob(r["blob"]) if r.get("blob") else None  # not kept for big and binary files
+                after = _file_text(path) if before is not None else None
                 diff = _udiff(before, after, "when the agent read it", "now") if after is not None else ""
                 return {"key": r["key"], "source": "file", "what": r["path"],
                         "message": "%s has changed since the agent read it." % r["path"] if now else
@@ -344,11 +331,8 @@ class Applying:
                 return {"key": r["key"], "source": "web", "what": "%s %s" % (r["method"], r["url"]),
                         "message": "This page answers differently now.", "diffs": diffs}
             if src == "tool":
-                up = self.upstream(r["server"])
-
                 def call():
-                    res = up.call(r["tool"], r["args"])
-                    return self._as_kept(result_value(res))
+                    return self._as_kept(result_value(self.ask(r["server"], r["tool"], r["args"])))
                 a, b = call(), call()
                 diffs = differences(self._read_value(r), a, b)
                 if diffs:  # two quick reads can agree on a clock that ticks once a second: look again a moment later
@@ -470,7 +454,7 @@ class Applying:
     def _file_conflict(self, u, current):
         p = u["payload"]
         path = os.path.join(self.root, p["path"])
-        base = self.store.blob(p["base_blob"]) if p.get("base_blob") else ""
+        base = self.store.blob(p["base_blob"]) if p.get("base_blob") else "" if p["base"] is None else None
         if current is None:
             msg = "%s has been deleted since the agent started on it." % p["path"]
         elif p["base"] is None:
@@ -479,7 +463,7 @@ class Applying:
             msg = "%s has been changed by someone else since the agent started on it." % p["path"]
         now = _file_text(path) if current is not None else ""
         return {"type": "changed", "message": msg,
-                "diff": _udiff(base, now, "what the agent started from", "now") if now is not None else ""}
+                "diff": _udiff(base, now, "what the agent started from", "now") if None not in (base, now) else ""}
 
     def _preflight(self, order, accept=(), force=(), hold=True):
         """Every check, before anything happens. Returns (problems, open database transactions)."""
@@ -492,13 +476,18 @@ class Applying:
                     if u["kind"] == "email":
                         problems["units"][u["id"]] = {"type": "setup", "message": msg}
         for u in units:
+            undone = ["#%d" % self.units[d]["n"] for d in self.deps(u) if self.units[d].get("undone")]
+            if undone:  # its link, id or file no longer exists, whatever the person ticks
+                problems["units"][u["id"]] = {"type": "undone", "message": "It uses the result of %s, which was undone. Leave it "
+                                              "out, or have the agent do that step again." % " and ".join(undone)}
+                continue
             if u["kind"] == "tool":
                 try:
                     self.upstream(u["payload"]["server"])
                 except UpstreamError as e:
                     problems["units"][u["id"]] = {"type": "setup", "message": str(e)}
             if u["kind"] == "file" and u["id"] not in force:
-                current = _file_hash(os.path.join(self.root, u["payload"]["path"]))
+                current = file_hash(os.path.join(self.root, u["payload"]["path"]))
                 if current != u["payload"]["base"]:
                     problems["units"][u["id"]] = self._file_conflict(u, current)
         skip_units = {u["id"] for u in units if u["kind"] == "db"}
@@ -508,7 +497,7 @@ class Applying:
             problems["drift"].append(d)
         conns = {}
         for u in units:
-            if u["kind"] != "db":
+            if u["kind"] != "db" or u["id"] in problems["units"]:
                 continue
             # one that uses other changes' results is replayed now with its placeholders, and for real at its turn
             waiting = any(self.units[d]["status"] != APPLIED for d in self.deps(u))
@@ -594,12 +583,16 @@ class Applying:
                 report["problems"] = problems
                 report["not_applied"] = list(order)
                 return report
+            self.state.pop("partway", None)
             try:
                 for k, uid in enumerate(order):
                     u = self.units[uid]
                     if not self._apply_one(u, conns.pop(uid, None), uid in force):
                         report["stopped"] = {"id": uid, "n": u["n"], "status": u["status"], "error": u["error"]}
                         report["not_applied"] = order[k + 1:]
+                        happened = [i for i in report["applied"] if self.units[i]["status"] == APPLIED]
+                        if happened:  # offer to take back what had already happened
+                            self.state["partway"] = {"stopped": uid, "ids": happened}
                         break
                     report["applied"].append(uid)
             finally:
@@ -729,28 +722,33 @@ class Applying:
         p = u["payload"]
         path = os.path.join(self.root, p["path"])
         final = None
-        if p["final_blob"]:
+        if p["final_blob"] and not p.get("raw"):
             final, missing = substitute(self.store.blob(p["final_blob"]), resolve)
             if missing:
                 raise Unresolved(missing)
-        if not _within(path, self.root):
+        if not within(path, self.root):
             raise Failed("%s now leads outside the workspace, through a link that wasn't there in the rehearsal." % p["path"])
         if gits_own(p["path"]):
             raise Failed("%s belongs to Git itself." % p["path"])
-        current = _file_hash(path)
+        current = file_hash(path)
         if current != p["base"] and not force:
             raise Conflict(self._file_conflict(u, current))
         data = final.encode("utf-8") if final is not None else None
-        p["applying_hash"] = sha(data)
+        p["applying_hash"] = p["final_blob"] if p.get("raw") else sha(data)
+        mode = stat.S_IMODE(os.stat(path).st_mode) if current else p.get("mode") or _default_mode()
+        p["old"], p["old_mode"] = current, mode if current else None
+        try:
+            p["old_blob"] = self.store.keep(path, current) if current else None  # so that it can be put back
+        except OSError:
+            p["old_blob"] = None
         self._underway(u)
-        if data is None:
+        if p["final_blob"] is None:
             if os.path.exists(path):
                 os.unlink(path)
             self._manifest_note(p["path"])
             return {"path": p["path"], "deleted": True}
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        mode = stat.S_IMODE(os.stat(path).st_mode) if os.path.exists(path) else _default_mode()
-        atomic_write(path, data, mode)
+        self.store.take(p["final_blob"], path, mode) if p.get("raw") else atomic_write(path, data, mode)
         self._manifest_note(p["path"])
         return {"path": p["path"], "sha256": p["applying_hash"]}
 
@@ -788,8 +786,11 @@ class Applying:
         except SecretError as e:
             raise Failed("Not sent: %s" % e)
         headers = dict(sent["headers"])
-        if not any(k.lower() == "idempotency-key" for k in headers):
-            headers["Idempotency-Key"] = "rehearse-%s-%s" % (self.state["session"], u["id"])
+        repeat = services.repeat_header(sent["url"])
+        if not any(k.lower() == repeat.lower() for k in headers):
+            # the same key after an unknown outcome, so that it can't happen twice; a new one after a clear refusal,
+            # because services such as Stripe answer a repeated key with the first answer, even once the cause is fixed
+            headers[repeat] = "rehearse-%s-%s%s" % (self.state["session"], u["id"], "-%d" % (u["refused"] + 1) if u.get("refused") else "")
         self._underway(u)
         try:
             status, rh, text, parsed = fetch(sent["method"], sent["url"], headers, sent["body"], timeout=60,
@@ -799,14 +800,13 @@ class Applying:
             if isinstance(reason, (ConnectionRefusedError, socket.gaierror, ssl.SSLCertVerificationError)):
                 raise Failed("The request could not be sent: %s" % reason)
             raise Unknown("The connection broke after the request was sent (%s), so it may or may not have "
-                          "happened. Retrying sends the same Idempotency-Key, which many services use to avoid "
-                          "doing it twice." % reason)
+                          "happened. %s" % (reason, services.about_repeating(sent["url"])))
         except ValueError as e:
             raise Failed("The request could not be sent: %s" % e)
         except (socket.timeout, TimeoutError, ConnectionError, OSError) as e:
-            raise Unknown("No complete answer came back (%s), so it may or may not have happened. Retrying sends "
-                          "the same Idempotency-Key." % e)
-        u["http_status"] = status
+            raise Unknown("No complete answer came back (%s), so it may or may not have happened. %s" % (
+                e, services.about_repeating(sent["url"])))
+        u["http_status"], u["reference"] = status, services.reference(rh)
         masked = mask_secrets(text, self.secrets)
         if masked != text:
             text = masked
@@ -815,7 +815,13 @@ class Applying:
             except ValueError:
                 parsed = None
         if status >= 400 and status not in (u["payload"].get("accept_status") or []):
+            if status < 500 and status not in (408, 409, 425):  # those, and server errors, may still have done it
+                u["refused"] = u.get("refused", 0) + 1
             raise Failed("HTTP %d: %s" % (status, text.strip()[:500]))
+        no = services.refused(sent["url"], parsed)  # some services say no with HTTP 200
+        if no:
+            u["refused"] = u.get("refused", 0) + 1
+            raise Failed(no)
         stripped = text.strip()
         if parsed is not None:
             result = parsed
@@ -898,7 +904,7 @@ class Applying:
         if missing:
             raise Unresolved(missing)
         try:
-            up = self.upstream(p["server"])
+            self.upstream(p["server"])
         except UpstreamError as e:
             raise Failed(str(e))
         schema = next((e["schema"] for e in self.upstream_tools.values()
@@ -909,7 +915,7 @@ class Applying:
                 raise Failed("Not sent: the real values don't fit %s: %s" % (p["tool"], "; ".join(clear)))
         self._underway(u)
         try:
-            res = up.call(p["tool"], args, timeout=300)
+            res = self.ask(p["server"], p["tool"], args, timeout=300)
         except UpstreamError as e:
             raise Unknown("The server stopped answering (%s), so the action may or may not have happened." % e)
         if res.get("isError"):
@@ -950,7 +956,7 @@ class Applying:
                 self._only_reads(r)
                 if r["source"] == "file":
                     path = os.path.join(self.root, r["path"])
-                    r["hash"] = _file_hash(path)
+                    r["hash"] = file_hash(path)
                     text = None if self.state.get("sealed") else _file_text(path)
                     r["blob"] = self.store.put_blob(text) if text is not None else None
                 elif r["source"] == "sql" and self.db_backend is not None:
@@ -972,7 +978,7 @@ class Applying:
                     r["status"] = status
                     self._keep_value(r, parsed if parsed is not None else text[:100000])
                 elif r["source"] == "tool":
-                    self._keep_value(r, result_value(self.upstream(r["server"]).call(r["tool"], r["args"])))
+                    self._keep_value(r, result_value(self.ask(r["server"], r["tool"], r["args"])))
             except Exception:  # noqa: BLE001 - the next check will say it can't be read
                 pass
             if self.state.get("sealed"):
@@ -995,7 +1001,7 @@ class Applying:
                 if u["kind"] == "web":
                     h = u["payload"].get("headers") or {}
                     for k in list(h):
-                        if k.lower() in SECRET_HEADERS:
+                        if not keepable(k, h[k]):
                             h[k] = MASK
             self.state["reads"] = []
         self.save()
@@ -1006,6 +1012,8 @@ class Applying:
             line += "  ->  " + json.dumps(u["result"], ensure_ascii=False, default=str)[:300]
         elif u.get("error"):
             line += "  (" + " ".join(u["error"].split())[:300] + ")"
+        if u.get("reference"):
+            line += "  [%s]" % " ".join(str(u["reference"]).split())
         try:
             with open(os.path.join(self.dir, "receipt.txt"), "a", encoding="utf-8") as f:
                 f.write(visible(line) + "\n")

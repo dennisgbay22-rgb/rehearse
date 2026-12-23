@@ -49,9 +49,9 @@ import urllib.request
 from . import __version__, alerts, budgets, events, plans, plugins, whatif
 from .applying import seal
 from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, PENDING, SECRET_HEADERS, SECRET_RE, SKIPPED, STAGED,
-                   TOKEN_RE, UNKNOWN, Store, _opener, atomic_write, file_hash, parse_secrets, refs_in, sha, strip_password, visible)
+                   TOKEN_RE, UNKNOWN, Store, _opener, atomic_write, file_hash, parse_secrets, refs_in, sha, visible)
 from .owners import Approvers, CantSee
-from .session import Session, workflow_run
+from .session import Session, _same_database, workflow_run
 
 POLAR_ORG = "6ad1602a-1bff-4794-9052-2145dcfc4c48"
 BENEFITS = {"team": "68b94b96-18b7-4a6e-ba37-6959bcd5f7e6",   # licence-key benefits in Polar
@@ -565,7 +565,7 @@ class PRSession(Session):
     def _database_address(self, given):
         """Only the database that this workflow names itself. The branch can't point its password anywhere else."""
         url = os.environ.get("REHEARSE_DATABASE")
-        if url and strip_password(url) == self.database:
+        if url and _same_database(url, self.database):
             return url
         return None if self.database.split("://", 1)[0].lower() in plugins.POSTGRES else self.database
 

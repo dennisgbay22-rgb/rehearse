@@ -303,7 +303,8 @@ rehearse serve --workspace . --database "postgres://agent@db.example.com/shop?ss
 Put the password in `PGPASSWORD`, where Rehearse finds it; it's never stored. Give the agent a database user of its own, with
 only the rights that the task needs. On GitHub, give the approval workflow the same URL with its password, from a secret, in
 `database`. It connects to no other database, whatever the branch says. On a private repository, the agent's own step needs your
-licence key in its `env` too, as `REHEARSE_LICENSE_KEY`.
+licence key in its `env` too, as `REHEARSE_LICENSE_KEY`. If the connection breaks at the very moment Postgres commits, Rehearse asks
+the database whether that happened, so nothing is done twice.
 
 **Budgets.** `--budget email=5 --budget web=20` caps how many changes of each kind can wait for review at once
 (`files`, `sql`, `web`, `email`, `tools`).
@@ -398,6 +399,8 @@ Polar, and if Polar can't be reached, your work isn't blocked. Enterprise custom
 - **Postgres can't take everything back.** Sequences go on counting during a rehearsal, so ids can have gaps. And a database
   function that does something outside its transaction does it at once. Rehearse refuses the usual ones, such as `setval` and
   `dblink`; if your database has functions of its own that do, don't give the agent's user the right to run them.
+- **A rehearsal takes the same locks as the change itself**, until it is rolled back a moment later. No statement in it may run
+  longer than 30 seconds. For a big migration, let the agent work on a copy of the database.
 - **Undo isn't time travel.** It sends the opposite request, so people may already have seen the message or the ticket.
 - **API descriptions are OpenAPI 3**, as JSON (or YAML if PyYAML is installed).
 - **Placeholders can be copied, not read.** For decisions on real values, use conditions or `rehearse_apply_now`.

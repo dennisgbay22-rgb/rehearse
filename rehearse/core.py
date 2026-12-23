@@ -112,6 +112,10 @@ def text_in(path):
         return None
 
 
+class NoAnswer(Exception):
+    """The database's answer to COMMIT never came, so it may have happened."""
+
+
 class ToolError(Exception):
     """Said to the agent."""
 
@@ -642,11 +646,16 @@ def _opener(url, stay=False):
 
 
 def strip_password(url):
-    """A database URL as it may be shown and stored: without its password."""
+    """A database URL as it may be shown and stored: without its password. ValueError when it isn't clear where that ends."""
     try:
         p = urllib.parse.urlsplit(url)
     except ValueError:
-        return url
+        p = None
+    # past the server, an @ belongs to a password with a / or the like in it, or to a user's name in the query
+    if p is None or "@" in p.path + p.fragment or any(
+            "@" in x and x.split("=", 1)[0].lower() not in ("user", "username", "role") for x in p.query.split("&")):
+        raise ValueError("this database URL can't be read. If its password has any of / ? # [ ] in it, write them as "
+                         "%2F %3F %23 %5B %5D.")
     netloc = p.netloc
     if "@" in netloc:
         userinfo, host = netloc.rsplit("@", 1)

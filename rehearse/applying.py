@@ -32,7 +32,7 @@ from email.message import EmailMessage
 
 from . import budgets, events, services
 from .conditions import ConditionError, evaluate as evaluate_condition
-from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, MASK, PENDING, SKIPPED, UNKNOWN, as_text,
+from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, MASK, PENDING, SKIPPED, UNKNOWN, NoAnswer, as_text,
                    atomic_write, fetch, file_hash, fill_email, fill_request, fill_secrets, fill_sql, mask_secrets,
                    read_rows, refs_in, SecretError, sha, split_ref, sqlite_authorizer, sqlite_ro, substitute, text_in,
                    tls_context, Unresolved, visible, within)
@@ -527,6 +527,7 @@ class Applying:
     def check(self):
         """What would stop the pending changes right now (nothing happens)."""
         with self.lock:
+            self._ask_database()
             pending = [u["id"] for u in self.units.values() if u["status"] in PENDING]
             order, _ = self.plan(pending)
             problems = self._preflight(order, hold=False)[0] if order else {"drift": [], "units": {}}
@@ -548,6 +549,7 @@ class Applying:
                 req = next((r for r in self.state.get("requests", []) if r["id"] == request), None)
                 if req:
                     ids = list(dict.fromkeys(list(ids) + req["units"]))
+            self._ask_database()
             order, held = self.plan(ids)
             report = {"applied": [], "held": [{"id": i, "n": self.units[i]["n"], "needs": d,
                                                "needs_n": self.units[d]["n"]} for i, d in held.items()],
@@ -769,9 +771,33 @@ class Applying:
             conn, issues, fatal = self._replay(u, resolve, force)
             if conn is None:
                 raise Conflict({"type": "db", "message": issues[0]["message"], "issues": issues})
-        self._underway(u)
+        writes = sum(1 for s in u["payload"]["statements"] if s["kind"] == "write")
+        result = {"database": u["payload"]["database"], "changes": writes, "committed": True}
+        extra = getattr(conn, "result", None)  # another database's transaction can add what it returned
+        if callable(extra):
+            result.update(extra() or {})
+        number = None
+        if hasattr(conn, "number"):  # and the number by which the database can say afterwards whether it happened
+            try:
+                number = conn.number()
+            except Exception as e:  # noqa: BLE001
+                conn.close()
+                raise Failed("The connection to the database broke (%s); nothing was changed." % e)
+            u["transaction"] = {"number": number, "result": result}
+        try:
+            self._underway(u)
+        except BaseException:
+            conn.close()
+            raise
         try:
             conn.execute("COMMIT")
+        except NoAnswer as e:
+            said = self.db_backend.outcome(number, (0, 1, 2, 4, 8)) if number else None
+            if said == "aborted":
+                raise Failed("The connection broke before the database had committed (%s); nothing was changed." % e)
+            if said != "committed":
+                raise Unknown("The connection broke while the database was committing (%s), so this may or may not have happened. "
+                              "Rehearse asks the database again when you check or approve this change." % e)
         except Exception as e:  # noqa: BLE001 - SQLite's errors, or another database's
             try:
                 conn.execute("ROLLBACK")
@@ -780,14 +806,29 @@ class Applying:
             raise Failed("The database could not commit (%s); nothing was changed." % e)
         finally:
             conn.close()
+        u.pop("transaction", None)
         if self.state["sql"].get("unit") == u["id"]:
             self._reset_sql()
-        writes = sum(1 for s in u["payload"]["statements"] if s["kind"] == "write")
-        result = {"database": u["payload"]["database"], "changes": writes, "committed": True}
-        extra = getattr(conn, "result", None)  # another database's transaction can add what it returned
-        if callable(extra):
-            result.update(extra() or {})
         return result
+
+    def _ask_database(self):
+        """What became of a database change that was cut off while it was committed: the database knows."""
+        for u in self.units.values():
+            was = u.get("transaction") or {}
+            if u["kind"] != "db" or u["status"] != UNKNOWN or not was.get("number") or not hasattr(self.db_backend, "outcome"):
+                continue
+            said = self.db_backend.outcome(was["number"])
+            if said == "committed":
+                u["status"], u["result"], u["error"], u["applied_at"] = APPLIED, was["result"], None, time.time()
+                if self.state["sql"].get("unit") == u["id"]:
+                    self._reset_sql()
+            elif said == "aborted":
+                u["status"], u["error"] = FAILED, "This was cut off before the database had committed; nothing was changed."
+            else:
+                continue
+            u.pop("transaction")
+            self.save()
+            self._receipt(u)
 
     def _apply_web(self, u, resolve):
         req, missing = fill_request(u["payload"], resolve)

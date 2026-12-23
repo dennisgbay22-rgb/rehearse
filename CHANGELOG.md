@@ -9,13 +9,21 @@
   transaction a rehearsal runs in, or act outside it, so that a change was real before anyone approved it. They are refused now,
   however they are written. Update Rehearse itself (`pipx upgrade rehearse`; workflows that use `@v0` have it already). The
   Enterprise package needs no update: Rehearse uses its own Postgres client from now on.
+- **An address whose password can't be told apart from the rest is refused.** When a password had a `/`, `?`, `#` or `[` in it that
+  wasn't written as `%2F` and so on, the address was shown and stored with the password. If yours was like that, change the password.
+- **Nothing is done twice when the connection breaks while Postgres commits.** Rehearse asks the database whether the transaction
+  happened, at once or the next time you check or approve the change.
 - **On GitHub, the approval workflow connects only to the database that it names itself** in `database`. An address that only the
   branch has gets no connection, and so no password.
 - Signing in to Postgres is tied to the encrypted connection where the server offers that (SCRAM-SHA-256-PLUS). `channel_binding=require`
-  and `sslrootcert=system`, which hosted databases put in their addresses, do what they say.
+  and `sslrootcert=system`, which hosted databases put in their addresses, do what they say. With your own `sslrootcert`, only
+  certificates from that authority count. A server that asks for the password itself, over a network and without encryption, doesn't
+  get it, unless the address says `sslmode=disable`.
+- A list in `params` is an array where Postgres wants one, as in `WHERE id = ANY($1)`, and JSON everywhere else.
 - **A real value can't become a piece of a statement**, on SQLite and Postgres alike. A placeholder in quotes was always escaped. One
   without quotes now becomes a number, `NULL` or a quoted text, so whatever another service answers stays one value.
-- A Postgres query that uses a result that doesn't exist yet says so.
+- An agent on Postgres can read the tables and columns that it has added itself, before they are approved. A query that uses a
+  result that doesn't exist yet says so, and one that returns over 100,000 rows or 64 MB is stopped.
 - `PGPASSWORD` isn't handed on to other servers when Rehearse uses a database itself.
 
 ## 0.3.6

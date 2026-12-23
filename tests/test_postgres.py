@@ -4,10 +4,15 @@ import json
 import os
 import shutil
 import socket
+import ssl
+import struct
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
+import urllib.parse
 import uuid
 from unittest import mock
 
@@ -16,6 +21,7 @@ from helpers import ROOT, FakeAPI
 from test_github import GitHubFlow, git
 
 from rehearse import github, pg, plugins, postgres
+from rehearse.core import strip_password
 from rehearse.session import Session
 
 SERVER = None
@@ -152,6 +158,50 @@ class Rehearsal(PostgresCase):
         self.assertEqual(report["applied"], ["u1", "u2"], report)
         self.assertEqual(self.real("SELECT customer, ticket FROM orders WHERE ticket IS NOT NULL ORDER BY id"), [["ada", 500], ["lin", 500]])
 
+    def test_the_agent_sees_the_tables_and_columns_that_it_has_added(self):
+        s = self.session()
+        self.addCleanup(self.db.simple, "DROP TABLE IF EXISTS notes")
+        for text in ("ALTER TABLE orders ADD COLUMN paid boolean DEFAULT false", "CREATE TABLE notes (id int, body text)", "INSERT INTO notes VALUES (1, 'hello')",
+                     "/* o */ WITH x AS (UPDATE orders AS o SET paid = true WHERE id = 1 RETURNING id) SELECT count(*) FROM x"):
+            said, err = self.sql(s, text)
+            self.assertFalse(err, said)
+        self.assertEqual(json.loads(self.sql(s, "SELECT customer, paid FROM orders ORDER BY id")[0])["rows"], [["ada", True], ["grace", False]])
+        self.assertEqual(json.loads(self.sql(s, "-- mine\nSELECT body FROM notes")[0])["rows"], [["hello"]])
+        for text, why in (("SELECT nothing FROM orders", 'column "nothing" does not exist'), ("SELECT * FROM missing", 'relation "missing" does not exist')):
+            said, err = self.sql(s, text)
+            self.assertTrue(err and why in said, said)
+        with self.assertRaises(pg.PgError):
+            self.real("SELECT paid FROM orders")
+        report = s.apply(["u1"])
+        self.assertEqual(report["applied"], ["u1"], report)
+        self.assertEqual(self.real("SELECT customer, paid, body FROM orders LEFT JOIN notes USING (id) ORDER BY id"), [["ada", True, "hello"], ["grace", False, None]])
+
+    def test_rows_are_not_locked_between_steps(self):
+        s = self.session()
+        for text in ("SELECT * FROM orders WHERE id = 1 FOR UPDATE", "SELECT * FROM orders FOR NO KEY UPDATE SKIP LOCKED", "WITH x AS (SELECT * FROM orders FOR SHARE) SELECT * FROM x"):
+            said, err = self.sql(s, text)
+            self.assertTrue(err and "Leave out FOR UPDATE and FOR SHARE" in said, said)
+        text, err = self.sql(s, "WITH next AS (SELECT id FROM orders WHERE status = 'open' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED) "
+                                "UPDATE orders o SET status = 'taken' FROM next WHERE o.id = next.id")
+        self.assertIn("1 row(s) would change", text)  # as a queue of jobs is read
+        self.assertEqual(s.apply(["u1"])["applied"], ["u1"])
+        self.assertEqual(self.real("SELECT status FROM orders ORDER BY id"), [["taken"], ["open"]])
+
+    def test_an_answer_too_big_to_be_of_use(self):
+        s = self.session()
+        self.sql(s, "UPDATE orders SET status = 'x'")
+        with mock.patch.object(pg, "MOST_ROWS", 500):
+            for text in ("SELECT generate_series(1, 100000)", "SELECT generate_series(1, 100000) FROM orders WHERE status = 'x'", "UPDATE orders SET total = 1 RETURNING generate_series(1, 0)"):
+                said, err = self.sql(s, text)
+                self.assertTrue(err, said)
+                self.assertIn("returns more than 500 rows: narrow it down" if "100000" in text else "set-returning functions", said)
+            self.assertFalse(self.sql(s, "SELECT generate_series(1, 500)")[1])
+        with mock.patch.object(pg, "MOST_BYTES", 1024 * 1024):
+            said, err = self.sql(s, "SELECT repeat('x', 300000) FROM generate_series(1, 100)")
+            self.assertTrue(err and "returns more than 1 MB" in said, said)
+        self.assertEqual(self.real("SELECT count(*) FROM orders WHERE status = 'x'"), [[0]])
+        self.assertEqual(s.apply(["u1"])["applied"], ["u1"])
+
     def test_trying_out_two_new_ids(self):
         """Each RETURNING has an id of its own, so pretending one says nothing about the other."""
         s = self.session()
@@ -195,6 +245,8 @@ class NothingBeforeApproval(PostgresCase):
                      "DO $$ BEGIN PERFORM setval('orders_id_seq', 5000); END $$", "SELECT * FROM http(('GET', 'https://example.com')::http_request)"):
             said, err = self.sql(s, text)
             self.assertTrue(err and "it acts at once, even in a rehearsal" in said, (text, said))
+        said, err = self.sql(s, "SELECT 1 \0 COMMIT")
+        self.assertTrue(err and "NUL character" in said, said)
         said, err = self.sql(s, 'SELECT U&"\\0073etval"(\'orders_id_seq\', 5000)')
         self.assertTrue(err and "Write the name itself" in said, said)
         self.assertEqual(self.real("SELECT last_value FROM orders_id_seq"), [[2]])
@@ -229,7 +281,209 @@ class NothingBeforeApproval(PostgresCase):
         self.assertEqual([(x.get("PGPASSWORD"), x["PGAPPNAME"]) for x in seen], [(None, "x"), ("its own", "x")])
 
 
+class CutOff(PostgresCase):
+    """The connection breaks, or Rehearse itself is stopped, at the moment the database commits. The database knows what happened."""
+
+    def waiting(self):
+        s = self.session()
+        text, err = self.sql(s, "INSERT INTO orders (customer, status) VALUES ('lin', 'new') RETURNING id")
+        self.assertFalse(err, text)
+        self.token = json.loads(text.split("\n")[0])["rows"][0][0]
+        return s
+
+    def cut(self, sent, how=None):
+        """COMMIT is sent, or not, and then the connection is gone (or this program)."""
+        real = pg.Connection.simple
+
+        def simple(c, sql):
+            if sql != "COMMIT":
+                return real(c, sql)
+            if sent:
+                self.assertEqual(real(c, sql), "COMMIT")
+            c.sock.close()
+            if how:
+                raise how
+            c._broke("cut off")
+        return mock.patch.object(pg.Connection, "simple", simple)
+
+    def made(self):
+        for _ in range(100):  # until the database has noticed that the other connection is gone
+            if self.real("SELECT count(*) FROM pg_stat_activity WHERE state LIKE 'idle in transaction%' AND pid <> pg_backend_pid()") == [[0]]:
+                break
+            time.sleep(0.1)
+        return self.real("SELECT count(*) FROM orders WHERE customer = 'lin'")[0][0]
+
+    def test_it_had_happened(self):
+        s = self.waiting()
+        with self.cut(True):
+            report = s.apply(["u1"])
+        self.assertEqual((report["applied"], self.made()), (["u1"], 1), report)
+        self.assertEqual(s.resolver()(self.token), (True, self.real("SELECT max(id) FROM orders")[0][0]))
+        self.assertNotIn("transaction", s.units["u1"])
+
+    def test_it_had_not_happened(self):
+        s = self.waiting()
+        with self.cut(False):
+            report = s.apply(["u1"])
+        self.assertEqual((report["stopped"]["status"], self.made()), ("failed", 0), report)
+        self.assertIn("nothing was changed", report["stopped"]["error"])
+        self.assertEqual((s.apply(["u1"])["applied"], self.made()), (["u1"], 1))
+
+    def test_it_is_not_done_twice_when_the_database_cannot_be_asked(self):
+        for sent in (True, False):
+            with self.subTest(sent=sent):
+                self.real("DELETE FROM orders WHERE customer = 'lin'")
+                s = self.waiting()
+                with self.cut(sent), mock.patch.object(postgres.PostgresBackend, "outcome", lambda *a: None):
+                    report = s.apply(["u1"])
+                    self.assertEqual(report["stopped"]["status"], "unknown", report)
+                    self.assertIn("may or may not have happened", report["stopped"]["error"])
+                self.assertEqual(self.made(), int(sent))
+                s.check()
+                self.assertEqual(s.units["u1"]["status"], "applied" if sent else "failed")
+                s.apply(["u1"])
+                self.assertEqual((s.units["u1"]["status"], self.made()), ("applied", 1))
+
+    def test_rehearse_was_stopped_at_that_moment(self):
+        for sent in (True, False):
+            with self.subTest(sent=sent):
+                self.real("DELETE FROM orders WHERE customer = 'lin'")
+                s = self.waiting()
+                with self.cut(sent, KeyboardInterrupt()), self.assertRaises(KeyboardInterrupt):
+                    s.apply(["u1"])
+                self.assertEqual(self.made(), int(sent))
+                again = Session(session_dir=s.dir, home=s.home, database=SERVER.url, start_review=False, watch_outside=False, log=lambda m: None)
+                self.assertEqual(again.units["u1"]["status"], "applied" if sent else "failed")
+                self.assertEqual(again.resolver()(self.token)[0], sent)
+                again.apply(["u1"])
+                self.assertEqual((again.units["u1"]["status"], self.made()), ("applied", 1))
+
+    def test_the_connection_was_gone_before(self):
+        s = self.waiting()
+        real = postgres.PostgresBackend.replay
+
+        def replay(*a, **k):
+            tx, issues, fatal = real(*a, **k)
+            tx.conn.sock.shutdown(socket.SHUT_RDWR)
+            return tx, issues, fatal
+        with mock.patch.object(postgres.PostgresBackend, "replay", replay):
+            report = s.apply(["u1"])
+        self.assertEqual((report["stopped"]["status"], self.made()), ("failed", 0), report)
+        self.assertIn("nothing was changed", report["stopped"]["error"])
+        with self.assertRaises(pg.PgError):
+            postgres.Transaction(mock.Mock(sock=None)).execute("COMMIT")
+
+    def test_what_the_database_rolled_back_did_not_happen(self):
+        self.db.simple("ALTER TABLE refunds ALTER CONSTRAINT refunds_order_id_fkey DEFERRABLE INITIALLY DEFERRED")
+        s = self.session()
+        self.assertFalse(self.sql(s, "INSERT INTO refunds (order_id, amount) VALUES (99, 1)")[1])  # only noticed when it commits
+        report = s.apply(["u1"])
+        self.assertEqual(report["stopped"]["status"], "failed", report)
+        self.assertRegex(report["stopped"]["error"], r"could not commit \(.*violates foreign key.*nothing was changed")
+        with mock.patch.object(pg.Connection, "simple", lambda c, sql: "ROLLBACK"), self.assertRaises(pg.PgError):
+            postgres.Transaction(self.db).execute("COMMIT")
+
+
 class Client(PostgresCase):
+    def test_lists(self):
+        """A list is an array where Postgres wants one, and JSON everywhere else."""
+        self.assertEqual(self.real("SELECT customer FROM orders WHERE id = ANY($1) ORDER BY id", [[2, 1, None]]), [["ada"], ["grace"]])
+        odd = ['a"b', "c\\d", "e,f", "{g}", "", "NULL", None, "ü"]
+        self.assertEqual(self.real("SELECT x FROM unnest($1::text[]) WITH ORDINALITY AS t(x, n) ORDER BY n", [odd]), [[x] for x in odd])
+        self.assertEqual(self.real("SELECT ($1::int[])[2][1], $2::jsonb, $3::text, $4::jsonb[]", [[[1, 2], [3, 4]], [1, {"a": [2]}], ["x"], [{"a": 1}]]),
+                         [[3, [1, {"a": [2]}], '["x"]', '{"{\\"a\\": 1}"}']])
+        with self.assertRaises(pg.PgError) as e:
+            self.real("SELECT * FROM missing WHERE id = ANY($1)", [[1]])
+        self.assertEqual(e.exception.code, "42P01")
+        s = self.session()
+        new = json.loads(self.sql(s, "INSERT INTO orders (customer) VALUES ('lin') RETURNING id")[0].split("\n")[0])["rows"][0][0]
+        text, err = self.sql(s, "UPDATE orders SET status = 'x' WHERE id = ANY($1)", [[1, new]])
+        self.assertIn("2 row(s) would change", text)
+        self.assertEqual(s.apply(["u1"])["applied"], ["u1"])
+        self.assertEqual(self.real("SELECT customer FROM orders WHERE status = 'x' ORDER BY id"), [["ada"], ["lin"]])
+
+    def test_addresses(self):
+        for url in ("postgres://a:se/cret@h/d", "postgres://a:se#cret@h/d", "postgres://a:se?cret@h/d", "postgres://a:se[cret@h/d", "postgres://a:12/34@h/d", "postgres://a:/x@h/d"):
+            with self.assertRaises(ValueError) as e:
+                strip_password(url)
+            with self.assertRaises(SystemExit) as x:
+                Session(home=os.path.join(self.tmp, "home"), workspace=self.tmp, start_review=False, watch_outside=False, log=lambda m: None, database=url)
+            for said in (str(e.exception), str(x.exception)):
+                self.assertIn("%2F %3F %23 %5B %5D", said)
+                self.assertNotIn("cret", said)
+        with self.assertRaises(SystemExit):
+            Session(home=os.path.join(self.tmp, "home"), workspace=self.tmp, start_review=False, watch_outside=False, log=lambda m: None, database="host=h password=secret")
+        for url in ("postgres://a:b@c@h/d", "postgres://h:5432/d?user=me@example.com", "postgres://a@h/d?sslmode=require"):
+            self.assertNotIn("b@c", strip_password(url))
+        self.assertEqual(pg.parse_url("postgres://h/d?user=me@x.y&password=a+b%2Fc")["password"], "a+b/c")
+        for url in ("postgres://a:b@h:x/d", "postgres://a:b@h:99999/d", "postgres://a:b@h1:6432,h2:6432/d", "postgres://a:b@h1,h2/d"):
+            with self.assertRaises(ValueError) as e:
+                pg.parse_url(url)
+            self.assertIn("names one server", str(e.exception))
+
+    def certificate(self, name, *how):
+        """Made in the folder itself: openssl on Windows can't open a path with Japanese letters in it."""
+        made = subprocess.run(["openssl", "req", "-new", "-x509", "-nodes", "-days", "2", "-subj", "/CN=x", "-keyout", "k.pem", "-out", name, *how], cwd=self.tmp,
+                              capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        return os.path.join(self.tmp, name)
+
+    def test_whom_to_trust(self):
+        if not (SERVER.mine and SERVER.tls):
+            self.skipTest("this needs a server of our own, with TLS")
+        other = urllib.parse.quote(self.certificate("other.pem", "-newkey", "rsa:2048"))
+        with mock.patch.object(pg, "tls_context", lambda: ssl.create_default_context(cafile=SERVER.certificate)):  # as if a public authority had signed it
+            self.assertTrue(self.connect("sslmode=verify-ca").bound)
+            for url in (SERVER.url + "?sslmode=verify-ca", SERVER.url.replace("127.0.0.1", "localhost") + "?sslmode=verify-ca&sslrootcert=" + other,
+                        SERVER.url.replace("127.0.0.1", "localhost") + "?sslmode=require&sslrootcert=" + other):
+                with self.assertRaises(ssl.SSLCertVerificationError, msg=url.split("?")[1]):
+                    pg.connect(url)
+        c = pg.connect(SERVER.url + "?sslmode=verify-ca&sslrootcert=" + SERVER.certificate.replace(os.sep, "/"))  # one's own authority, by any name
+        self.addCleanup(c.close)
+        self.assertTrue(c.bound)
+
+    def test_a_password_is_not_sent_for_everyone_to_read(self):
+        with socket.socket() as fake:
+            fake.bind(("127.0.0.1", 0))
+            fake.listen()
+            got = []
+
+            def serve():
+                for _ in range(2):
+                    c, _ = fake.accept()
+                    with c:
+                        c.settimeout(5)
+                        data = c.recv(1000)
+                        if data[4:8] == struct.pack("!i", 80877103):
+                            c.sendall(b"N")
+                            data = c.recv(1000)
+                        c.sendall(b"R" + struct.pack("!ii", 8, 3))
+                        got.append(c.recv(1000))
+            t = threading.Thread(target=serve, daemon=True)
+            t.start()
+            url = "postgres://a:secret@127.0.0.1:%d/d" % fake.getsockname()[1]
+            with mock.patch.object(pg.Connection, "_here", lambda self: False):
+                with self.assertRaises(pg.PgError) as e:
+                    pg.connect(url)
+                self.assertIn("so it wasn't sent", str(e.exception))
+                with self.assertRaises(pg.PgError):
+                    pg.connect(url + "?sslmode=disable")  # that is up to whoever says so
+            t.join(10)
+        self.assertNotIn(b"secret", got[0])
+        self.assertIn(b"secret", got[1])
+
+    def test_a_password_with_odd_letters(self):
+        if not SERVER.mine:
+            self.skipTest("this needs a server of our own")
+        self.addCleanup(self.db.simple, "DROP ROLE IF EXISTS odd")
+        for kept, given in (("p\u00e4\u2168", ("p\u00e4\u2168", "pa\u0308IX", "p\u00e4\u00adIX")), ("\u2168 \U0001f511", ("\u2168 \U0001f511",)), ("a\u00a0\u00fc", ("a \u00fc",)),
+                            ("\u0627\u0031\ufe8d", ("\u0627\u0031\u0627",)), ("\u0627\ufe8d\u0031", ("\u0627\ufe8d\u0031",)), ("\u0627\u2168\ufe8d", ("\u0627\u2168\ufe8d",)), ("\u00ad", ("\u00ad",))):
+            self.db.simple("DROP ROLE IF EXISTS odd; CREATE ROLE odd LOGIN PASSWORD '%s'" % kept)
+            for password in given:  # the first four are as in the server; the others are kept as they were given
+                c = pg.connect(SERVER.url.replace("rehearse:" + pgserver.PASSWORD, "odd:" + urllib.parse.quote(password)))
+                self.assertEqual(c.query("SELECT current_user").rows, [["odd"]], (kept, password))
+                c.close()
+
     def test_each_query_is_one_trip_that_never_waits(self):
         """Sent in pieces, every query waited about 40 ms for nothing, so 50 waiting changes took seconds."""
         real, sent = self.db.sock, []
@@ -271,6 +525,8 @@ class Client(PostgresCase):
             c = self.connect(more)
             self.assertEqual((c.query("SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()").rows, c.bound), ([[encrypted]], bound), more)
         self.assertTrue(self.connect("", PGSSLMODE="require", PGCHANNELBINDING="require").bound)
+        for more, env in (("options=-c%20statement_timeout%3D1234", {}), ("", {"PGOPTIONS": "-c statement_timeout=1234"})):
+            self.assertEqual(self.connect(more, **env).query("SHOW statement_timeout").rows, [["1234ms"]])
         for more, why in (("sslmode=disable&channel_binding=require", "needs a server that offers it, over TLS"), ("sslmode=verify-full", "certificate"),
                           ("sslmode=verify-full&sslrootcert=system", "certificate"), ("password=wrong", "password authentication failed")):
             url = SERVER.url.replace("127.0.0.1", "localhost") + "?" + more
@@ -300,11 +556,7 @@ class Client(PostgresCase):
         for key, sign, name in ((["rsa:2048"], ["-sha256"], "sha256"), (["rsa:2048"], ["-sha512"], "sha512"), (["rsa:2048"], ["-sha384", "-sigopt", "rsa_padding_mode:pss"], "sha384"),
                                 (["ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"], ["-sha256"], "sha256"), (["ec", "-pkeyopt", "ec_paramgen_curve:secp384r1"], ["-sha384"], "sha384"),
                                 (["ed25519"], [], None)):
-            out = os.path.join(self.tmp, "c.der")
-            made = subprocess.run(["openssl", "req", "-new", "-x509", "-nodes", "-days", "2", "-subj", "/CN=x", "-newkey"] + key + sign + [
-                "-keyout", os.path.join(self.tmp, "k.pem"), "-outform", "DER", "-out", out], capture_output=True, text=True)
-            self.assertEqual(made.returncode, 0, made.stderr)
-            with open(out, "rb") as f:
+            with open(self.certificate("c.der", "-outform", "DER", "-newkey", *key, *sign), "rb") as f:
                 self.assertEqual(pg.signature_hash(f.read()), name, (key, sign))
         self.assertIsNone(pg.signature_hash(b"\x30\x82"))
 
@@ -318,7 +570,6 @@ class ThePlan(PostgresCase):
         env.update(more)
         if plan != "free":
             import hashlib
-            import time
             os.makedirs(home)
             with open(os.path.join(home, "key.json"), "w", encoding="utf-8") as f:
                 json.dump({"key": "T", "mark": hashlib.sha256(b"rehearse key T").hexdigest()[:16], "plan": plan, "checked": time.time()}, f)
@@ -357,13 +608,14 @@ class OnPullRequests(GitHubFlow):
         table = "live_" + uuid.uuid4().hex[:8]
         db = pg.connect(SERVER.url)
         self.addCleanup(db.close)
-        db.simple("CREATE TABLE %s (id serial PRIMARY KEY, status text); INSERT INTO %s (status) VALUES ('open')" % (table, table))
+        db.simple("CREATE TABLE %s (id serial PRIMARY KEY, status text, who text); INSERT INTO %s (status, who) VALUES ('open', 'Somebody Private')" % (table, table))
         self.addCleanup(db.simple, "DROP TABLE " + table)
         self.fake.private = True
         ws = os.path.join(self.tmp, "agent-pg")
         git(self.tmp, "clone", "-q", "-b", "feature", self.remote, ws)
         s = Session(home=os.path.join(self.tmp, "home"), workspace=ws, database=SERVER.url, start_review=False, watch_outside=False, log=lambda m: None)
-        for name, args in (("sql", {"sql": "SELECT status FROM %s" % table}), ("sql", {"sql": "UPDATE %s SET status = 'refunded' WHERE id = 1" % table})):
+        for name, args in (("sql", {"sql": "SELECT status, who FROM %s" % table}), ("sql", {"sql": "UPDATE %s SET status = 'refunded' WHERE id = 1" % table}),
+                           ("sql", {"sql": "SELECT who, status FROM %s" % table})):
             out = s.call(name, args)
             self.assertFalse(out.get("isError"), out)
         ctx = github.Context(self.env(ws, "pull_request", {"pull_request": {"number": 7}}, REHEARSE_SESSION=s.dir))
@@ -371,18 +623,53 @@ class OnPullRequests(GitHubFlow):
             os.environ.pop("PGPASSWORD", None)
             self.assertEqual(github.publish(ctx), 0)  # this step has no password, and says nothing about what it can't see
         body = self.fake.changeset_comment()["body"]
-        for no in ("Something changed", "can't be reached", "Checked:"):
+        for no in ("Something changed", "can't be reached", "Checked:", "Somebody Private"):
             self.assertNotIn(no, body)
         for folder, _, names in os.walk(os.path.join(ws, ".rehearse")):
             for name in names:
                 with open(os.path.join(folder, name), "rb") as f:
-                    self.assertNotIn(pgserver.PASSWORD.encode(), f.read(), name)
+                    kept = f.read()
+                self.assertNotIn(pgserver.PASSWORD.encode(), kept, name)
+                self.assertNotIn(b"Somebody Private", kept, name)  # what the agent read stays out of the repository
         self.fake.licences["pro-key"] = {github.BENEFITS["pro"]}
         for key, url, code, said in (("", SERVER.url, 1, "has no licence key"), ("pro-key", None, 1, "give the approval workflow this same URL with its password"),
                                      ("pro-key", SERVER.url, 0, "Applied #1")):
             self.assertEqual(self.say("/rehearse apply", key, url), code, self.fake.comments[7][-1]["body"])
             self.assertIn(said, self.fake.comments[7][-1]["body"])
             self.assertEqual(db.query("SELECT status FROM %s" % table).rows, [["open" if code else "refunded"]])
+
+    def test_a_run_that_was_cut_off_while_the_database_committed(self):
+        """The next run asks the database what became of it."""
+        if not (SERVER and SERVER.url):
+            self.skipTest("no Postgres to test with")
+        table = "cut_" + uuid.uuid4().hex[:8]
+        db = pg.connect(SERVER.url)
+        self.addCleanup(db.close)
+        db.simple("CREATE TABLE %s (id serial PRIMARY KEY, status text)" % table)
+        self.addCleanup(db.simple, "DROP TABLE " + table)
+        ws = os.path.join(self.tmp, "agent-cut")
+        git(self.tmp, "clone", "-q", "-b", "feature", self.remote, ws)
+        s = Session(home=os.path.join(self.tmp, "home"), workspace=ws, database=SERVER.url, start_review=False, watch_outside=False, log=lambda m: None)
+        new = json.loads(s.call("sql", {"sql": "INSERT INTO %s (status) VALUES ('open') RETURNING id" % table})["content"][0]["text"].split("\n")[0])["rows"][0][0]
+        s.call("write_file", {"path": "made.txt", "content": "order %s\n" % new})
+        self.assertEqual(github.publish(github.Context(self.env(ws, "pull_request", {"pull_request": {"number": 7}}, REHEARSE_SESSION=s.dir))), 0)
+        real = pg.Connection.simple
+
+        def killed(c, sql):
+            said = real(c, sql)
+            if sql == "COMMIT":
+                c.sock.close()
+                raise KeyboardInterrupt
+            return said
+        with mock.patch.object(pg.Connection, "simple", killed), self.assertRaises(KeyboardInterrupt):
+            self.say("/rehearse apply", url=SERVER.url)
+        with mock.patch.object(github, "_under_way", lambda cdir: False):  # later on
+            self.assertEqual(self.say("/rehearse check", url=SERVER.url), 0)
+            self.assertIn("✅", self.fake.changeset_comment()["body"])
+            self.assertEqual(self.say("/rehearse apply", url=SERVER.url), 0, self.fake.comments[7][-1]["body"])
+        rows = db.query("SELECT id, status FROM %s" % table).rows
+        self.assertEqual([r[1] for r in rows], ["open"])
+        self.assertEqual(git(self.tmp, "--git-dir", self.remote, "show", "feature:made.txt").strip(), "order %d" % rows[0][0])
 
     def say(self, text, key="pro-key", url=None, **env):
         """Alice comments this, and the approval workflow runs with this database."""

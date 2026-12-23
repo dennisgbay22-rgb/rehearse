@@ -58,6 +58,10 @@ def _covered(database):
     """This database URL, once this computer's plan covers it."""
     if database and database.split("://", 1)[0].lower() in plugins.POSTGRES:
         _needs("postgres", wait=False)
+        try:
+            strip_password(database)
+        except ValueError as e:
+            raise SystemExit("rehearse: %s" % e)
     return database
 
 

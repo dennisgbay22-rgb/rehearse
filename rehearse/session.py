@@ -106,6 +106,14 @@ def workflow_run(environ=None):
     return ".".join(env.get(k) or "" for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB")) if env.get("GITHUB_RUN_ID") else None
 
 
+def _same_database(url, shown):
+    """Whether this URL, with its password, is the database that a session names without one."""
+    try:
+        return strip_password(url) == shown
+    except ValueError:
+        return False
+
+
 def _origin(url):
     p = urllib.parse.urlsplit(url)
     return (p.scheme.lower(), (p.hostname or "").lower(), p.port)
@@ -148,9 +156,14 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
             if not os.path.isdir(root):
                 raise SystemExit("rehearse: the workspace %s is not a directory" % root)
             db = os.path.abspath(sqlite) if sqlite else None
+            if database and "://" not in database and re.search(r"\b(host|dbname|password)\s*=", database):
+                raise SystemExit("rehearse: give the database as a URL, such as postgres://user@db.example.com/shop")
             if database and (database.lower().startswith("sqlite:") or "://" not in database):
                 db, database = os.path.abspath(_sqlite_path(database)), None
-            shown = strip_password(database) if database else None
+            try:
+                shown = strip_password(database) if database else None
+            except ValueError as e:
+                raise SystemExit("rehearse: %s" % e)
             ups = {k: list(v) for k, v in (upstreams or {}).items()}
             found = None if new else self._find_resumable(root, db, ups, shown)
             if found:
@@ -201,6 +214,8 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
         events.emit("session.started", session=self.state["session"], workspace=self.root,
                     database=self.sqlite or self.database, version=__version__,
                     review=self.review.url.split("?")[0] if self.review else None)
+        with self.lock:
+            self._ask_database()
 
     # plans
 
@@ -221,7 +236,7 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
     def _database_address(self, given):
         """The database's URL as it was given, with its password. The session's own has none."""
         for url in (given, os.environ.get("REHEARSE_DATABASE")):
-            if url and strip_password(url) == self.database:
+            if url and _same_database(url, self.database):
                 return url
         return self.database
 

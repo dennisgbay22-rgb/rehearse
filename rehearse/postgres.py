@@ -14,8 +14,8 @@ import re
 import time
 
 from . import pg
-from .core import (PENDING, ROWS_KEEP, ToolError, Unresolved, as_text, comment_end, fill_sql, lookup, new_token, read_rows,
-                   refs_in, rows_hash, split_ref, sql_parts)
+from .core import (PENDING, ROWS_KEEP, NoAnswer, ToolError, Unresolved, as_text, comment_end, fill_sql, lookup, new_token,
+                   read_rows, refs_in, rows_hash, split_ref, sql_parts)
 
 TRANSACTION = {"begin", "commit", "end", "rollback", "abort", "savepoint", "release", "start transaction", "prepare transaction"}
 REFUSED = {"copy", "listen", "notify", "unlisten", "vacuum", "cluster", "checkpoint", "discard", "reset", "set", "lock", "load", "prepare",
@@ -34,11 +34,14 @@ OUTSIDE_RE = re.compile(  # what acts at once, whatever becomes of the transacti
     r"(?<!\bnet\.)http_(?:get|post|put|patch|delete|head)|http(?=\"?\s*\(\s*(?:\(|row\b))|query_export_to_s3|(?<=\baws_lambda\.)invoke)"
     r"\"?\s*\(|\bcopy\b[^;]*\bto\s+(program)\b", re.I)
 READ_FIRST = re.compile(r"(\(\s*)*(select|with|values|table|show|explain)\b", re.I)
-WRITES_INSIDE = re.compile(r"\b(insert\s+into|update\s+\S+\s+set|delete\s+from|merge\s+into)\b", re.I)
+WRITES_INSIDE = re.compile(r"\b(insert\s+into|update\s+(only\s+)?\S+(\s+(as\s+)?\S+)?\s+set|delete\s+from|merge\s+into)\b", re.I)
+LOCKS = re.compile(r"\bfor\s+(no\s+key\s+update|update|key\s+share|share)\b", re.I)
 NOT_GIVEN = "give the approval workflow this same URL with its password, from a secret, in `database`"
 PLAIN = "; SET LOCAL standard_conforming_strings = on"  # so that a backslash in a text is only a backslash
-REHEARSAL_SETTINGS = "SET LOCAL statement_timeout = '30s'; SET LOCAL lock_timeout = '5s'" + PLAIN
-APPLY_SETTINGS = "SET LOCAL statement_timeout = '300s'; SET LOCAL lock_timeout = '30s'" + PLAIN
+# if this computer disappears in the middle, the database notices soon, and lets go of what the transaction holds
+WATCHED = "; SET LOCAL tcp_keepalives_idle = 30; SET LOCAL tcp_keepalives_interval = 10; SET LOCAL idle_in_transaction_session_timeout = "
+REHEARSAL_SETTINGS = "SET LOCAL statement_timeout = '30s'; SET LOCAL lock_timeout = '5s'" + PLAIN + WATCHED + "'60s'"
+APPLY_SETTINGS = "SET LOCAL statement_timeout = '300s'; SET LOCAL lock_timeout = '30s'" + PLAIN + WATCHED + "'900s'"
 
 
 def _begins(sql):
@@ -78,6 +81,8 @@ def first_words(sql):
 
 def refused(sql):
     """Why a statement can't be let through, or None: what ends the transaction it is tried in, or acts outside it."""
+    if "\0" in sql:
+        return "Postgres can't take a text with a NUL character in it."
     one, two = first_words(sql)
     if one in TRANSACTION or two in TRANSACTION:
         return ("Transaction statements are not needed here: every change is staged, and the database's changes are applied together as "
@@ -148,7 +153,7 @@ class PostgresBackend:
         conn = self._connect()
         try:
             # any other statement is tried as a query first, and each one that isn't leaves an error in the server's log
-            kind, res = ("write", None) if first_words(sql)[0] in WRITES else self._classify(conn, sql, params, not_real)
+            kind, res = ("write", None) if first_words(sql)[0] in WRITES else self._classify(conn, sql, params, not_real or staged)
             if kind == "read" and res is None and unresolved:
                 raise ToolError("This query uses %s, which doesn't exist until its change is applied, so it can't "
                                 "be run yet." % ", ".join(sorted(unresolved)))
@@ -211,20 +216,25 @@ class PostgresBackend:
                 out.add(ref)
         return out
 
-    def _classify(self, conn, sql, params, unresolved):
-        """Read or write: a statement that runs in a read-only transaction is a read."""
+    def _classify(self, conn, sql, params, later):
+        """Read or write: a statement that runs in a read-only transaction is a read. later: something that it may need is only
+        there in the rehearsal (a placeholder, a table that is staged), so an error here doesn't say that it's wrong."""
+        plain = without_comments(sql)
+        only_reads = READ_FIRST.match(plain[_begins(plain):]) and not WRITES_INSIDE.search(plain)
         conn.simple("BEGIN READ ONLY; " + REHEARSAL_SETTINGS)
         try:
             return "read", conn.query(sql, params)
         except pg.PgError as e:
             if e.code == "25006":
+                if "SELECT FOR" in str(e) and LOCKS.search(plain) and only_reads:
+                    raise ToolError("Leave out FOR UPDATE and FOR SHARE: a rehearsal keeps no locks, and approval checks again that the "
+                                    "rows are still as you read them.")
                 return "write", None
-            if unresolved and (e.code.startswith("22") or e.code.startswith("42")):
-                begun = sql[_begins(sql):]
-                return ("read" if READ_FIRST.match(begun) and not WRITES_INSIDE.search(begun) else "write"), None
+            if later and (e.code.startswith("22") or e.code.startswith("42")):
+                return ("read" if only_reads else "write"), None
             raise ToolError("SQL error: %s" % e)
         finally:
-            conn.simple("ROLLBACK")
+            conn.end()
 
     def _rehearse(self, conn, staged, sql, params):
         """Run the staged writes and then this statement in a transaction, and roll it all back."""
@@ -253,7 +263,7 @@ class PostgresBackend:
                                 "changed for real.")
             return res, bindings
         finally:
-            conn.simple("ROLLBACK")
+            conn.end()
 
     def _fill(self, stmt, bindings, resolve=None):
         resolve = resolve or self.s.resolver()
@@ -274,6 +284,7 @@ class PostgresBackend:
             return None, [{"message": "The database can't be reached (%s): %s" % (self.shown, e), "setup": self.url is None}], True
         try:
             conn.simple("BEGIN ISOLATION LEVEL REPEATABLE READ; " + APPLY_SETTINGS)
+            conn.sock.settimeout(330)  # longer than the database itself allows a statement
         except pg.PgError as e:
             conn.close()
             return None, [{"message": "The database won't start a transaction: %s" % e}], True
@@ -321,13 +332,30 @@ class PostgresBackend:
             return None, issues, fatal
         return tx, issues, False
 
+    def outcome(self, number, waits=(0,)):
+        """What became of a transaction: "committed", "aborted", "in progress", or None if the database can't say."""
+        said = None
+        for wait in waits:  # it may be starting again
+            time.sleep(wait)
+            try:
+                conn = self._open()
+                try:
+                    said = conn.query("SELECT txid_status($1::bigint)", [number]).rows[0][0]
+                finally:
+                    conn.close()
+            except (OSError, pg.PgError):
+                continue
+            if said != "in progress":
+                break
+        return said
+
     def recheck(self, r):
         try:
             conn = self._open()
             try:
                 conn.simple("BEGIN READ ONLY; " + REHEARSAL_SETTINGS)
                 _, rows, digest, n = read_rows(conn.query(r["sql"], r["params"]))
-                conn.simple("ROLLBACK")
+                conn.end()
             finally:
                 conn.close()
         except Exception as e:  # noqa: BLE001
@@ -345,7 +373,7 @@ class PostgresBackend:
         try:
             conn.simple("BEGIN READ ONLY")
             _, rows, digest, n = read_rows(conn.query(r["sql"], r["params"]))
-            conn.simple("ROLLBACK")
+            conn.end()
         finally:
             conn.close()
         r.update(rows_hash=digest, nrows=n, rows=rows[:50])
@@ -361,8 +389,27 @@ class Transaction:
         self.conn, self.bindings = conn, {}
 
     def execute(self, sql):
-        if self.conn is not None:
-            self.conn.simple(sql)
+        if self.conn is None or self.conn.sock is None:
+            if sql == "COMMIT":
+                raise pg.PgError({"M": "the connection had broken before"})
+            return
+        try:
+            said = self.conn.simple(sql)
+        except pg.PgError as e:
+            if sql == "COMMIT" and e.over:
+                raise NoAnswer(str(e))
+            raise
+        if sql == "COMMIT" and said != "COMMIT":
+            raise pg.PgError({"M": "it answered %s" % said})
+
+    def number(self):
+        """The transaction's number, by which the database can say afterwards whether it happened."""
+        self.conn.simple("SAVEPOINT rehearse")
+        try:
+            return self.conn.query("SELECT txid_current()").rows[0][0]
+        except pg.PgError:  # not quite Postgres
+            self.conn.simple("ROLLBACK TO SAVEPOINT rehearse")
+            return None
 
     def close(self):
         if self.conn is not None:

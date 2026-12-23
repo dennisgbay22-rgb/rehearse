@@ -121,15 +121,19 @@ class Undoing:
             self.save()
             return {"kept": True}
 
-    def undo(self, ids, actor=None):
-        """Take these back, the latest first. Stops at the first that doesn't work."""
+    def undo(self, ids, actor=None, possible=False):
+        """Take these back, the latest first. Stops at the first that doesn't work. With possible=True, what can't be taken back
+        stays as it is, and the rest is taken back all the same."""
         plans.require(self.tier(), "undo", self.on_github)
         with self.lock, events.acting(actor or events.current() or events.person()):
-            report = {"undone": [], "stopped": None}
+            report = {"undone": [], "stopped": None, **({"left": []} if possible else {})}
             for u in sorted((self.units[i] for i in ids if i in self.units), key=lambda x: (x.get("applied_at") or 0, x["n"]),
                             reverse=True):
                 plan = self.undo_plan(u)
                 if plan is None or plan.get("undone"):
+                    continue
+                if possible and plan.get("why"):
+                    report["left"].append({"id": u["id"], "n": u["n"], "why": plan["why"]})
                     continue
                 error = plan.get("why") or self._undo_one(u)
                 if error:

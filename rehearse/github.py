@@ -860,7 +860,7 @@ def _details(u, resolved, starts):
     if u["kind"] != "file" and back.get("can"):
         out.append("`/rehearse undo %d` would take it back: %s." % (u["n"], _code(back.get("how") or back.get("what") or "")))
     elif back.get("why"):
-        out.append("It can't be undone afterwards: %s." % _plain(back["why"].rstrip(".")))
+        out.append("It can't be undone%s: %s." % (" afterwards" if u["status"] in PENDING else "", _plain(back["why"].rstrip("."))))
     filled = sorted({r for r in refs_in(d) if r in resolved})
     if filled:
         out.append("Placeholders filled in: " + ", ".join("%s = %s" % (_code(r), _code(_short(resolved[r], 80)))
@@ -1840,21 +1840,29 @@ def _command(ctx, n, cmd, actor, comment_id):
         done = {k: u for k, u in by_n.items() if u["status"] == APPLIED and not u.get("undone")}
         nums = list(done) if cmd["all"] else [k for k in cmd["numbers"] if k in done]
         if not nums:
-            raise Refusal("Say which changes that happened to undo, such as `/rehearse undo 2`, or `/rehearse undo "
-                          "all`.")
+            already = [k for k in (sorted(by_n) if cmd["all"] else cmd["numbers"]) if k in by_n and by_n[k].get("undone")]
+            if already:
+                raise Refusal("%s %s undone already." % (_names(already), "was" if len(already) == 1 else "were"))
+            raise Refusal("Nothing here has happened yet, so there is nothing to undo." if cmd["all"] else
+                          "Say which changes that happened to undo, such as `/rehearse undo 2`, or `/rehearse undo all`.")
         session.live = True
-        out = session.undo([done[k]["id"] for k in nums])
+        out = session.undo([done[k]["id"] for k in nums], possible=bool(cmd["all"]))
         session.live = False
         session.state.pop("round", None)
         session.save()
         undid = _names([session.units[i]["n"] for i in out["undone"]])
         session.record("Rehearse: undid %s (by %s)" % (undid or "nothing", actor))
         show()
-        said = ["↩️ Undid %s." % undid] if undid else []
+        said, left = ["↩️ Undid %s." % undid] if undid else [], {}
         if out["stopped"]:
             said.append("⛔ #%d can't be undone here: %s." % (out["stopped"]["n"], _plain(out["stopped"]["error"].rstrip("."))))
-        _reply(ctx, n, "\n".join(said), comment_id, "confused" if out["stopped"] else "rocket")
-        return 1 if out["stopped"] else 0
+        for x in out.get("left") or []:
+            left.setdefault(x["why"].rstrip("."), []).append(x["n"])
+        said += ["%s %s as %s: %s." % (_names(sorted(ns)), *(("stays", "it is") if len(ns) == 1 else ("stay", "they are")), _plain(why))
+                 for why, ns in sorted(left.items(), key=lambda x: min(x[1]))]
+        worked = bool(undid) and not out["stopped"]
+        _reply(ctx, n, "\n".join(said), comment_id, "rocket" if worked else "confused")
+        return 0 if worked else 1
     current, held = ticks(comment["body"]), {}
     if cmd["numbers"] or cmd["all"]:  # these, and whatever they use
         ids, todo = set(), [pending[k]["id"] for k in (cmd["numbers"] or pending) if k in pending]
@@ -1927,7 +1935,8 @@ def _command(ctx, n, cmd, actor, comment_id):
             receipt.append("%s #%d %s: %s" % (EMOJI.get(u["status"], ""), u["n"], _plain(_short(session._title(u), 200)), u["status"]))
     receipt.append("Applied by @%s on %s%s." % (actor or "a merge", _now().replace("T", " ").replace("Z", " UTC"),
                                                 (" ([run](%s))" % ctx.run_url) if ctx.run_url else ""))
-    session.record("Rehearse: applied %s (by %s)" % (names(report["applied"]) or "nothing", actor or "merge"))
+    really = [i for i in report["applied"] if session.units[i]["status"] == APPLIED]  # without those whose condition didn't hold
+    session.record("Rehearse: applied %s (by %s)" % (names(really) or "nothing", actor or "merge"))
     show(receipt=receipt, checks=report["problems"])
     sha_ = head_sha(ctx)
     if report["problems"]:

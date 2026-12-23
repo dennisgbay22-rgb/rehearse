@@ -6,4 +6,4 @@ reviews one changeset and approves it, and only then does it happen for real: ex
 that the world has not changed underneath it.
 """
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"

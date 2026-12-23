@@ -203,7 +203,10 @@ class Connection:
 
     def _here(self):
         """Whether the server is on this computer, so that nothing goes over a network."""
-        return self.sock.family not in (socket.AF_INET, socket.AF_INET6) or self.sock.getpeername()[0].startswith(("127.", "::1", "::ffff:127."))
+        if self.sock.family not in (socket.AF_INET, socket.AF_INET6):
+            return True
+        address = self.sock.getpeername()[0]
+        return address == "::1" or address.startswith(("127.", "::ffff:127."))
 
     def _certificate_hash(self):
         """What stands for the server's certificate when a sign-in is tied to the TLS connection, or None without TLS."""

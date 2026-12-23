@@ -1718,6 +1718,10 @@ def command(ctx, n, cmd, actor, comment_id):
                     actor=who)
         _reply(ctx, n, str(e), comment_id, "confused")
         return 1
+    except SystemExit as e:  # what stops Rehearse on a computer too, such as a database that no plugin here knows
+        why = re.sub(r"\Arehearse: ", "", str(e))
+        ctx.say(why)
+        return _stopped(ctx, n, _plain(why)[:500], comment_id)
     except Exception as e:  # noqa: BLE001 - such as a changeset that was broken in the branch: a person has to know
         traceback.print_exc()
         return _stopped(ctx, n, _plain("%s: %s" % (type(e).__name__, e))[:500], comment_id)

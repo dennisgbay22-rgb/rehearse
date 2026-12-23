@@ -631,6 +631,7 @@ class OnPullRequests(GitHubFlow):
                 ("a content from outside", unit(final_blob="../../../../elsewhere.txt"), None, "is not the name of a stored content"),
                 ("a file outside", unit(path="../out.txt"), None, "outside the workspace"), ("Git's own settings", unit(path=".git/config"), None, "belongs to Git itself"),
                 ("another folder", lambda s: s.update(workspace=".."), None, "outside the repository"),
+                ("a database that needs a plugin here", lambda s: s.update(database="mysql://db/shop"), None, "This run stopped: mysql databases need a plugin"),
                 ("a placeholder that hides what follows", lambda s: s["units"]["u1"].update(token="rh-aaaaaaaa` <!--"), None, "isn't one that Rehearse wrote"),
                 ("two changes with one number", lambda s: s["units"]["u5"].update(n=6), None, "isn't one that Rehearse wrote"),
                 ("a link", None, {"receipt.txt": lambda p: (os.path.exists(p) and os.unlink(p), os.symlink(secret, p))}, "holds a link")):

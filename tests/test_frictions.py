@@ -145,9 +145,9 @@ class OutsideChanges(RehearseCase):
     def test_changes_made_around_rehearse_are_shown(self):
         self._baseline()
         time.sleep(0.01)
-        with open(os.path.join(self.ws, "notes.txt"), "a") as f:
+        with open(os.path.join(self.ws, "notes.txt"), "a", encoding="utf-8") as f:
             f.write("written by the agent's own tool\n")
-        with open(os.path.join(self.ws, "new.py"), "w") as f:
+        with open(os.path.join(self.ws, "new.py"), "w", encoding="utf-8") as f:
             f.write("print('hi')\n")
         self.ok("write_file", path="staged.txt", content="through Rehearse\n")
         self.assertIn("2 file(s) changed outside it", self.ok("rehearse_status"))
@@ -163,28 +163,28 @@ class Setup(unittest.TestCase):
         import tempfile
         tmp = tempfile.mkdtemp()
         os.makedirs(os.path.join(tmp, ".claude"))
-        with open(os.path.join(tmp, ".claude", "settings.json"), "w") as f:
+        with open(os.path.join(tmp, ".claude", "settings.json"), "w", encoding="utf-8") as f:
             json.dump({"permissions": {"deny": ["Read(./.env)"]}, "model": "opus"}, f)
         env = dict(os.environ, PYTHONPATH=ROOT, HOME=tmp)
         run = lambda *a: subprocess.run([sys.executable, "-m", "rehearse", "setup"] + list(a), env=env,
                                         capture_output=True, text=True, check=True).stdout
         out = run("claude-code", "--dir", tmp, "--sqlite", "app.db")
         self.assertIn("approve the rehearse server", out)
-        with open(os.path.join(tmp, ".mcp.json")) as f:
+        with open(os.path.join(tmp, ".mcp.json"), encoding="utf-8") as f:
             self.assertEqual(json.load(f)["mcpServers"]["rehearse"],
                              {"type": "stdio", "command": "rehearse", "args": ["serve", "--sqlite", "app.db"]})
-        with open(os.path.join(tmp, ".claude", "settings.json")) as f:
+        with open(os.path.join(tmp, ".claude", "settings.json"), encoding="utf-8") as f:
             st = json.load(f)
         self.assertEqual(st["model"], "opus")
         self.assertEqual(st["permissions"]["deny"], ["Read(./.env)", "Edit", "Write", "MultiEdit", "NotebookEdit",
                                                      "Bash"])
         self.assertEqual(st["permissions"]["allow"], ["mcp__rehearse"])
         run("claude-code", "--dir", tmp)
-        with open(os.path.join(tmp, ".claude", "settings.json")) as f:
+        with open(os.path.join(tmp, ".claude", "settings.json"), encoding="utf-8") as f:
             self.assertEqual(json.load(f)["permissions"]["deny"].count("Bash"), 1)
         if sys.platform.startswith("linux"):
             run("claude-desktop", "--dir", tmp)
-            with open(os.path.join(tmp, ".config", "Claude", "claude_desktop_config.json")) as f:
+            with open(os.path.join(tmp, ".config", "Claude", "claude_desktop_config.json"), encoding="utf-8") as f:
                 entry = json.load(f)["mcpServers"]["rehearse"]
             self.assertEqual(entry["args"][:4], ["-m", "rehearse", "serve", "--workspace"])
 

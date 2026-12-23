@@ -156,6 +156,8 @@ def try_the_demo(exe, base, env):
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):  # a Windows log can't show every folder name: escape, don't crash
+        stream.reconfigure(errors="backslashreplace")
     exe = shutil.which("rehearse")
     if not exe:
         print("`rehearse` is not on PATH: the install didn't put it where a client's shell would find it.")

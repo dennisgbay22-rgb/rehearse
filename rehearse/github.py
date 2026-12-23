@@ -185,7 +185,7 @@ def _git(ctx, *args, check=True):
     if ctx.token and ctx.remote.startswith("http"):
         auth = base64.b64encode(("x-access-token:" + ctx.token).encode("utf-8")).decode("ascii")
         cmd += ["-c", "http.%s/.extraheader=AUTHORIZATION: basic %s" % (ctx.server, auth)]
-    r = subprocess.run(cmd + list(args), cwd=ctx.root, capture_output=True, text=True)
+    r = subprocess.run(cmd + list(args), cwd=ctx.root, capture_output=True, encoding="utf-8", errors="replace")
     if check and r.returncode != 0:
         raise GitHubError("git %s failed: %s" % (args[0], (r.stderr or r.stdout).strip()[-400:]))
     return r
@@ -1108,7 +1108,7 @@ def demo_agent(ctx):
     finally:
         client.close()
     session_dir = _latest_session(home)
-    with open(os.path.join(session_dir, "demo.json"), "w") as f:
+    with open(os.path.join(session_dir, "demo.json"), "w", encoding="utf-8") as f:
         json.dump({"helpdesk_port": 8765, "email_dir": "demo/outbox"}, f)
     os.environ["REHEARSE_EMAIL_DIR"] = os.path.join(ctx.root, "demo", "outbox")  # as the apply will have it
     return publish(ctx, session_dir)

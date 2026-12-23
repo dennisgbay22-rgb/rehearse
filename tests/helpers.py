@@ -171,7 +171,7 @@ class RehearseCase(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="rehearse-test-")
         self.ws = os.path.join(self.tmp, "ws")
         os.makedirs(self.ws)
-        with open(os.path.join(self.ws, "notes.txt"), "w", newline="\n") as f:
+        with open(os.path.join(self.ws, "notes.txt"), "w", newline="\n", encoding="utf-8") as f:
             f.write("line one\nline two\n")
         self.db = os.path.join(self.ws, "shop.db")
         conn = sqlite3.connect(self.db)
@@ -206,7 +206,7 @@ class RehearseCase(unittest.TestCase):
         self.client.start()
         for _ in range(100):
             try:
-                with open(os.path.join(self.home, "current.json")) as f:
+                with open(os.path.join(self.home, "current.json"), encoding="utf-8") as f:
                     self.info = json.load(f)
                 if self.info["pid"] == self.client.proc.pid:
                     return
@@ -277,7 +277,7 @@ class RehearseCase(unittest.TestCase):
 
     def upstream_calls(self, name=None):
         try:
-            with open(self.uplog) as f:
+            with open(self.uplog, encoding="utf-8") as f:
                 calls = [json.loads(x) for x in f]
         except OSError:
             return []

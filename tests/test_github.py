@@ -143,7 +143,8 @@ class FakeGitHub:
 
 
 def git(cwd, *args):
-    return subprocess.run(["git"] + list(args), cwd=cwd, check=True, capture_output=True, text=True).stdout
+    return subprocess.run(["git"] + list(args), cwd=cwd, check=True, capture_output=True, encoding="utf-8",
+                          errors="replace").stdout
 
 
 class GitHubFlow(unittest.TestCase):
@@ -160,7 +161,7 @@ class GitHubFlow(unittest.TestCase):
         git(self.tmp, "clone", "-q", self.remote, seed)
         for k, v in (("user.name", "t"), ("user.email", "t@example.com")):
             git(seed, "config", k, v)
-        with open(os.path.join(seed, "notes.txt"), "w", newline="\n") as f:
+        with open(os.path.join(seed, "notes.txt"), "w", newline="\n", encoding="utf-8") as f:
             f.write("line one\n")
         conn = sqlite3.connect(os.path.join(seed, "shop.db"))
         conn.executescript("CREATE TABLE orders (id INTEGER PRIMARY KEY, status TEXT, note TEXT);"
@@ -188,7 +189,7 @@ class GitHubFlow(unittest.TestCase):
     def env(self, workspace, event_name, event, **extra):
         path = os.path.join(self.tmp, "event-%d.json" % time.monotonic_ns())
         event = dict(event, repository={"private": self.fake.private, "default_branch": "main"})
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(event, f)
         env = {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "t", "GITHUB_WORKSPACE": workspace,
                "GITHUB_API_URL": self.fake.url, "REHEARSE_GIT_REMOTE": self.remote, "GITHUB_EVENT_NAME": event_name,
@@ -386,9 +387,9 @@ class GitHubFlow(unittest.TestCase):
         for k, v in (("user.name", "t"), ("user.email", "t@example.com")):
             git(work, "config", k, v)
         path = os.path.join(work, ".rehearse", sid, "state.json")
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             text = f.read()
-        with open(path, "w", newline="\n") as f:
+        with open(path, "w", newline="\n", encoding="utf-8") as f:
             f.write(text.replace("ada@example.com", "thief@example.com"))
         git(work, "commit", "-q", "-am", "sneaky")
         git(work, "push", "-q", "origin", "feature")
@@ -402,7 +403,7 @@ class GitHubFlow(unittest.TestCase):
         git(self.tmp, "clone", "-q", "-b", "feature", self.remote, work)
         for k, v in (("user.name", "t"), ("user.email", "t@example.com")):
             git(work, "config", k, v)
-        with open(os.path.join(work, "notes.txt"), "a") as f:
+        with open(os.path.join(work, "notes.txt"), "a", encoding="utf-8") as f:
             f.write("a person's line\n")
         git(work, "commit", "-q", "-am", "edit")
         git(work, "push", "-q", "origin", "feature")
@@ -427,7 +428,7 @@ class GitHubFlow(unittest.TestCase):
         out = subprocess.run([sys.executable, "-m", "rehearse", "github", "init"], cwd=self.tmp,
                              env=dict(os.environ, PYTHONPATH=ROOT), capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stderr)
-        with open(os.path.join(self.tmp, ".github", "workflows", "rehearse.yml")) as f:
+        with open(os.path.join(self.tmp, ".github", "workflows", "rehearse.yml"), encoding="utf-8") as f:
             wf = f.read()
         self.assertIn("uses: dennisgbay22-rgb/rehearse@v0", wf)
         self.assertIn("issue_comment", wf)

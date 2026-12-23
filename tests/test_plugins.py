@@ -25,7 +25,7 @@ class PluginCase(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="rehearse-plugins-")
         self.ws = os.path.join(self.tmp, "ws")
         os.makedirs(self.ws)
-        with open(os.path.join(self.ws, "a.txt"), "w", newline="\n") as f:
+        with open(os.path.join(self.ws, "a.txt"), "w", newline="\n", encoding="utf-8") as f:
             f.write("one\n")
         self.env = dict(os.environ, REHEARSE_PLUGINS="dummy_plugin")
         os.environ["REHEARSE_PLUGINS"] = "dummy_plugin"
@@ -103,7 +103,7 @@ class Databases(PluginCase):
         self.assertEqual(s.state["database"], "fake://agent@db.internal/shop")
         backend = self.dummy.FakeBackend.instances[-1]
         self.assertIn("s3cret", backend.url)  # in memory only
-        with open(os.path.join(s.dir, "state.json")) as f:
+        with open(os.path.join(s.dir, "state.json"), encoding="utf-8") as f:
             self.assertNotIn("s3cret", f.read())
         spec = next(t for t in s.tool_specs() if t["name"] == "sql")
         self.assertEqual(spec["description"], "Run SQL on the fake database.")

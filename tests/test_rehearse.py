@@ -35,7 +35,7 @@ class NothingRealUntilApproved(RehearseCase):
 
         # nothing happened for real
         self.assertFalse(os.path.exists(os.path.join(self.ws, "docs")))
-        with open(os.path.join(self.ws, "notes.txt")) as f:
+        with open(os.path.join(self.ws, "notes.txt"), encoding="utf-8") as f:
             self.assertEqual(f.read(), "line one\nline two\n")
         self.assertEqual(self.real_rows("SELECT count(*) FROM orders"), [(2,)])
         self.assertEqual(self.api.writes(), [])
@@ -74,7 +74,7 @@ class ReferencesAndOrder(RehearseCase):
         issue = self.upstream_calls("create_issue")
         self.assertEqual(issue, [{"tool": "create_issue", "args": {"title": "Refund for ticket 500",
                                                                      "body": "see http://example.test/t/500"}}])
-        with open(os.path.join(self.ws, "links.md")) as f:
+        with open(os.path.join(self.ws, "links.md"), encoding="utf-8") as f:
             self.assertEqual(f.read(), "ticket http://example.test/t/500\n"
                                        "issue https://tracker.example/issues/42 (#42, id 9042)\n")
         self.assertEqual(self.real_rows("SELECT note FROM orders WHERE id = 1"),
@@ -129,7 +129,7 @@ class TheWorldMovedMeanwhile(RehearseCase):
         self.ok("read_file", path="notes.txt")
         self.ok("edit_file", path="notes.txt", old_text="line two", new_text="line 2")
         self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={})
-        with open(os.path.join(self.ws, "notes.txt"), "w") as f:
+        with open(os.path.join(self.ws, "notes.txt"), "w", encoding="utf-8") as f:
             f.write("line one\nline two\nadded by a person\n")
         report = self.apply()
         self.assertEqual(report["applied"], [])
@@ -140,7 +140,7 @@ class TheWorldMovedMeanwhile(RehearseCase):
         self.assertEqual(self.unit(1)["status"], "conflict")
         report = self.apply(force=[1])
         self.assertEqual(report["applied"], ["u1", "u2"])
-        with open(os.path.join(self.ws, "notes.txt")) as f:
+        with open(os.path.join(self.ws, "notes.txt"), encoding="utf-8") as f:
             self.assertEqual(f.read(), "line one\nline 2\n")
 
     def test_the_database_replay_compares_every_answer(self):
@@ -233,7 +233,7 @@ class TheWorldMovedMeanwhile(RehearseCase):
     def test_a_file_the_agent_only_read_is_checked_too(self):
         self.ok("read_file", path="notes.txt")
         self.ok("send_email", to="a@example.com", subject="summary", body="two lines")
-        with open(os.path.join(self.ws, "notes.txt"), "a") as f:
+        with open(os.path.join(self.ws, "notes.txt"), "a", encoding="utf-8") as f:
             f.write("line three\n")
         drift = self.api_call("/api/check")["drift"]
         self.assertEqual(drift[0]["what"], "notes.txt")
@@ -321,11 +321,11 @@ class Persistence(RehearseCase):
                     self.fail("rehearse review showed no address within 30 seconds")
                 if line.startswith("http://"):
                     break
-            with open(os.path.join(self.home, "current.json")) as f:
+            with open(os.path.join(self.home, "current.json"), encoding="utf-8") as f:
                 self.info = json.load(f)
             self.assertEqual(self.info["pid"], proc.pid)
             self.assertEqual(self.apply()["applied"], ["u1", "u2"])
-            with open(os.path.join(self.ws, "later.txt")) as f:
+            with open(os.path.join(self.ws, "later.txt"), encoding="utf-8") as f:
                 self.assertEqual(f.read(), "written after the app closed\n")
             self.assertEqual(self.smtp.messages[0]["to"], ["b@example.com"])
         finally:
@@ -341,7 +341,7 @@ class Persistence(RehearseCase):
         self.apply()
         self.assertEqual(self.api.writes()[0]["headers"]["Authorization"], "Bearer secret-token-123")
         sdir = os.path.join(self.home, "sessions", self.changes()["session"])
-        with open(os.path.join(sdir, "state.json")) as f:
+        with open(os.path.join(sdir, "state.json"), encoding="utf-8") as f:
             self.assertNotIn("secret-token-123", f.read())
 
 

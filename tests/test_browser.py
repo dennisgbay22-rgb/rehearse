@@ -93,7 +93,7 @@ class ReviewPageInABrowser(RehearseCase):
         expect(page.locator("#note")).to_contain_text("Applied 2 changes.")
 
         # only what was ticked happened
-        with open(os.path.join(self.ws, "hello.txt")) as f:
+        with open(os.path.join(self.ws, "hello.txt"), encoding="utf-8") as f:
             self.assertEqual(f.read(), "hi\n")
         self.assertEqual(self.real_rows("SELECT status FROM orders WHERE id = 1"), [("refunded",)])
         self.assertEqual(self.api.writes(), [])
@@ -119,7 +119,7 @@ class ReviewPageInABrowser(RehearseCase):
         page = self.open()
         self.ready_to_apply(page, "Apply 1 change")
 
-        with open(os.path.join(self.ws, "notes.txt"), "w", newline="\n") as f:  # someone else edits it meanwhile
+        with open(os.path.join(self.ws, "notes.txt"), "w", newline="\n", encoding="utf-8") as f:  # someone else edits it meanwhile
             f.write("line one\nedited by someone else\n")
         page.locator("#recheck").click()
         expect(page.locator("#check")).to_contain_text("notes.txt")
@@ -131,7 +131,7 @@ class ReviewPageInABrowser(RehearseCase):
         expect(page.locator("#apply")).to_have_text("Apply anyway: 1 change")
         page.locator("#apply").click()
         expect(page.locator("#note")).to_contain_text("Applied 1 change.")
-        with open(os.path.join(self.ws, "summary.txt")) as f:
+        with open(os.path.join(self.ws, "summary.txt"), encoding="utf-8") as f:
             self.assertEqual(f.read(), "notes summarised\n")
         self.assertEqual(self.problems, [])
 

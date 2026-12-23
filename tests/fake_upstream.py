@@ -14,7 +14,7 @@ STATE = os.environ.get("FAKE_UPSTREAM_STATE")
 
 def load():
     try:
-        with open(STATE) as f:
+        with open(STATE, encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError, TypeError):
         return {"issues": {}, "comments": []}
@@ -22,13 +22,13 @@ def load():
 
 def save(st):
     if STATE:
-        with open(STATE, "w") as f:
+        with open(STATE, "w", encoding="utf-8") as f:
             json.dump(st, f)
 
 
 def log(name, args):
     if LOG:
-        with open(LOG, "a") as f:
+        with open(LOG, "a", encoding="utf-8") as f:
             f.write(json.dumps({"tool": name, "args": args}) + "\n")
 
 

@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import urllib.parse
 from http.server import BaseHTTPRequestHandler
@@ -18,7 +19,7 @@ from helpers import ROOT, FakeAPI, FakeSMTP
 
 sys.path.insert(0, ROOT)
 
-from rehearse import github  # noqa: E402
+from rehearse import github, plugins  # noqa: E402
 from rehearse.core import NoLookupHTTPServer  # noqa: E402
 from rehearse.session import Session  # noqa: E402
 
@@ -342,6 +343,73 @@ class GitHubFlow(unittest.TestCase):
         env = self.env(os.path.join(self.tmp, "licensed"), "issue_comment", ev, REHEARSE_LICENSE_KEY="good-key")
         self.assertEqual(github.run(github.Context(env)), 0)
         self.assertEqual(len([r for r in self.api.writes() if r["path"] == "/tickets"]), 1)
+
+    def apply_with(self, name, **settings):
+        """Alice comments /rehearse apply, in a run with these settings. Returns the run's exit code."""
+        c = self.fake.user_comment(7, "alice", "/rehearse apply")
+        ev = {"action": "created", "issue": {"number": 7, "pull_request": {"url": "x"}}, "comment": c,
+              "sender": {"login": "alice", "type": "User"}}
+        ws = os.path.join(self.tmp, name)
+        return github.main("run", self.env(ws, "issue_comment", ev, REHEARSE_WORKDIR=ws, **settings))
+
+    def tickets(self):
+        return len([r for r in self.api.writes() if r["path"] == "/tickets"])
+
+    def test_an_enterprise_key_works_on_private_repositories(self):
+        self.fake.private = True
+        self.fake.files[("main", ".github/rehearse.json")] = json.dumps({"required_approvals": 1})  # as Team has
+        self.fake.licences["RH-ENT-KEY"] = {"25f8a995-e970-4a57-a9db-c5b23826cd12"}  # Enterprise's benefit in Polar
+        self.publish()
+        self.assertEqual(self.apply_with("no-key"), 1)
+        self.assertEqual(self.tickets(), 0)
+        self.assertEqual(self.apply_with("enterprise", REHEARSE_LICENSE_KEY="RH-ENT-KEY"), 0,
+                         self.fake.comments[7][-1]["body"])
+        self.assertEqual(self.tickets(), 1)
+
+    def enterprise_package(self, features=("*",), problem=None):
+        """A stand-in for the Rehearse Enterprise package, which checks its signed licences itself."""
+        package, check = types.ModuleType("rehearse_enterprise"), types.ModuleType("rehearse_enterprise.licence")
+
+        class LicenceError(Exception):
+            pass
+
+        def require(feature):
+            if feature not in features:
+                raise LicenceError("doesn't include %s" % feature)
+            if problem:
+                raise LicenceError(problem)
+
+        check.LicenceError, check.require = LicenceError, require
+        check.current = lambda: types.SimpleNamespace(features=list(features))
+        package.licence, package.register = check, lambda api: None
+        for patch in (mock.patch.dict(sys.modules, {"rehearse_enterprise": package, "rehearse_enterprise.licence": check}),
+                      mock.patch.dict(os.environ, {"REHEARSE_PLUGINS": "rehearse_enterprise"})):
+            patch.start()
+            self.addCleanup(patch.stop)
+        plugins.reset()
+        self.addCleanup(plugins.reset)
+
+    def test_a_signed_enterprise_licence_needs_no_key(self):
+        """Networks without internet access have a signed licence instead of a key that Polar checks."""
+        self.fake.private, self.fake.polar_down = True, True
+        self.publish()
+        self.enterprise_package(features=("sso",))  # GitHub is in every Enterprise licence, whatever else it names
+        self.assertEqual(self.apply_with("signed", REHEARSE_LICENSE="RHL1.x.y"), 0, self.fake.comments[7][-1]["body"])
+        self.assertEqual(self.tickets(), 1)
+
+    def test_a_signed_licence_that_ended_says_so(self):
+        self.fake.private = True
+        self.publish()
+        self.enterprise_package(problem="Your Rehearse Enterprise licence ended on 2026-01-31.")
+        self.assertEqual(self.apply_with("ended", REHEARSE_LICENSE="RHL1.x.y"), 1)
+        self.assertIn("licence ended on 2026-01-31", self.fake.comments[7][-1]["body"])
+        self.assertEqual(self.tickets(), 0)
+
+    def test_a_signed_licence_without_the_enterprise_package_says_what_to_do(self):
+        self.fake.private = True
+        self.publish()
+        self.assertEqual(self.apply_with("no-package", REHEARSE_LICENSE="RHL1.x.y", REHEARSE_LICENSE_KEY=""), 1)
+        self.assertIn("enterprise-path", self.fake.comments[7][-1]["body"])
 
     def test_polar_being_down_never_blocks_a_team(self):
         self.fake.private, self.fake.polar_down = True, True

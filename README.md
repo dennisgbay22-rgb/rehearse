@@ -285,7 +285,8 @@ Pro and Team start with a **7-day free trial**.
 
 After checkout, your licence key is in your customer portal (Polar emails you the link). Add it to the repository as
 the secret `REHEARSE_LICENSE_KEY`. Keys are checked directly with Polar, and if Polar can't be reached, your work isn't
-blocked.
+blocked. Enterprise customers can use a signed licence instead of a key: put it in the step's `env` as
+`REHEARSE_LICENSE`, and the package's folder in `enterprise-path`.
 
 ## Limits of this version
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.4
+
+- Rehearse Enterprise works on private GitHub repositories. Enterprise licence keys were refused there as "not valid",
+  because only Pro and Team keys were looked up.
+- A signed Enterprise licence works there too, with no key and no internet access: put it in the step's `env` as
+  `REHEARSE_LICENSE`. If it can't be used, the pull request says why.
+
 ## 0.3.3
 
 - Rehearse says when a newer release is out: one line on the review page and in the terminal, with the command to

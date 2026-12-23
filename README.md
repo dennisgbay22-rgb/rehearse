@@ -44,7 +44,7 @@ moved underneath, then does exactly that, **once, in the right order**. Reject i
 ## Try it in two minutes
 
 ```
-pipx install git+https://github.com/dennisgbay22-rgb/rehearse
+pipx install git+https://github.com/dennisgbay22-rgb/rehearse@v0
 rehearse demo
 ```
 
@@ -53,6 +53,11 @@ customer, email her the case link, update the notes and the shop database, and t
 over $100. Then the review page opens. Untick the ticket and watch everything that uses it untick too. Edit the
 notes before you approve and watch Rehearse stop. Apply, and watch the placeholders turn into the real ticket link
 and refund number. Nothing leaves your computer.
+
+To update later, run `pipx upgrade rehearse`. `@v0` is the tested release: the same version GitHub Action users
+get. Rehearse looks for a newer release at most once a day (one request to GitHub) and says so in one line on the
+review page and in the terminal. It never installs anything itself. `REHEARSE_NO_UPDATE_CHECK=1` turns the look
+off; it's off on CI.
 
 No Python handy? [The live demo](https://dennisgbay22-rgb.github.io/rehearse/demo.html) runs the same review page in
 your browser.

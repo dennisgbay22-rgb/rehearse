@@ -27,6 +27,8 @@ code{font:13px/1.45 var(--mono)}
 .brand{font:600 18px/1 var(--serif);display:flex;align-items:center;gap:8px}
 .where{color:var(--muted);font-size:13px;overflow-wrap:anywhere;display:flex;gap:4px 16px;flex-wrap:wrap}
 .where b{font-weight:500;color:var(--ink)}
+.update{font-size:13px;color:var(--muted);margin:0 0 14px;overflow-wrap:anywhere}
+.update code{font-size:12px;background:var(--sheet);border:1px solid var(--rule);border-radius:4px;padding:1px 5px}
 h1{font:400 clamp(27px,4.4vw,40px)/1.12 var(--serif);margin:30px 0 8px;letter-spacing:-.005em}
 .sub{margin:0 0 18px;color:var(--muted);max-width:70ch}
 .check{margin:0 0 18px}
@@ -144,6 +146,7 @@ button{font:inherit}
   <div class="where" id="where"></div>
 </header>
 <main>
+  <p class="update" id="update" hidden></p>
   <h1 id="headline">Loading the changeset</h1>
   <p class="sub" id="sub"></p>
   <section class="asks" id="asks" aria-live="polite"></section>
@@ -471,6 +474,11 @@ function render(forceRender) {
   if (data.upstreams.length) where += "<span>In front of <b>" + esc(data.upstreams.join(", ")) + "</b></span>";
   if (data.viewer) where += "<span>Signed in as <b>" + esc(data.viewer.name) + "</b>" + (data.may_act === false ? " (can view, not apply)" : "") + "</span>";
   $("where").innerHTML = where;
+  const up = data.update;
+  $("update").hidden = !up;
+  if (up) $("update").innerHTML = "Rehearse " + esc(up.version) + " is out (you have " + esc(up.current) +
+    "). Upgrade with <code>" + esc(up.how) + "</code>" + (up.url && /^https:\/\/github\.com\//.test(up.url) ?
+    '. <a href="' + esc(up.url) + '" target="_blank" rel="noopener noreferrer">What\'s new</a>' : "") + ".";
   if (pend.length) {
     $("headline").textContent = "The agent wants to make " + plural(pend.length, "change", "changes") + ".";
     let sub = counts(pend) + ". Nothing has happened for real yet: tick what should happen, then apply it.";

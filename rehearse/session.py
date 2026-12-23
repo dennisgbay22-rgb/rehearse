@@ -22,7 +22,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import __version__, events, plugins
+from . import __version__, events, plugins, updates
 from .applying import Applying
 from .conditions import ConditionError, parse as parse_condition
 from .core import (APPLIED, as_text, APPLYING, DISCARDED, KINDS, MASK, PENDING, ROWS_KEEP, SECRET_HEADERS,
@@ -158,6 +158,7 @@ class Session(Applying):
             from .review import ReviewServer
             self.review = ReviewServer(self, review_port, guard=plugins.review_guard(self, plugin_args))
             self._publish()
+            updates.start(self.home)  # in the background, at most once a day
         plugins.started(self, plugin_args)
         events.emit("session.started", session=self.state["session"], workspace=self.root,
                     database=self.sqlite or self.database, version=__version__,
@@ -1141,7 +1142,8 @@ class Session(Applying):
                         for r in self.state.get("requests", []) if r["status"] == "waiting"]
             return {"session": self.state["session"], "workspace": self.root, "database": self.sqlite or self.database,
                     "upstreams": sorted(self.upstream_cmds), "budget": budget, "units": out, "refs": refs,
-                    "resolved": resolved, "requests": requests, "version": __version__}
+                    "resolved": resolved, "requests": requests, "version": __version__,
+                    "update": updates.notice(self.home)}
 
     # asking for real results now
 

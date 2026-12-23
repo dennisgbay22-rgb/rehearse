@@ -134,6 +134,7 @@ def run(args):
     outbox = os.path.join(base, "outbox")
     env = os.environ.copy()
     env.update({"REHEARSE_HOME": os.path.join(base, "home"), "REHEARSE_EMAIL_DIR": outbox,
+                "REHEARSE_NO_UPDATE_CHECK": "1",  # the demo talks to nothing beyond this computer
                 "PYTHONPATH": os.pathsep.join(filter(None, [os.path.dirname(os.path.dirname(
                     os.path.abspath(__file__))), env.get("PYTHONPATH")]))})
     log = open(os.path.join(base, "rehearse.log"), "ab")

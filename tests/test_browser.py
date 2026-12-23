@@ -164,5 +164,32 @@ class ReviewPageInABrowser(RehearseCase):
         self.assertEqual(self.problems, [])
 
 
+
+@unittest.skipIf(sync_playwright is None, "Playwright isn't installed")
+class UpdateNoticeInABrowser(ReviewPageInABrowser):
+    """The review page mentions a newer release in one quiet line, with how to upgrade and what's new."""
+
+    def more_env(self):
+        return {"REHEARSE_NO_UPDATE_CHECK": "", "REHEARSE_UPDATE_CHECK": "1",
+                "REHEARSE_UPDATE_URL": self.api.url + "/releases/latest"}
+
+    def test_a_newer_release_shows_on_the_review_page(self):
+        self.ok("write_file", path="x.txt", content="x\n")
+        page = self.open()
+        notice = page.locator("#update")
+        expect(notice).to_be_visible()
+        expect(notice).to_contain_text("Rehearse 9.9.9 is out")
+        expect(notice).to_contain_text("upgrade")
+        expect(notice.locator("a")).to_have_attribute(
+            "href", "https://github.com/dennisgbay22-rgb/rehearse/releases/tag/v9.9.9")
+        expect(page.locator("#list li.item")).to_have_count(1)
+        self.assertEqual(self.problems, [])
+
+    # the inherited tests run here too, now with a notice on the page; skip them to keep the run short
+    test_a_person_unticks_a_change_applies_the_rest_and_later_the_rest = None
+    test_a_change_in_the_world_is_shown_and_applying_anyway_is_a_choice = None
+    test_discarding_everything_needs_a_second_click_and_nothing_happens = None
+    test_the_page_fits_a_phone_and_shows_details = None
+
 if __name__ == "__main__":
     unittest.main()

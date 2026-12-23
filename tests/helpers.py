@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+os.environ["REHEARSE_NO_UPDATE_CHECK"] = "1"  # tests never ask GitHub for releases; UpdateNotice uses a stand-in
 
 from rehearse.core import NoLookupHTTPServer  # noqa: E402
 from rehearse.mcpclient import MCPClient, result_text  # noqa: E402
@@ -28,6 +29,7 @@ class FakeAPI:
     rotating token line, and an endpoint that always fails."""
 
     def __init__(self):
+        self.release = "v9.9.9"
         self.tickets, self.by_key, self.requests = {}, {}, []
         self.balance, self.price = 100, 12
         self.lock = threading.Lock()
@@ -57,6 +59,10 @@ class FakeAPI:
                 if self.path == "/status":
                     return self._send(200, {"balance": api.balance, "server_time": time.time(),
                                             "request_id": str(uuid.uuid4())})
+                if self.path == "/releases/latest":  # GitHub's answer about the newest release
+                    return self._send(200, {"tag_name": api.release,
+                                            "html_url": "https://github.com/dennisgbay22-rgb/rehearse/releases/tag/"
+                                                        + api.release})
                 if self.path == "/clock":  # a clock that ticks once a second, as many services' are
                     return self._send(200, {"balance": api.balance, "now": int(time.time())})
                 if self.path == "/echo":
@@ -193,8 +199,13 @@ class RehearseCase(unittest.TestCase):
             "FAKE_UPSTREAM_LOG": self.uplog, "FAKE_UPSTREAM_STATE": os.path.join(self.tmp, "upstream.json")})
         self.env.pop("REHEARSE_EMAIL_DIR", None)
         self.env.pop("PYTHONUNBUFFERED", None)  # behave as agent apps and CI do
+        self.env.update(self.more_env())
         self.client = None
         self.start()
+
+    def more_env(self):
+        """Extra environment for the Rehearse under test (the stand-in services exist by now)."""
+        return {}
 
     def start(self, extra=()):
         cmd = [sys.executable, "-m", "rehearse", "serve", "--workspace", self.ws, "--sqlite", self.db]

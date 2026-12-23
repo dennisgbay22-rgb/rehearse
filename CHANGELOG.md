@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.3
+
+- Rehearse says when a newer release is out: one line on the review page and in the terminal, with the command to
+  upgrade and a link to what's new. It looks at most once a day (one request to GitHub, in the background) and
+  never installs anything. `REHEARSE_NO_UPDATE_CHECK=1` turns it off; it's off on CI, in GitHub Actions and in
+  the demo.
+- The install command is the tested release, `pipx install git+https://github.com/dennisgbay22-rgb/rehearse@v0`:
+  the same version GitHub Action users get. `pipx upgrade rehearse` updates it.
+
 ## 0.3.2
 
 - Rehearse starts in a moment on macOS too. Python's web server asked the network for the computer's name every

@@ -11,7 +11,7 @@ import time
 import webbrowser
 
 from . import __version__
-from . import plugins
+from . import plugins, updates
 from .core import APPLYING, PENDING, parse_secrets, ping_review, strip_password
 
 BUDGET_NAMES = {"file": "files", "files": "files", "sql": "sql", "db": "sql", "database": "sql", "web": "web",
@@ -210,6 +210,8 @@ def cmd_serve(args, upstream):
                       database=args.database or os.environ.get("REHEARSE_DATABASE") or None, plugin_args=args)
     if args.open:
         _open(session.review.url)
+    if updates.line(session.home):
+        _say(updates.line(session.home))
     serve(session)
     return 0
 
@@ -241,6 +243,8 @@ def cmd_review(args):
                       log=lambda m: None, secret_hosts=_secret_hosts([]), plugin_args=args)
     print("Reviewing %s" % target)
     print(session.review.url)
+    if updates.line(session.home):
+        print(updates.line(session.home))
     print("Press Ctrl+C when you are done.")
     _open(session.review.url, args.no_open)
     try:

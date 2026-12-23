@@ -440,6 +440,82 @@ class TextInAnyLanguage(RehearseCase):
         self.assertEqual(self.smtp.messages[0]["to"], ["zoe@example.com", "jurgen@xn--bcher-kva.example"])
 
 
+class UpdateNotice(RehearseCase):
+    """A newer release is mentioned in one line, looked up at most once a day; nothing is ever installed."""
+
+    def more_env(self):
+        return {"REHEARSE_NO_UPDATE_CHECK": "", "REHEARSE_UPDATE_CHECK": "1",
+                "REHEARSE_UPDATE_URL": self.api.url + "/releases/latest"}
+
+    def update(self):
+        deadline = time.time() + 15  # the look happens in the background
+        while time.time() < deadline:
+            if os.path.exists(os.path.join(self.home, "update-check.json")):
+                time.sleep(1.2)  # the notice is re-read at most once a minute; a fresh start reads it at once
+                break
+            time.sleep(0.1)
+        return self.changes().get("update")
+
+    def lookups(self):
+        return [r for r in self.api.requests if r["path"] == "/releases/latest"]
+
+    def test_a_newer_release_is_mentioned_and_looked_up_once_a_day(self):
+        self.update()
+        self.stop()
+        self.start()  # a fresh Rehearse reads what was found; it doesn't ask again within the day
+        up = self.changes()["update"]
+        self.assertEqual(up["version"], "9.9.9")
+        self.assertIn("upgrade", up["how"])
+        self.assertEqual(up["url"], "https://github.com/dennisgbay22-rgb/rehearse/releases/tag/v9.9.9")
+        self.assertEqual(len(self.lookups()), 1)
+        with open(os.path.join(self.home, "update-check.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["version"], "9.9.9")
+
+
+class NoUpdateNotice(RehearseCase):
+    def more_env(self):
+        self.api.release = "v0.0.1"  # older than this Rehearse
+        return {"REHEARSE_NO_UPDATE_CHECK": "", "REHEARSE_UPDATE_CHECK": "1",
+                "REHEARSE_UPDATE_URL": self.api.url + "/releases/latest"}
+
+    def test_nothing_is_said_when_this_is_the_newest(self):
+        deadline = time.time() + 15
+        while time.time() < deadline and not os.path.exists(os.path.join(self.home, "update-check.json")):
+            time.sleep(0.1)
+        self.assertTrue(os.path.exists(os.path.join(self.home, "update-check.json")))
+        self.assertIsNone(self.changes()["update"])
+
+
+class UpdateLookupFails(RehearseCase):
+    def more_env(self):
+        return {"REHEARSE_NO_UPDATE_CHECK": "", "REHEARSE_UPDATE_CHECK": "1",
+                "REHEARSE_UPDATE_URL": "http://127.0.0.1:9/releases/latest"}  # nothing answers there
+
+    def test_a_failed_lookup_changes_nothing_and_waits_a_day(self):
+        self.ok("write_file", path="ok.txt", content="fine\n")
+        deadline = time.time() + 15
+        while time.time() < deadline and not os.path.exists(os.path.join(self.home, "update-check.json")):
+            time.sleep(0.1)
+        self.assertIsNone(self.changes()["update"])
+        self.assertEqual(self.apply()["applied"], ["u1"])
+
+
+class UpdateSettings(unittest.TestCase):
+    def test_on_off_and_versions(self):
+        from rehearse import updates
+        self.assertTrue(updates.enabled({}))
+        self.assertFalse(updates.enabled({"REHEARSE_NO_UPDATE_CHECK": "1"}))
+        self.assertFalse(updates.enabled({"CI": "true"}))
+        self.assertFalse(updates.enabled({"GITHUB_ACTIONS": "true"}))
+        self.assertTrue(updates.enabled({"CI": "true", "REHEARSE_UPDATE_CHECK": "1"}))
+        self.assertFalse(updates.enabled({"REHEARSE_UPDATE_CHECK": "1", "REHEARSE_NO_UPDATE_CHECK": "yes"}))
+        self.assertGreater(updates.version_tuple("v0.3.10"), updates.version_tuple("0.3.9"))
+        self.assertEqual(updates.version_tuple("1.2"), (1, 2, 0))
+        self.assertEqual(updates.how_to_upgrade("/Users/ada/.local/pipx/venvs/rehearse"), "pipx upgrade rehearse")
+        self.assertEqual(updates.how_to_upgrade(r"C:\Users\ada\pipx\venvs\rehearse"), "pipx upgrade rehearse")
+        self.assertIn("pip install --upgrade", updates.how_to_upgrade("/usr"))
+
+
 class NoWaitingForTheNetwork(unittest.TestCase):
     """Some Macs take about half a minute to answer "what is this computer called?", so Rehearse never asks."""
 

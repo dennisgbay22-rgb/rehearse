@@ -261,12 +261,14 @@ For companies that run agents against production: everything above, plus
   container image, and signed licences that work with no internet access at all.
 
 It is a separate package that plugs into Rehearse, for customers only.
-[Write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) for a trial.
+[Start the 7-day free trial](https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE), or
+[write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) for a call first or other terms.
 
 ## Pricing
 
 Everything local is free for personal use, and everything on public repositories is free. Companies need a plan.
-Pro and Team start with a **7-day free trial**.
+Every paid plan starts with a **7-day free trial**. It needs a card, and the plan's price is charged when the 7 days end
+unless you cancel first.
 
 | | Free | Pro | Team | Enterprise |
 |---|---|---|---|---|
@@ -281,7 +283,7 @@ Pro and Team start with a **7-day free trial**.
 | Postgres | | | | ✅ |
 | Runs inside your network, with licences that work offline | | | | ✅ |
 | Support | | | Priority | Custom terms |
-| | [Install](#try-it-in-two-minutes) | [**Start the free trial**](https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4) | [**Start the free trial**](https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj) | [Write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) |
+| | [Install](#try-it-in-two-minutes) | [**Start the free trial**](https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4) | [**Start the free trial**](https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj) | [**Start the free trial**](https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE) or [write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) |
 
 After checkout, your licence key is in your customer portal (Polar emails you the link). Add it to the repository as
 the secret `REHEARSE_LICENSE_KEY`. Keys are checked directly with Polar, and if Polar can't be reached, your work isn't

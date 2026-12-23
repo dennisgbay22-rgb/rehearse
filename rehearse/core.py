@@ -298,10 +298,85 @@ def fill_email(msg, resolve):
     return out, sorted(set(missing))
 
 
-def fill_sql(statement, resolve):
-    sql, m1 = substitute(statement["sql"], resolve, sql_escape)
+SQL_QUOTED = {  # by whether it's Postgres: texts, names, comments, and what a value can't be written into
+    False: re.compile(r"""(?P<text>'(?:[^']|'')*')|(?P<name>"(?:[^"]|"")*"|`(?:[^`]|``)*`)|(?P<comment>--[^\n]*|/\*.*?(?:\*/|\Z))|"""
+                      r"""(?P<closed>\[[^\]]*\])""", re.S),
+    True: re.compile(r"""(?P<escaped>(?:[eE]|[uU]&)'(?:[^'\\]|\\.|'')*')|(?P<text>'(?:[^']|'')*')|(?P<name>"(?:[^"]|"")*")|"""
+                     r"""(?P<comment>--[^\n\r]*)|(?P<closed>\$(?P<tag>\w*)\$.*?\$(?P=tag)\$)""", re.S)}
+
+
+def comment_end(sql, at):
+    """Where a /* comment */ that starts here ends in Postgres, where they nest."""
+    deep = 0
+    while at < len(sql):
+        deep, step = (deep + 1, 2) if sql.startswith("/*", at) else (deep - 1, 2) if sql.startswith("*/", at) else (deep, 1)
+        at += step
+        if not deep:
+            break
+    return at
+
+
+def sql_parts(sql, postgres=False):
+    """A statement in pieces, as the database reads it: [(what it is, the piece)], with "code" for what isn't quoted."""
+    out, at, start = [], 0, 0
+    while at < len(sql):
+        if postgres and sql.startswith("/*", at):
+            kind, end = "comment", comment_end(sql, at)
+        else:
+            m = SQL_QUOTED[postgres].match(sql, at)
+            if not m:
+                at += 1
+                continue
+            kind, end = next(k for k in ("escaped", "text", "name", "comment", "closed") if m.groupdict().get(k)), m.end()
+        if start < at:
+            out.append(("code", sql[start:at]))
+        out.append((kind, sql[at:end]))
+        at = start = end
+    return out + ([("code", sql[start:])] if start < len(sql) else [])
+
+
+def _written(value, kind, postgres):
+    """A real value, written so that it stays one value where its placeholder stands in a statement."""
+    text = as_text(value)
+    if kind == "code":
+        if value is None:
+            return "NULL"
+        if isinstance(value, bool):
+            return text.upper() if postgres else str(int(value))
+        if not isinstance(value, str) and re.fullmatch(r"-?\d+(\.\d+)?([eE][-+]?\d+)?", text):
+            return "(%s)" % text if text.startswith("-") else text
+        return "'%s'" % sql_escape(text)
+    if kind == "comment":
+        return re.sub(r"[\r\n]|\*/|/\*", " ", text)
+    if kind == "name":
+        return text.replace('"', '""').replace("`", "``" if not postgres else "`")
+    return sql_escape(text.replace("\\", "\\\\") if kind == "escaped" else text)
+
+
+def fill_sql_text(sql, resolve, postgres=False):
+    """Fill in the references in a statement's text. In a quoted text the value is escaped for it; on its own it becomes a
+    number, NULL or a quoted text, so that no value can turn into a piece of the statement."""
+    if not TOKEN_RE.search(sql):
+        return sql, []
+    missing, out = [], []
+    for kind, piece in sql_parts(sql, postgres):
+        if TOKEN_RE.search(piece) and (kind == "closed" or kind == "code" and re.search(r"['\"]|\$\w*\$" if postgres else r"['\"`\[]", piece)):
+            raise ValueError("a placeholder can't be filled in there; give it in params")
+
+        def fill(m):
+            found, value = resolve(m.group(0))
+            if not found:
+                missing.append(m.group(0))
+                return m.group(0)
+            return _written(value, kind, postgres)
+        out.append(TOKEN_RE.sub(fill, piece))
+    return "".join(out), sorted(set(missing))
+
+
+def fill_sql(statement, resolve, postgres=False):
+    sql, m1 = fill_sql_text(statement["sql"], resolve, postgres)
     params, m2 = substitute(statement.get("params") or [], resolve)
-    return as_text(sql), params, sorted(set(m1 + m2))
+    return sql, params, sorted(set(m1 + m2))
 
 
 # secrets: the agent writes ${secret:NAME}; the value is put in only when the request is sent, and only to the

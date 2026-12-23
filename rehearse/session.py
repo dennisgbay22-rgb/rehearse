@@ -30,8 +30,8 @@ from .bigfiles import BigFiles, about, from_base64, part_of
 from .conditions import ConditionError, otherwise, parse as parse_condition
 from .core import (APPLIED, APPLYING, DISCARDED, KINDS, MASK, MB, PENDING, ROWS_KEEP, SECRET_HEADERS, SECRET_RE,
                    SKIPPED, STAGED, TOKEN_RE, UNKNOWN, as_text, atomic_write, bases_in, fetch, file_hash, file_title,
-                   fill_email, fill_request, fill_secrets, lookup, mask_secrets, new_token, ping_review, read_rows,
-                   refs_in, SecretError, sha, split_ref, sql_escape, sqlite_authorizer, sqlite_ro, Store,
+                   fill_email, fill_request, fill_secrets, fill_sql_text, lookup, mask_secrets, new_token, ping_review, read_rows,
+                   refs_in, SecretError, sha, split_ref, sqlite_authorizer, sqlite_ro, Store,
                    strip_password, substitute, text_in, ToolError)
 from .mcpclient import MCPClient, UpstreamError, result_value
 from .outside import compare as compare_scans, scan as scan_workspace
@@ -178,11 +178,8 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
         self.sqlite = self.state["sqlite"]
         self.database = self.state.get("database")
         self.db_backend = None
-        if self.database:  # another kind of database, from a plugin; its password is never stored
-            env = os.environ.get("REHEARSE_DATABASE") or ""
-            full = database if database and strip_password(database) == self.database else (
-                env if env and strip_password(env) == self.database else self.database)
-            self.db_backend = plugins.database_factory(self.database)(self, full)
+        if self.database:  # Postgres, or another one from a plugin; its password is never stored
+            self.db_backend = plugins.database_factory(self.database)(self, self._database_address(database))
         self.upstream_cmds = self.state.get("upstreams") or {}
         self.state.setdefault("requests", [])
         self.plugin_args = plugin_args
@@ -220,6 +217,13 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
 
     def save(self):
         self.store.save(self.state)
+
+    def _database_address(self, given):
+        """The database's URL as it was given, with its password. The session's own has none."""
+        for url in (given, os.environ.get("REHEARSE_DATABASE")):
+            if url and strip_password(url) == self.database:
+                return url
+        return self.database
 
     def _find_resumable(self, root, db, ups, database=None):
         sessions = os.path.join(self.home, "sessions")
@@ -422,6 +426,13 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
         self._check_refs(value)
         return substitute(value, self.resolver(), escape)[0]
 
+    def _fill_sql(self, sql, postgres=False):
+        self._check_refs(sql)
+        try:
+            return fill_sql_text(sql, self.resolver(), postgres)[0]
+        except ValueError as e:
+            raise ToolError("SQL error: %s" % e)
+
     def _pending_bases(self, value):
         return sorted({split_ref(r)[0] for r in refs_in(value)})
 
@@ -558,7 +569,7 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
     def _env_for(self, name):
         """What another server is started with: this process's environment, without the secrets that belong to a host and
         without Rehearse's own settings, some of which are passwords. A server that needs one gets it in its own env."""
-        keep = {n.upper() for n in list(self.secrets) + list(self.not_for_others)}
+        keep = {n.upper() for n in list(self.secrets) + list(self.not_for_others) + (["PGPASSWORD"] if self.database else [])}
         env = {k: v for k, v in os.environ.items() if k.upper() not in keep and not k.upper().startswith("REHEARSE_")}
         env.update({k: str(v) for k, v in (self.upstream_env.get(name) or {}).items()})
         return env
@@ -990,7 +1001,7 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
         if TX_RE.match(sql):
             raise ToolError("Transaction statements, VACUUM, ATTACH and DETACH are not needed here: every change "
                             "is staged, and the database's changes are applied together as one transaction.")
-        sql = self._fill(sql, sql_escape)
+        sql = self._fill_sql(sql)
         params = self._fill(params if params is not None else [])
         if not isinstance(params, (list, dict)):
             raise ToolError("params must be a list (or an object for named parameters)")

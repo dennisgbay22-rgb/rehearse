@@ -425,7 +425,12 @@ class Applying:
             return None, [{"message": "The database is busy (%s). Try again in a moment." % e}], True
         issues, fatal, tainted = [], False, False
         for i, s in enumerate(p["statements"], 1):
-            sql, params, missing = fill_sql(s, resolve)
+            try:
+                sql, params, missing = fill_sql(s, resolve)
+            except ValueError as e:  # staged by an older version, which let this through
+                issues.append({"statement": i, "sql": s["sql"], "message": "Statement %d: %s" % (i, e)})
+                fatal = True
+                break
             if missing and not dry:
                 close()
                 raise Unresolved(missing)
@@ -510,7 +515,7 @@ class Applying:
             waiting = any(self.units[d]["status"] != APPLIED for d in self.deps(u))
             conn, issues, fatal = self._replay(u, self.resolver(), force=u["id"] in force, dry=waiting)
             if issues and (fatal or u["id"] not in force):
-                problems["units"][u["id"]] = {"type": "db", "message": issues[0]["message"], "issues": issues}
+                problems["units"][u["id"]] = {"type": "setup" if issues[0].get("setup") else "db", "message": issues[0]["message"], "issues": issues}
             if conn is not None:
                 if hold:
                     conns[u["id"]] = conn

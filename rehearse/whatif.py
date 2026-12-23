@@ -160,7 +160,10 @@ class WhatIf:
             wrong = [m for k, m in validate(args, entry["schema"], wildcard=True) if k != "limit"] if entry else []
             return {"tool": p["tool"], "args": args}, missing, ["%s wouldn't accept it: %s" % (p["tool"], m) for m in wrong]
         if kind == "db":
-            filled = [fill_sql(s, resolve) for s in p["statements"]]
+            try:
+                filled = [fill_sql(s, resolve, getattr(self.db_backend, "postgres", False)) for s in p["statements"]]
+            except ValueError as e:
+                return {"statements": [{"sql": s["sql"], "params": s.get("params")} for s in p["statements"]]}, [], [str(e)]
             return {"statements": [{"sql": sql, "params": params} for sql, params, _ in filled]}, sorted(
                 {r for _, _, m in filled for r in m}), []
         if p.get("raw"):

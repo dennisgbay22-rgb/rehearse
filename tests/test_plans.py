@@ -22,8 +22,9 @@ PRO, TEAM, ENTERPRISE = (github.BENEFITS[p] for p in ("pro", "team", "enterprise
 
 class WhatEachPlanHas(unittest.TestCase):
     def test_the_table(self):
-        for plan, has in (("free", ""), (None, ""), ("pro", "budgets"), ("team", "budgets undo alerts policies"), ("enterprise", "budgets undo alerts policies"),
-                          ("public", "budgets undo alerts policies"), ("unverified", "budgets undo alerts policies")):
+        everything = "budgets postgres undo alerts policies"
+        for plan, has in (("free", ""), (None, ""), ("pro", "budgets postgres"), ("team", everything), ("enterprise", everything), ("public", everything),
+                          ("unverified", everything)):
             self.assertEqual([f for f in plans.NEEDS if plans.includes(plan, f)], [f for f in plans.NEEDS if f in has.split()], plan)
 
     def test_a_missing_feature_says_how_to_get_it(self):
@@ -45,7 +46,7 @@ class OnAComputer(unittest.TestCase):
         patch = mock.patch.dict(os.environ, {"REHEARSE_HOME": self.home, "REHEARSE_LICENSE_URL": self.polar.url + "/v1/customer-portal/license-keys/validate"})
         patch.start()
         self.addCleanup(patch.stop)
-        for k in ("REHEARSE_LICENSE_KEY", "REHEARSE_LICENSE", "REHEARSE_LICENSE_FILE"):
+        for k in ("REHEARSE_LICENSE_KEY", "REHEARSE_LICENSE", "REHEARSE_LICENSE_FILE", "GITHUB_ACTIONS"):  # GitHub runs these tests too
             os.environ.pop(k, None)
 
     def run_cli(self, *args):
@@ -121,6 +122,22 @@ class OnAComputer(unittest.TestCase):
             cli.main(["serve", "--workspace", self.home, "--budget", "email=20/day"])
         self.assertIn("comes with the Pro plan", str(e.exception))
 
+    def test_a_run_of_a_public_repository_has_everything(self):
+        self.polar.private = True
+        event = os.path.join(self.home, "event.json")
+        os.environ.update({"GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "acme/shop", "GITHUB_API_URL": self.polar.url, "GITHUB_EVENT_PATH": event, "GITHUB_TOKEN": ""})
+        for payload, private, public in (({"repository": {"private": False}}, True, True), ({"repository": {"private": True}}, False, False),
+                                         ({"schedule": "0 9 * * *"}, False, True), ({"schedule": "0 9 * * *"}, True, False)):  # a schedule's event doesn't say, so GitHub is asked
+            with open(event, "w", encoding="utf-8") as f:
+                json.dump(payload, f)
+            self.polar.private = private
+            self.assertEqual(plans.public_run(), public)
+            said = str(self.run_cli("budget", "email=20/day")[0])
+            self.assertEqual("then give this step your key in its env: REHEARSE_LICENSE_KEY: ${{ secrets.REHEARSE_LICENSE_KEY }}" in said, not public, said)
+        os.environ["GITHUB_API_URL"] = "http://127.0.0.1:9"  # GitHub can't be reached: a key is asked for
+        self.assertIs(plans.public_run(), False)
+        self.assertIsNone(plans.public_run({}))
+
     def test_alerts_come_with_team(self):
         for key, sent in (("PRO-1", 0), ("TEAM-1", 1)):
             hook, logged = FakeAPI(), []
@@ -185,7 +202,7 @@ class TheWords(unittest.TestCase):
     def test_the_readme_says_the_same(self):
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
             rows = {m.group(1).strip(): [bool(c.strip()) for c in m.group(2).split("|")[:4]] for m in re.finditer(r"^\| ([^|]+)\|(.+)\|$", f.read(), re.M)}
-        for name, feature in (("Budgets across agents", "budgets"), ("Undo", "undo"), ("Alerts", "alerts"), ("Approval policies", "policies")):
+        for name, feature in (("Budgets across agents", "budgets"), ("Postgres", "postgres"), ("Undo", "undo"), ("Alerts", "alerts"), ("Approval policies", "policies")):
             row = next(v for k, v in rows.items() if k.startswith(name))
             self.assertEqual(row, [plans.includes(p, feature) for p in plans.ORDER], name)
 

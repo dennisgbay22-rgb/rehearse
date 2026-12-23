@@ -168,7 +168,7 @@ gives you a link to open it yourself, and the changeset is posted there.
 | `apply-on` | `comment`; add `review` to apply on an approving review too, or `merge` to apply once the pull request is merged | `comment` |
 | `org-token` | Only when approvers or CODEOWNERS name teams: a token that may read your organization's members | |
 | `secrets` | Secrets the agent may use, one `NAME@host` per line, each sent only to its hosts | |
-| `database` | A database URL with its password, from a secret (Postgres needs Rehearse Enterprise) | |
+| `database` | A Postgres URL with its password, from a secret, when the agent changes a database | |
 | `github-token` | The token for comments and the branch's record | `github.token` |
 | `session` | For `publish`: which changeset to post | the latest waiting |
 | `enterprise-path` | Where your Rehearse Enterprise package is checked out | |
@@ -289,9 +289,21 @@ insist, and you see the warning.
 |---|---|---|
 | **Files** of any kind: `read_file`, `write_file`, `edit_file`, `copy_file`, `move_file`, `delete_file`, `list_directory` | Reads are real, pictures included; changes go to a private copy the agent sees | Each file must still be the version the agent started from; written in one step, byte for byte |
 | **SQLite**: `sql` | Reads are real; writes run on a private copy, so the agent sees their effect | Replayed in one real transaction; every answer must match, or nothing is committed |
+| **Postgres**: `sql` | Reads are real; writes are tried in a transaction that is always rolled back, and new ids are placeholders | The same as SQLite |
 | **Web**: `http_request` | GET, HEAD and OPTIONS are real; POST, PUT, PATCH and DELETE are staged | Sent in order, each with its own `Idempotency-Key` |
 | **Email**: `send_email` | Staged | Sent through your mail server with a fixed `Message-ID`, or saved as `.eml` files |
 | **Other servers' tools** | Read tools run for real; the rest are staged | Called in order, after checking the real values fit the tool's schema |
+
+**Postgres** ([Pro plan](#pricing) and up). Your own server or a hosted one, with nothing else to install:
+
+```
+rehearse serve --workspace . --database "postgres://agent@db.example.com/shop?sslmode=verify-full&sslrootcert=system"
+```
+
+Put the password in `PGPASSWORD`, where Rehearse finds it; it's never stored. Give the agent a database user of its own, with
+only the rights that the task needs. On GitHub, give the approval workflow the same URL with its password, from a secret, in
+`database`. It connects to no other database, whatever the branch says. On a private repository, the agent's own step needs your
+licence key in its `env` too, as `REHEARSE_LICENSE_KEY`.
 
 **Budgets.** `--budget email=5 --budget web=20` caps how many changes of each kind can wait for review at once
 (`files`, `sql`, `web`, `email`, `tools`).
@@ -338,8 +350,6 @@ For companies that run agents against production: everything above, plus
 - **An audit trail for your SIEM.** Every staged change, approval, discard, refusal, drift and sign-in, chained by
   hashes so a missing or edited record shows, to Splunk, Datadog, Elastic, any syslog collector (JSON or CEF) or a
   webhook.
-- **Postgres.** The agent's `sql` tool works on Postgres as it does on SQLite: every write is rehearsed in a transaction
-  that is always rolled back, and applied in one checked transaction when you approve.
 - **Runs entirely inside your network**: proxies, your own certificate authority, GitHub Enterprise Server, a
   container image, and signed licences that work with no internet access at all.
 - **Your own isolation, not another sandbox.** Run your agents in the container, virtual machine or runner that your
@@ -364,13 +374,13 @@ unless you cancel first.
 | Files of any kind, conditions, "what if", checks against an API's own description | ✅ | ✅ | ✅ | ✅ |
 | GitHub on public repositories, with every GitHub feature | ✅ | ✅ | ✅ | ✅ |
 | GitHub on private repositories, with a check you can require and apply on merge | | ✅ | ✅ | ✅ |
+| Postgres: the agent's SQL is rehearsed, then applied in one checked transaction | | ✅ | ✅ | ✅ |
 | Budgets across agents, such as 20 emails a day | | ✅ | ✅ | ✅ |
 | Approval policies, with GitHub teams and code owners | | | ✅ | ✅ |
 | Undo: take back what has happened | | | ✅ | ✅ |
 | Alerts in Slack, Microsoft Teams or any webhook | | | ✅ | ✅ |
 | Sign-in with your identity provider (SSO), team review over HTTPS | | | | ✅ |
 | Audit trail for your SIEM (Splunk, Datadog, Elastic, syslog and CEF) | | | | ✅ |
-| Postgres | | | | ✅ |
 | Runs inside your network, with licences that work offline | | | | ✅ |
 | Support | | | Priority | Custom terms |
 | | [Install](#try-it-in-two-minutes) | [**Start the free trial**](https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4) | [**Start the free trial**](https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj) | [**Start the free trial**](https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE) or [write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) |
@@ -384,7 +394,10 @@ Polar, and if Polar can't be reached, your work isn't blocked. Enterprise custom
 
 - **Line-by-line comparison is for texts up to 5 MB.** For bigger and binary files you see what they are, pictures before
   and after, and the places an edit changed.
-- **SQLite built in.** Postgres comes with Rehearse Enterprise.
+- **SQLite and Postgres.** Other databases need a plugin.
+- **Postgres can't take everything back.** Sequences go on counting during a rehearsal, so ids can have gaps. And a database
+  function that does something outside its transaction does it at once. Rehearse refuses the usual ones, such as `setval` and
+  `dblink`; if your database has functions of its own that do, don't give the agent's user the right to run them.
 - **Undo isn't time travel.** It sends the opposite request, so people may already have seen the message or the ticket.
 - **API descriptions are OpenAPI 3**, as JSON (or YAML if PyYAML is installed).
 - **Placeholders can be copied, not read.** For decisions on real values, use conditions or `rehearse_apply_now`.

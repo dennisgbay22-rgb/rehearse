@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import sys
 import unittest
 
@@ -65,6 +66,47 @@ class References(unittest.TestCase):
                              "body": "Dear %s.name,\n" % T}, r)
         self.assertEqual(msg["subject"], "Re O'Brien & Co")
         self.assertEqual(msg["body"], "Dear O'Brien & Co,\n")
+
+
+class ValuesInStatements(unittest.TestCase):
+    """A real value stays one value where its placeholder stands, whatever is in it."""
+    NASTY = "x'); DROP TABLE x; -- \\' OR '1'='1' */ \n $$ \" ` ]"
+
+    def fill(self, sql, value, postgres=False):
+        return fill_sql({"sql": sql.replace("§", T + ".v")}, resolver({T: {"v": value}}), postgres)[0]
+
+    def test_on_its_own_it_becomes_a_number_null_or_a_text(self):
+        for value, plain, pg in ((5, "5", "5"), (-3, "(-3)", "(-3)"), (2.5, "2.5", "2.5"), (True, "1", "TRUE"), (False, "0", "FALSE"),
+                                 (None, "NULL", "NULL"), ("Ada", "'Ada'", "'Ada'"), ("it's", "'it''s'", "'it''s'"), (float("inf"), "'inf'", "'inf'"),
+                                 ("1; DELETE", "'1; DELETE'", "'1; DELETE'"), ({"a": "b'c"}, "'{\"a\": \"b''c\"}'", "'{\"a\": \"b''c\"}'")):
+            self.assertEqual(self.fill("SELECT 5-§, 1", value), "SELECT 5-%s, 1" % plain)
+            self.assertEqual(self.fill("SELECT 5-§, 1", value, True), "SELECT 5-%s, 1" % pg)
+
+    def test_in_a_text_a_name_or_a_comment(self):
+        for sql, value, out in (("SELECT 'a § b'", "it's", "SELECT 'a it''s b'"), ('SELECT "§"', 'a"b', 'SELECT "a""b"'), ("SELECT `§`", "a`b", "SELECT `a``b`"),
+                                ("SELECT 1 -- §\n", "a\nx", "SELECT 1 -- a x\n"), ("/* § */ SELECT 1", "*/ x /*", "/*   x   */ SELECT 1"),
+                                ("SELECT 'it''s §'", "'", "SELECT 'it''s '''")):
+            self.assertEqual(self.fill(sql, value), out)
+        self.assertEqual(self.fill(r"SELECT E'a\' §'", r"\' OR 1", True), r"SELECT E'a\' \\'' OR 1'")
+        self.assertEqual(self.fill("SELECT '§'", "\\'", True), "SELECT '\\'''")
+        self.assertEqual(self.fill("/* a /* b */ § */ SELECT 1", "*/ x", True), "/* a /* b */   x */ SELECT 1")
+        self.assertEqual(self.fill("SELECT $1, §", 5, True), "SELECT $1, 5")
+
+    def test_where_it_cannot_stand(self):
+        for sql, postgres in (("SELECT 'open §", False), ('SELECT "open §', False), ("SELECT [§]", False), ("SELECT [open §", False), ("SELECT 'open §", True),
+                              ("DO $$ BEGIN §; END $$", True), ("SELECT $a$ open §", True)):
+            with self.assertRaises(ValueError, msg=sql):
+                self.fill(sql, "x", postgres)
+        self.assertEqual(self.fill("SELECT ARRAY[§]", 5, True), "SELECT ARRAY[5]")
+        self.assertEqual(self.fill("SELECT [a], '§'", "x"), "SELECT [a], 'x'")
+
+    def test_sqlite_reads_every_value_back_as_it_was(self):
+        conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
+        conn.execute("CREATE TABLE t (v TEXT)")
+        for value in (self.NASTY, "", "ü 名前 \U0001f468", "5", "null"):
+            self.assertEqual(conn.execute(self.fill("SELECT §, '§' -- §\n, /* § */ 'é' FROM (SELECT 1)", value)).fetchall(), [(value, value, "é")])
+        self.assertEqual(conn.execute("SELECT count(*) FROM sqlite_master").fetchall(), [(1,)])
 
 
 class Differences(unittest.TestCase):

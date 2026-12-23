@@ -34,11 +34,11 @@ inputs:
     required: false
     default: ""
   database:
-    description: "A database URL for the sql tool, with its password, such as postgres://... from a secret (Postgres needs Rehearse Enterprise)."
+    description: "A database URL for the sql tool, with its password, such as postgres://... from a secret."
     required: false
     default: ""
   enterprise-path:
-    description: Folder holding the Rehearse Enterprise package (your checkout of it), for SSO, the audit trail, Postgres and offline licences.
+    description: Folder holding the Rehearse Enterprise package (your checkout of it), for SSO, the audit trail and offline licences.
     required: false
     default: ""
 runs:

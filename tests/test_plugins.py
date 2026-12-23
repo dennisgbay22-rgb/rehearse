@@ -118,8 +118,8 @@ class Databases(PluginCase):
         os.environ["REHEARSE_PLUGINS"] = "none"
         plugins.reset()
         with self.assertRaises(SystemExit) as e:
-            self.session(database="postgres://db.internal/shop")
-        self.assertIn("Rehearse Enterprise", str(e.exception))
+            self.session(database="mysql://db.internal/shop")
+        self.assertIn("mysql databases need a plugin. Built in: SQLite, with --sqlite PATH, and Postgres.", str(e.exception))
 
     def test_sqlite_urls_and_passwords(self):
         self.assertEqual(_sqlite_path("sqlite:///shop.db"), "shop.db")

@@ -49,6 +49,49 @@ jobs:
           python -c "import rehearse; print(rehearse.__file__); assert 'site-packages' in rehearse.__file__"
           python ci.py all
 
+  postgres:
+    name: Postgres ${{ matrix.postgres }}, and through a connection pooler
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["14", "15", "16", "17", "18", "latest"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_USER: rehearse
+          POSTGRES_PASSWORD: rehearse-test-pw
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rehearse" --health-interval 2s --health-timeout 5s --health-retries 20
+      pooler:  # in transaction mode, as hosted databases put in front of Postgres
+        image: edoburu/pgbouncer:latest
+        env:
+          DB_HOST: postgres
+          DB_NAME: postgres
+          DB_USER: rehearse
+          DB_PASSWORD: rehearse-test-pw
+          AUTH_TYPE: scram-sha-256
+          POOL_MODE: transaction
+        ports: ["6432:5432"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Straight to the server
+        working-directory: tests
+        env:
+          REHEARSE_TEST_POSTGRES: postgres://rehearse:rehearse-test-pw@127.0.0.1:5432/postgres
+        run: python ci.py test_postgres
+      - name: Through the pooler
+        working-directory: tests
+        env:
+          REHEARSE_TEST_POSTGRES: postgres://rehearse:rehearse-test-pw@127.0.0.1:6432/postgres
+        run: python ci.py test_postgres
+
   real-world:
     name: browser and real web services (${{ matrix.os }})
     strategy:

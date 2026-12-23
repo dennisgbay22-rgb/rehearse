@@ -3,6 +3,7 @@
 Everything it takes to hold an agent's work until a person approves it is free. These come with a paid plan:
 
     budgets    Pro and up    one budget that every agent shares
+    postgres   Pro and up    Postgres behind the sql tool
     undo       Team and up   taking back what has happened
     alerts     Team and up   Slack, Microsoft Teams and webhooks
     policies   Team and up   approval rules, GitHub teams and code owners
@@ -23,9 +24,9 @@ import types
 from .core import atomic_write, sha
 
 ORDER = ("free", "pro", "team", "enterprise")
-NEEDS = {"budgets": "pro", "undo": "team", "alerts": "team", "policies": "team"}
-NAMES = {"budgets": "A budget that every agent shares comes", "undo": "Undo comes", "alerts": "Alerts come",
-         "policies": "Approval rules come"}
+NEEDS = {"budgets": "pro", "postgres": "pro", "undo": "team", "alerts": "team", "policies": "team"}
+NAMES = {"budgets": "A budget that every agent shares comes", "postgres": "Postgres comes", "undo": "Undo comes",
+         "alerts": "Alerts come", "policies": "Approval rules come"}
 DAY = 24 * 60 * 60
 _looking = set()
 _lent = []
@@ -46,15 +47,28 @@ def offer(feature):
     return {"plan": NEEDS[feature].capitalize(), "url": CHECKOUT.get(NEEDS[feature]) or SITE}
 
 
-def missing(feature, on_github=False):
+def missing(feature, on_github=False, in_a_run=False):
     it = offer(feature)
     return "%s with the %s plan. Start its 7-day free trial at %s%s" % (
-        NAMES[feature], it["plan"], it["url"], "." if on_github else ", then run `rehearse key` with the key you get.")
+        NAMES[feature], it["plan"], it["url"], "." if on_github else ", then give this step your key in its env: REHEARSE_LICENSE_KEY: ${{ "
+        "secrets.REHEARSE_LICENSE_KEY }}" if in_a_run else ", then run `rehearse key` with the key you get.")
 
 
 def require(plan, feature, on_github=False):
     if not includes(plan, feature):
         raise NotIncluded(missing(feature, on_github))
+
+
+def public_run(environ=None):
+    """Whether this is a GitHub Actions run (None if it isn't) of a public repository, which has everything for free."""
+    from .github import Context, GitHubError
+    env = os.environ if environ is None else environ
+    if env.get("GITHUB_ACTIONS") != "true" or not env.get("GITHUB_REPOSITORY"):
+        return None
+    try:
+        return not Context(env).private
+    except (GitHubError, OSError, ValueError):
+        return False
 
 
 # this computer

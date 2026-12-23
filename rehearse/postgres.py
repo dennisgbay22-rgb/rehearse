@@ -1,0 +1,438 @@
+"""Postgres behind Rehearse's sql tool.
+
+Reads are real. A write is rehearsed inside a transaction that is always rolled back, after replaying the writes
+staged before it, so the agent sees what its changes would do; nothing is committed until the person approves.
+Postgres hands out new ids for real only once (sequences don't roll back), so values a write returns (INSERT ...
+RETURNING id) are placeholders, like any other result that doesn't exist yet: rh-xxxxxxxx.id. At approval the
+statements run again in one REPEATABLE READ transaction: every answer is compared with what the agent was told,
+placeholders get their real values as the transaction goes, and only then is it committed.
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+
+from . import pg
+from .core import (PENDING, ROWS_KEEP, ToolError, Unresolved, as_text, comment_end, fill_sql, lookup, new_token, read_rows,
+                   refs_in, rows_hash, split_ref, sql_parts)
+
+TRANSACTION = {"begin", "commit", "end", "rollback", "abort", "savepoint", "release", "start transaction", "prepare transaction"}
+REFUSED = {"copy", "listen", "notify", "unlisten", "vacuum", "cluster", "checkpoint", "discard", "reset", "set", "lock", "load", "prepare",
+           "execute", "deallocate", "declare", "fetch", "move", "close", "create database", "drop database", "alter system",
+           "create tablespace", "drop tablespace", "create subscription", "alter subscription", "drop subscription", "reindex system",
+           "reindex database"}
+SKIPPED = re.compile(r"[\s;]+|--[^\n\r]*")  # what may stand before a statement and between its words, besides /* */
+VOLATILE_RE = re.compile(r"\b(now|random|clock_timestamp|statement_timestamp|timeofday|gen_random_uuid|"
+                         r"uuid_generate_v[14]|nextval|currval|lastval|txid_current|pg_current_xact_id|setseed)\s*\(|"
+                         r"\bcurrent_(timestamp|date|time)\b|\blocaltimestamp\b", re.I)
+OUTSIDE_RE = re.compile(  # what acts at once, whatever becomes of the transaction it is called in
+    r"\b\"?(setval|dblink\w*|lo_export|pg_(?:terminate|cancel)_backend|pg_reload_conf|pg_rotate_logfile|pg_promote|pg_switch_wal|"
+    r"pg_create_restore_point|pg_(?:start|stop)_backup|pg_backup_(?:start|stop)|pg_logical_emit_message|"
+    r"pg_(?:create|copy|drop)_\w*replication_slot|pg_replication_slot_advance|pg_stat_\w*reset\w*|pg_file_\w+|"
+    r"(?<!\bnet\.)http_(?:get|post|put|patch|delete|head)|http(?=\"?\s*\(\s*(?:\(|row\b))|query_export_to_s3|(?<=\baws_lambda\.)invoke)"
+    r"\"?\s*\(|\bcopy\b[^;]*\bto\s+(program)\b", re.I)
+READ_FIRST = re.compile(r"(\(\s*)*(select|with|values|table|show|explain)\b", re.I)
+WRITES_INSIDE = re.compile(r"\b(insert\s+into|update\s+\S+\s+set|delete\s+from|merge\s+into)\b", re.I)
+NOT_GIVEN = "give the approval workflow this same URL with its password, from a secret, in `database`"
+PLAIN = "; SET LOCAL standard_conforming_strings = on"  # so that a backslash in a text is only a backslash
+REHEARSAL_SETTINGS = "SET LOCAL statement_timeout = '30s'; SET LOCAL lock_timeout = '5s'" + PLAIN
+APPLY_SETTINGS = "SET LOCAL statement_timeout = '300s'; SET LOCAL lock_timeout = '30s'" + PLAIN
+
+
+def _begins(sql):
+    """Where a statement really begins, past spaces, semicolons and comments, which Postgres reads over."""
+    at = 0
+    while at < len(sql):
+        m = SKIPPED.match(sql, at)
+        if not m and not sql.startswith("/*", at):
+            break
+        at = m.end() if m else comment_end(sql, at)
+    return at
+
+
+def without_comments(sql):
+    """The same statement with a space for every comment, also inside a $$ body $$."""
+    out = []
+    for kind, piece in sql_parts(sql, True):
+        if kind == "closed":
+            mark = piece[:piece.index("$", 1) + 1]
+            piece = mark + without_comments(piece[len(mark):-len(mark)]) + mark
+        out.append(" " if kind == "comment" else piece)
+    return "".join(out)
+
+
+def first_words(sql):
+    """The first word of a statement, and its first two, in small letters."""
+    words = []
+    while len(words) < 2:
+        sql = sql[_begins(sql):]
+        m = re.match(r"\w+", sql)
+        if not m:
+            break
+        words.append(m.group(0).lower())
+        sql = sql[m.end():]
+    return words[0] if words else "", " ".join(words)
+
+
+def refused(sql):
+    """Why a statement can't be let through, or None: what ends the transaction it is tried in, or acts outside it."""
+    one, two = first_words(sql)
+    if one in TRANSACTION or two in TRANSACTION:
+        return ("Transaction statements are not needed here: every change is staged, and the database's changes are applied together as "
+                "one transaction.")
+    if one in REFUSED or two in REFUSED:
+        return "%s isn't available through Rehearse." % (two if two in REFUSED else one).upper()
+    plain = without_comments(sql)
+    if re.search(r"\bu&\"", plain, re.I):
+        return 'Names written as U&"..." aren\'t available through Rehearse. Write the name itself.'
+    outside = OUTSIDE_RE.search(plain)
+    if outside:
+        return ("%s isn't available through Rehearse: it acts at once, even in a rehearsal, because Postgres can't roll it back. If it is "
+                "only part of a text, pass that text in params." % (outside.group(1).lower() + "()" if outside.group(1) else "COPY TO PROGRAM"))
+    return None
+
+
+class PostgresBackend:
+    postgres = True  # how its statements are written
+
+    def __init__(self, session, url):
+        self.s, self.url = session, url  # None in a workflow that doesn't name this database
+        self.shown = session.database
+        try:
+            pg.parse_url(url or self.shown)
+        except ValueError as e:
+            raise SystemExit("rehearse: %s" % e)
+
+    # connections: one per call, so nothing stays open between the agent's steps
+
+    def _connect(self):
+        try:
+            return self._open()
+        except (OSError, pg.PgError) as e:
+            raise ToolError("The database can't be reached (%s): %s" % (self.shown, e))
+
+    def _open(self):
+        if self.url is None:
+            raise pg.PgError({"M": NOT_GIVEN})
+        return pg.connect(self.url)
+
+    def tool_description(self):
+        return ("Run one SQL statement on the Postgres database (%s). Reads are real; writes are staged: you see "
+                "their effect, and they are applied together as one transaction when the user approves. Pass values "
+                "as $1, $2 ... in params, including references. Values a write returns (RETURNING), such as new ids, "
+                "are placeholders until it is applied: use them exactly as given." % self.shown)
+
+    # the agent's statements
+
+    def tool_sql(self, sql, params=None):
+        s = self.s
+        if not isinstance(sql, str) or not sql.strip():
+            raise ToolError("give one SQL statement")
+        params = [] if params is None else params
+        if not isinstance(params, list):
+            raise ToolError("params must be a list: the values for $1, $2 and so on")
+        sql, params = s._fill_sql(sql, True), s._fill(params)
+        why = refused(sql)
+        if why:
+            raise ToolError(why)
+        volatile = bool(VOLATILE_RE.search(sql))
+        st = s.state["sql"]
+        unit = s.units.get(st["unit"]) if st["unit"] else None
+        if unit is not None and unit["status"] not in PENDING:
+            unit = None
+        staged = [x for x in unit["payload"]["statements"] if x["kind"] == "write"] if unit else []
+        unresolved = self._unresolved([sql, params], {x.get("token") for x in staged})
+        not_real = self._unresolved([sql, params], set())  # including this transaction's own placeholders
+        conn = self._connect()
+        try:
+            kind, res = self._classify(conn, sql, params, not_real)
+            if kind == "read" and res is None and unresolved:
+                raise ToolError("This query uses %s, which doesn't exist until its change is applied, so it can't "
+                                "be run yet." % ", ".join(sorted(unresolved)))
+            if kind == "read" and not staged:
+                cols, rows, digest, n = read_rows(res)
+                stmt = {"kind": "read", "sql": sql, "params": params, "rows": rows if n <= ROWS_KEEP else None,
+                        "rows_hash": digest, "nrows": n, "volatile": volatile}
+                st["pending"].append(stmt)
+                s._record_read({"source": "sql", "sql": sql, "params": params, "rows_hash": digest, "nrows": n,
+                                "rows": rows[:50], "volatile": volatile})
+                s.save()
+                return s._rows_json(cols, rows, n)
+            if kind == "read":
+                res, bindings = self._rehearse(conn, staged, sql, params)
+                cols, rows = res.columns, _masked(conn, res, bindings)
+                n = len(rows)
+                stmt = {"kind": "read", "sql": sql, "params": params, "rows": rows if n <= ROWS_KEEP else None,
+                        "rows_hash": rows_hash(rows), "nrows": n, "volatile": volatile}
+                unit["payload"]["statements"].append(stmt)
+                s.save()
+                return s._rows_json(cols, rows[:ROWS_KEEP], n)
+            s._charge("sql")
+            deferred = bool(unresolved)
+            res = None if deferred else self._rehearse(conn, staged, sql, params)[0]
+        finally:
+            conn.close()
+        unit = s._db_unit()
+        stmt = {"kind": "write", "sql": sql, "params": params, "rowcount": None if deferred else res.rowcount,
+                "lastrowid": None, "volatile": volatile}
+        if deferred:
+            stmt["deferred"] = True
+        token, shown = None, []
+        if res is not None and res.columns:
+            token = new_token()
+            stmt.update(token=token, columns=res.columns, nrows=len(res.rows))
+            s.state["tokens"][token] = unit["id"]
+            shown = [[_placeholder(token, i, c) for c in res.columns] for i in range(len(res.rows))]
+        unit["payload"]["statements"].append(stmt)
+        unit["updated"] = time.time()
+        s.save()
+        note = "Staged as change #%d; the database's changes are applied together as one transaction." % unit["n"]
+        if deferred:
+            return ("Staged as part of change #%d. It uses %s, which doesn't exist yet, so it can't be tried now; it "
+                    "runs with the real values when it is applied." % (unit["n"], ", ".join(sorted(unresolved))))
+        if token:
+            return (json.dumps({"columns": res.columns, "rows": shown[:50], "total": len(shown)}, ensure_ascii=False)
+                    + "\n%s The values it returns don't exist until then: use %s.%s and the like exactly as given."
+                    % (note, token, res.columns[0]))
+        return "OK: %d row(s) would change. %s" % (max(res.rowcount, 0), note)
+
+    def _unresolved(self, value, inside):
+        """References not yet real: not applied, and not returned by this transaction's own statements."""
+        resolve = self.s.resolver()
+        out = set()
+        for ref in refs_in(value):
+            base = split_ref(ref)[0]
+            if base in inside:
+                continue
+            if not resolve(ref)[0]:
+                out.add(ref)
+        return out
+
+    def _classify(self, conn, sql, params, unresolved):
+        """Read or write: a statement that runs in a read-only transaction is a read."""
+        conn.simple("BEGIN READ ONLY; " + REHEARSAL_SETTINGS)
+        try:
+            return "read", conn.query(sql, params)
+        except pg.PgError as e:
+            if e.code == "25006":
+                return "write", None
+            if unresolved and (e.code.startswith("22") or e.code.startswith("42")):
+                begun = sql[_begins(sql):]
+                return ("read" if READ_FIRST.match(begun) and not WRITES_INSIDE.search(begun) else "write"), None
+            raise ToolError("SQL error: %s" % e)
+        finally:
+            conn.simple("ROLLBACK")
+
+    def _rehearse(self, conn, staged, sql, params):
+        """Run the staged writes and then this statement in a transaction, and roll it all back."""
+        conn.simple("BEGIN; " + REHEARSAL_SETTINGS)
+        try:
+            bindings = {}
+            for i, w in enumerate(staged, 1):
+                if w.get("deferred"):
+                    continue
+                wsql, wparams, missing = self._fill(w, bindings)
+                if missing:
+                    continue
+                try:
+                    r = conn.query(wsql, wparams)
+                except pg.PgError as e:
+                    raise ToolError("A statement staged earlier fails now, so the database has moved since: %s" % e)
+                if w.get("token") and r.columns:
+                    bindings[w["token"]] = _bound(r)
+            fsql, fparams, missing = self._fill({"sql": sql, "params": params}, bindings)
+            try:
+                res = conn.query(fsql, fparams)
+            except pg.PgError as e:
+                raise ToolError("SQL error: %s" % e)
+            if conn.status == "I":  # nothing that is let through does this
+                raise ToolError("That statement ended the transaction it was tried in, so look at the database: something may have "
+                                "changed for real.")
+            return res, bindings
+        finally:
+            conn.simple("ROLLBACK")
+
+    def _fill(self, stmt, bindings, resolve=None):
+        resolve = resolve or self.s.resolver()
+
+        def both(ref):
+            base, path = split_ref(ref)
+            if base in bindings:
+                return lookup(bindings[base], path)
+            return resolve(ref)
+        return fill_sql(stmt, both, True)
+
+    # approval
+
+    def replay(self, u, resolve, force=False, dry=False):
+        try:
+            conn = self._open()
+        except (OSError, pg.PgError) as e:
+            return None, [{"message": "The database can't be reached (%s): %s" % (self.shown, e), "setup": self.url is None}], True
+        try:
+            conn.simple("BEGIN ISOLATION LEVEL REPEATABLE READ; " + APPLY_SETTINGS)
+        except pg.PgError as e:
+            conn.close()
+            return None, [{"message": "The database won't start a transaction: %s" % e}], True
+        tx = Transaction(conn)
+        issues, fatal, tainted = [], False, False
+        for i, s in enumerate(u["payload"]["statements"], 1):
+            try:
+                sql, params, missing = self._fill(s, tx.bindings, resolve)
+                why = None if missing else refused(sql)
+            except ValueError as e:  # staged by an older version, which let this through
+                missing, why = [], str(e)
+            if why:
+                issues.append({"statement": i, "sql": s["sql"], "message": "Statement %d: %s" % (i, why)})
+                fatal = True
+                break
+            if missing:
+                if dry:
+                    continue  # it needs results that don't exist yet: it is checked for real at its turn
+                tx.execute("ROLLBACK")
+                tx.close()
+                raise Unresolved(missing)
+            try:
+                res = conn.query(sql, params)
+            except pg.PgError as e:
+                issues.append({"statement": i, "sql": s["sql"], "message": "Statement %d fails now: %s" % (i, e)})
+                fatal = True
+                break
+            if s.get("token") and res.columns:
+                tx.bindings[s["token"]] = _bound(res)
+            loose = s.get("volatile") or tainted
+            if s["kind"] == "read":
+                rows = _masked(conn, res, tx.bindings)
+                problem = self.s._compare_rows(i, s, rows[:ROWS_KEEP], rows_hash(rows), len(rows), loose, resolve)
+                if problem:
+                    issues.append(dict(problem, statement=i, sql=s["sql"]))
+            elif s.get("rowcount") is not None and res.rowcount != s["rowcount"]:
+                issues.append({"statement": i, "sql": s["sql"], "message": (
+                    "Statement %d changes %d row(s) now; it changed %d in the rehearsal." % (
+                        i, res.rowcount, s["rowcount"]))})
+            if s["kind"] == "write" and s.get("volatile"):
+                tainted = True
+        if dry or fatal or (issues and not force):
+            tx.execute("ROLLBACK")
+            tx.close()
+            return None, issues, fatal
+        return tx, issues, False
+
+    def recheck(self, r):
+        try:
+            conn = self._open()
+            try:
+                conn.simple("BEGIN READ ONLY; " + REHEARSAL_SETTINGS)
+                _, rows, digest, n = read_rows(conn.query(r["sql"], r["params"]))
+                conn.simple("ROLLBACK")
+            finally:
+                conn.close()
+        except Exception as e:  # noqa: BLE001
+            return {"key": r["key"], "source": "sql", "what": r["sql"],
+                    "message": "This query can't be run again now: %s" % e, "diffs": []}
+        if n == r["nrows"] and (r.get("volatile") or digest == r["rows_hash"]):
+            return None
+        return {"key": r["key"], "source": "sql", "what": r["sql"],
+                "message": "This query gives a different answer now (%d row(s), was %d)." % (n, r["nrows"]),
+                "diffs": [["rows", json.dumps(r.get("rows", [])[:5], default=str)[:300],
+                           json.dumps(rows[:5], default=str)[:300]]]}
+
+    def rebaseline(self, r):
+        conn = self._open()
+        try:
+            conn.simple("BEGIN READ ONLY")
+            _, rows, digest, n = read_rows(conn.query(r["sql"], r["params"]))
+            conn.simple("ROLLBACK")
+        finally:
+            conn.close()
+        r.update(rows_hash=digest, nrows=n, rows=rows[:50])
+
+    def reset(self):
+        pass
+
+
+class Transaction:
+    """The open transaction at approval, as the rest of Rehearse expects it (execute COMMIT or ROLLBACK, close)."""
+
+    def __init__(self, conn):
+        self.conn, self.bindings = conn, {}
+
+    def execute(self, sql):
+        if self.conn is not None:
+            self.conn.simple(sql)
+
+    def close(self):
+        if self.conn is not None:
+            self.conn.close()
+            self.conn = None
+
+    def result(self):
+        return {"by_token": self.bindings} if self.bindings else {}
+
+
+class Bound(dict):
+    """What a statement returned, for its placeholders: its first row's fields, and rows; plus (not looked up) the
+    table column each value came from."""
+    sources = {}
+
+
+def _bound(res):
+    rows = [dict(zip(res.columns, r)) for r in res.rows]
+    out = Bound(rows[0] if rows else {})
+    out["rows"] = rows
+    out.sources = dict(zip(res.columns, res.sources))
+    return out
+
+
+_FK = ("SELECT conrelid::int, conkey::text, confrelid::int, confkey::text FROM pg_constraint WHERE contype = 'f'")
+
+
+def _foreign_keys(conn):
+    """For each table column that references another, the column it references."""
+    refs = {}
+    for rel, keys, frel, fkeys in conn.query(_FK).rows:
+        for a, b in zip(keys.strip("{}").split(","), fkeys.strip("{}").split(",")):
+            if a and b:
+                refs.setdefault((rel, int(a)), set()).add((frel, int(b)))
+    return refs
+
+
+def _placeholder(token, i, column):
+    return "%s.%s" % (token, column) if i == 0 else "%s.rows.%d.%s" % (token, i, column)
+
+
+def _masked(conn, res, bindings):
+    """Rows with the values this transaction's own writes returned shown as their placeholders, so the agent sees
+    rh-….id rather than an id that isn't final, and the rows compare the same at approval. A value is replaced only
+    where it comes from the same table column, or from a column that references it (a foreign key)."""
+    rows = [list(r) for r in res.rows]
+    if not bindings:
+        return rows
+    known = {}  # (table, column number, value) -> placeholder
+    for token, bound in bindings.items():
+        sources = getattr(bound, "sources", {})
+        for i, row in enumerate(bound.get("rows") or []):
+            for col, val in row.items():
+                src = sources.get(col, (0, 0))
+                if val is not None and src[0]:
+                    known.setdefault((src[0], src[1], as_text(val)), _placeholder(token, i, col))
+    if not known:
+        return rows
+    refs = None
+    for j, src in enumerate(res.sources):
+        if not src[0]:
+            continue
+        if refs is None:
+            refs = _foreign_keys(conn)
+        targets = {src} | refs.get(src, set())
+        for r in rows:
+            if r[j] is None:
+                continue
+            text = as_text(r[j])
+            for t in targets:
+                hit = known.get((t[0], t[1], text))
+                if hit:
+                    r[j] = hit
+                    break
+    return rows

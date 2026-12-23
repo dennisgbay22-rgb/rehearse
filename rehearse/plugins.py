@@ -1,8 +1,8 @@
 """Extensions plug in here.
 
-Rehearse Enterprise, sold separately, adds sign-in with your identity provider, an audit trail for SIEM tools,
-Postgres and offline licences through these hooks. Anyone can write a plugin the same way: a module with a
-register(api) function.
+Rehearse Enterprise, sold separately, adds sign-in with your identity provider, an audit trail for SIEM tools and
+offline licences through these hooks. Anyone can write a plugin the same way, for another database, say: a module
+with a register(api) function.
 
 Rehearse finds plugins in the "rehearse.plugins" entry point group, in the REHEARSE_PLUGINS environment variable
 (module names, separated by commas or spaces), and the rehearse_enterprise module when it can be imported.
@@ -18,7 +18,7 @@ import sys
 from . import events
 
 ENTERPRISE = "rehearse_enterprise"
-ENTERPRISE_URL = "https://dennisgbay22-rgb.github.io/rehearse/#enterprise"
+POSTGRES = ("postgres", "postgresql")  # the URLs that the built-in client takes
 
 
 class Api:
@@ -106,10 +106,12 @@ def reset():
 
 def database_factory(url):
     scheme = url.split("://", 1)[0].lower() if "://" in url else ""
+    if scheme in POSTGRES:  # also where Rehearse Enterprise 0.4 brings a client of its own
+        from .postgres import PostgresBackend
+        return PostgresBackend
     factory = load().databases.get(scheme)
     if factory is None:
-        raise SystemExit("rehearse: %s databases need %s. Built in: SQLite, with --sqlite PATH." % (
-            scheme or url, "Rehearse Enterprise (%s)" % ENTERPRISE_URL if scheme in ("postgres", "postgresql") else "a plugin"))
+        raise SystemExit("rehearse: %s databases need a plugin. Built in: SQLite, with --sqlite PATH, and Postgres." % (scheme or url))
     return factory
 
 

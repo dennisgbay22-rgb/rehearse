@@ -46,9 +46,19 @@ def _budget(items):
 
 
 def _needs(feature, wait=True):
-    plan = plans.current(_home(), wait)
-    if not plans.includes(plan, feature):
-        raise SystemExit("rehearse: " + plans.missing(feature))
+    """Stop here if neither this computer's plan nor the run's public repository has this feature."""
+    if plans.includes(plans.current(_home(), wait), feature):
+        return
+    public = plans.public_run()
+    if not public:
+        raise SystemExit("rehearse: " + plans.missing(feature, in_a_run=public is False))
+
+
+def _covered(database):
+    """This database URL, once this computer's plan covers it."""
+    if database and database.split("://", 1)[0].lower() in plugins.POSTGRES:
+        _needs("postgres", wait=False)
+    return database
 
 
 def cmd_key(args):
@@ -68,7 +78,7 @@ def cmd_key(args):
     plan = plans.current(home)
     print("Polar couldn't be reached to check this computer's key. Everything works meanwhile." if plan == "unverified" else
           "This computer has the %s plan." % plan.capitalize())
-    for feature, name in (("budgets", "A budget for every agent together"), ("undo", "Undo"), ("alerts", "Alerts in Slack, Teams or a webhook")):
+    for feature, name in (("postgres", "Postgres"), ("budgets", "A budget for every agent together"), ("undo", "Undo"), ("alerts", "Alerts in Slack, Teams or a webhook")):
         print("  %-36s %s" % (name, "yes" if plans.includes(plan, feature) else "comes with %s" % plans.NEEDS[feature].capitalize()))
     return 0
 
@@ -216,7 +226,7 @@ def cmd_setup(args):
         extra += ["--undo", own(args.undo)]
     if args.sqlite:
         extra += ["--sqlite", own(args.sqlite)]
-    if args.database:  # never a password in a settings file: it goes in the entry's environment
+    if _covered(args.database):  # never a password in a settings file: it goes in the entry's environment
         extra += ["--database", strip_password(args.database)]
         if strip_password(args.database) != args.database:
             print("Left the database password out of the settings; put it in PGPASSWORD in the server's env.")
@@ -295,7 +305,7 @@ def cmd_serve(args, upstream):
                       budget=per_changeset, shared_budget=across, read_tools=args.read_tool, write_tools=args.write_tool,
                       http=not args.no_http, email=not args.no_email, new=args.new, review_port=args.port,
                       secret_hosts=_secret_hosts(args.secret), apply_now=not args.no_apply_now,
-                      database=args.database or os.environ.get("REHEARSE_DATABASE") or None, plugin_args=args,
+                      database=_covered(args.database or os.environ.get("REHEARSE_DATABASE") or None), plugin_args=args,
                       undo_rules=args.undo, apis=args.api, max_file=args.max_file)
     if args.open:
         _open(session.review.url)
@@ -424,7 +434,7 @@ def main(argv=None):
     s.add_argument("--workspace", "-w", help="the folder the agent may read and change (default: the current one)")
     s.add_argument("--sqlite", help="a SQLite database the agent may query and change")
     s.add_argument("--database", metavar="URL",
-                   help="a database URL (sqlite:///file.db; postgres://... with Rehearse Enterprise). The password "
+                   help="a database URL (sqlite:///file.db, or postgres://... with the Pro plan and up). The password "
                         "comes from the URL or PGPASSWORD, and is never stored")
     s.add_argument("--servers", help="a JSON file of MCP servers to stand in front of (the mcpServers format)")
     s.add_argument("--budget", action="append", default=[], metavar="KIND=N",

@@ -49,7 +49,7 @@ import urllib.request
 from . import __version__, alerts, budgets, events, plans, plugins, whatif
 from .applying import seal
 from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, PENDING, SECRET_HEADERS, SECRET_RE, SKIPPED, STAGED,
-                   TOKEN_RE, UNKNOWN, Store, _opener, atomic_write, file_hash, parse_secrets, refs_in, sha, visible)
+                   TOKEN_RE, UNKNOWN, Store, _opener, atomic_write, file_hash, parse_secrets, refs_in, sha, strip_password, visible)
 from .owners import Approvers, CantSee
 from .session import Session, workflow_run
 
@@ -561,6 +561,13 @@ class PRSession(Session):
 
     def tier(self, wait=True):
         return self.has
+
+    def _database_address(self, given):
+        """Only the database that this workflow names itself. The branch can't point its password anywhere else."""
+        url = os.environ.get("REHEARSE_DATABASE")
+        if url and strip_password(url) == self.database:
+            return url
+        return None if self.database.split("://", 1)[0].lower() in plugins.POSTGRES else self.database
 
     def whereabouts(self, blob):
         return "%s/blobs/%s" % (self.folder, blob)

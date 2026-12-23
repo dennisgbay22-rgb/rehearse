@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.7
+
+**Postgres comes with every paid plan now**, and is free on public repositories. It was part of Rehearse Enterprise. Start Rehearse with
+`--database postgres://...`, or give the Action the URL in `database`. There is nothing else to install.
+
+- **Security, for everyone who has used Postgres through Rehearse Enterprise 0.4.0 or 0.4.1.** Some statements could end the
+  transaction a rehearsal runs in, or act outside it, so that a change was real before anyone approved it. They are refused now,
+  however they are written. Update Rehearse itself (`pipx upgrade rehearse`; workflows that use `@v0` have it already). The
+  Enterprise package needs no update: Rehearse uses its own Postgres client from now on.
+- **On GitHub, the approval workflow connects only to the database that it names itself** in `database`. An address that only the
+  branch has gets no connection, and so no password.
+- Signing in to Postgres is tied to the encrypted connection where the server offers that (SCRAM-SHA-256-PLUS). `channel_binding=require`
+  and `sslrootcert=system`, which hosted databases put in their addresses, do what they say.
+- **A real value can't become a piece of a statement**, on SQLite and Postgres alike. A placeholder in quotes was always escaped. One
+  without quotes now becomes a number, `NULL` or a quoted text, so whatever another service answers stays one value.
+- A Postgres query that uses a result that doesn't exist yet says so.
+- `PGPASSWORD` isn't handed on to other servers when Rehearse uses a database itself.
+
 ## 0.3.6
 
 Take back what happened, see what would happen, and approve with your whole team. Workflows that use `@v0` get this version by

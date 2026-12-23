@@ -11,7 +11,7 @@
   web page or tool answer looks different, Rehearse now reads it once more a second later before calling it a
   change. Real changes are still caught.
 - Emails to people whose names have accents (Zoë, José) go out. The mail server was handed the whole
-  "Name <address>" instead of just the address, which fails for names beyond plain English letters. Domains
+  `Name <address>` instead of just the address, which fails for names beyond plain English letters. Domains
   in other scripts (bücher.de) go out in their standard ASCII form.
 - When a mail server refuses an email, Rehearse says it wasn't sent, instead of "may or may not have been
   sent".

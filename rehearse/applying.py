@@ -721,11 +721,14 @@ class Applying:
             atomic_write(path, bytes(m), 0o644)
             return {"message_id": mid, "to": msg["to"], "saved_to": path}
         ctx = tls_context()
+        # The name given to the mail server. smtplib would look up this computer's full DNS name, which on macOS
+        # can take minutes when reverse DNS doesn't answer; the plain host name says the same without waiting.
+        helo = os.environ.get("REHEARSE_SMTP_HELO") or socket.gethostname() or "localhost"
         try:
             if cfg["security"] == "ssl":
-                smtp = smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=30, context=ctx)
+                smtp = smtplib.SMTP_SSL(cfg["host"], cfg["port"], local_hostname=helo, timeout=30, context=ctx)
             else:
-                smtp = smtplib.SMTP(cfg["host"], cfg["port"], timeout=30)
+                smtp = smtplib.SMTP(cfg["host"], cfg["port"], local_hostname=helo, timeout=30)
                 if cfg["security"] == "starttls":
                     smtp.starttls(context=ctx)
             if cfg["user"]:

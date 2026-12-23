@@ -24,4 +24,4 @@ jobs:
           python-version: "3.13"
       - name: Run the tests
         working-directory: tests
-        run: python -m unittest -v test_core test_rehearse test_frictions test_github test_plugins
+        run: python ci.py test_core test_rehearse test_frictions test_github test_plugins

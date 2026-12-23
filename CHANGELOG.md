@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- Emails go out straight away on macOS: Rehearse no longer waits for a DNS lookup of the computer's full name
+  before talking to the mail server (`REHEARSE_SMTP_HELO` sets the name it gives, if a server needs a particular one).
+- The tests run with a watchdog on CI, so a hang shows exactly where it is.
+
 ## 0.3.0
 
 - **Plugins.** Rehearse now has hooks for extensions: notices of everything that happens (for audit trails),

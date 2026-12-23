@@ -12,9 +12,9 @@ import sys
 import threading
 import time
 import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
-from .core import TOKEN_RE
+from .core import TOKEN_RE, NoLookupHTTPServer
 from .mcpclient import MCPClient, result_text
 
 NOTES = """# Support notes
@@ -90,7 +90,7 @@ class Helpdesk:
                         desk.seen[key] = result
                 return self._send(*result)
 
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        self.httpd = NoLookupHTTPServer(("127.0.0.1", port), Handler)
         self.httpd.daemon_threads = True
         self.url = "http://127.0.0.1:%d" % self.httpd.server_address[1]
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()

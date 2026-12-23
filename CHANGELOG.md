@@ -4,6 +4,9 @@
 
 - Emails go out straight away on macOS: Rehearse no longer waits for a DNS lookup of the computer's full name
   before talking to the mail server (`REHEARSE_SMTP_HELO` sets the name it gives, if a server needs a particular one).
+- Rehearse starts in a moment on macOS too. Python's web server asked the network for the computer's name every
+  time it started, and some Macs wait about half a minute for that answer, long enough for agent apps to give up
+  on the MCP server. The review page and the demo now skip that question.
 - The tests run with a watchdog on CI, so a hang shows exactly where it is.
 
 ## 0.3.0

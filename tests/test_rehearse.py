@@ -395,6 +395,40 @@ class BudgetsRefill(RehearseCase):
         self.ok("send_email", to="a@example.com", subject="3", body="x")
 
 
+class NoWaitingForTheNetwork(unittest.TestCase):
+    """Some Macs take about half a minute to answer "what is this computer called?", so Rehearse never asks."""
+
+    def test_starting_up_and_sending_email_never_look_up_this_computers_name(self):
+        import shutil
+        import tempfile
+        from unittest import mock
+        from helpers import FakeSMTP
+        from rehearse.core import APPLIED
+        from rehearse.session import Session
+        tmp = tempfile.mkdtemp()
+        smtp = FakeSMTP()
+        settings = {"REHEARSE_SMTP_HOST": "127.0.0.1", "REHEARSE_SMTP_PORT": str(smtp.port),
+                    "REHEARSE_SMTP_SECURITY": "none", "REHEARSE_SMTP_FROM": "Agent <agent@example.com>"}
+        asked = AssertionError("Rehearse looked up this computer's name")
+        try:
+            ws = os.path.join(tmp, "ws")
+            os.makedirs(ws)
+            with mock.patch.dict(os.environ, settings), mock.patch("socket.getfqdn", side_effect=asked), \
+                    mock.patch("socket.gethostbyaddr", side_effect=asked):
+                os.environ.pop("REHEARSE_EMAIL_DIR", None)
+                s = Session(home=os.path.join(tmp, "home"), workspace=ws, log=lambda m: None)
+                try:
+                    s.call("send_email", {"to": "a@example.com", "subject": "hi", "body": "hello"})
+                    s.apply(list(s.units))
+                    self.assertEqual(s.units["u1"]["status"], APPLIED, s.units["u1"].get("error"))
+                finally:
+                    s.review.close()
+            self.assertEqual(len(smtp.messages), 1)
+        finally:
+            smtp.close()
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
 class CrashRecovery(unittest.TestCase):
     """A crash while applying leaves a precise record; nothing is silently done twice."""
 

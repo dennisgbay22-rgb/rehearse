@@ -18,9 +18,10 @@ import sys
 import threading
 import traceback
 import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
 from . import events
+from .core import NoLookupHTTPServer
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "page.html")
 
@@ -33,11 +34,11 @@ class ReviewServer:
         handler = self._handler()
         host = getattr(guard, "host", None) or "127.0.0.1"  # only a guard may serve beyond this computer
         try:
-            self.httpd = ThreadingHTTPServer((host, port), handler)
+            self.httpd = NoLookupHTTPServer((host, port), handler)
         except OSError:
             if not port:
                 raise
-            self.httpd = ThreadingHTTPServer((host, 0), handler)  # that port is taken: any free one
+            self.httpd = NoLookupHTTPServer((host, 0), handler)  # that port is taken: any free one
         tls = getattr(guard, "ssl_context", None)
         if tls is not None:  # the handshake happens in each request's own thread
             self.httpd.socket = tls.wrap_socket(self.httpd.socket, server_side=True, do_handshake_on_connect=False)

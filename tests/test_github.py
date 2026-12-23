@@ -11,7 +11,7 @@ import threading
 import time
 import unittest
 import urllib.parse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from unittest import mock
 
 from helpers import ROOT, FakeAPI, FakeSMTP
@@ -19,6 +19,7 @@ from helpers import ROOT, FakeAPI, FakeSMTP
 sys.path.insert(0, ROOT)
 
 from rehearse import github  # noqa: E402
+from rehearse.core import NoLookupHTTPServer  # noqa: E402
 from rehearse.session import Session  # noqa: E402
 
 REPO = "acme/shop"
@@ -120,7 +121,7 @@ class FakeGitHub:
                                 return self._send(200, c)
                 return self._send(404, {})
 
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.httpd = NoLookupHTTPServer(("127.0.0.1", 0), Handler)
         self.httpd.daemon_threads = True
         self.url = "http://127.0.0.1:%d" % self.httpd.server_address[1]
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()

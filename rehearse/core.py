@@ -15,12 +15,14 @@ import json
 import os
 import re
 import secrets
+import socketserver
 import sqlite3
 import ssl
 import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+from http.server import ThreadingHTTPServer
 
 from . import __version__
 
@@ -457,6 +459,18 @@ def strip_password(url):
         query = urllib.parse.urlencode([(k, v) for k, v in urllib.parse.parse_qsl(query, keep_blank_values=True)
                                         if k.lower() not in ("password", "pass", "pwd", "sslpassword")])
     return urllib.parse.urlunsplit((p.scheme, netloc, p.path, query, p.fragment))
+
+
+class NoLookupHTTPServer(ThreadingHTTPServer):
+    """A threading HTTP server that doesn't ask the network for this computer's name when it starts.
+
+    http.server looks the name up (socket.getfqdn) only to fill a field nothing here reads, and on
+    some Macs that lookup waits about half a minute before it gives up, which made Rehearse slow to
+    start there."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def ping_review(session_dir, timeout=1.0):

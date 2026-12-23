@@ -2,6 +2,57 @@
 
 ## 0.3.5
 
+**Security.** Checking Rehearse's own code before an outside review turned up ways around an approval, and a way for a
+secret to leave its host. Every earlier version has them, so please update. Workflows that use `@v0` get this version by
+themselves; on a computer, run `pipx upgrade rehearse`.
+
+Secrets:
+
+- **A secret could follow a redirect.** When the server it's bound to answered with a redirect to another site, the
+  secret went there too. A request that carries a `${secret:…}` is no longer followed to another site; the redirect is
+  the answer. Other requests are still followed, without the headers they were given.
+- A secret is also hidden when it comes back encoded for a URL, in JSON or in base64, or in an error message.
+
+On pull requests:
+
+- **Someone else's comment could pass for the changeset** on a public repository, so that `/rehearse apply` included
+  changes the approver had unticked. Only the comment that Rehearse posted counts now, and only while it shows exactly
+  what is in the branch. If it was edited to show something else, it's written again and you're asked to look.
+- **An unticked change could still be applied:** when the agent's own text held a line that looked like a ticked box,
+  when two boxes were clicked within seconds of each other, or when another ticked change needed it. Boxes are read only
+  from the changeset's own list, as they are at that moment, and what needs an unticked change waits with it.
+- **Two approvals at the same moment could do a change twice** where the workflow had no `concurrency` setting, as in the
+  README's example. Only one run at a time works on a changeset now, and another waits for it. Please add the setting as
+  well: the README and `rehearse github init` have it, and with `queue: max` no command is dropped.
+- **A command could count for a changeset published after it was written.** It's for the one you saw.
+- **Approval policies are stricter.** An approval covers what was ticked when it was given. Each person's latest word
+  counts, so asking for changes takes an approval back. A bot's word doesn't count, nor a comment that someone else has
+  edited. The default branch's rules and budgets always count too, whichever branch the pull request is for. A misspelt
+  rule in `.github/rehearse.json` is refused rather than ignored.
+- **What the agent read stays out of the repository.** Answers, rows and files were kept whole in the pull request's
+  branch, to compare at approval. Now only fingerprints are, which still tell whether something changed, and where.
+  Folders that older versions left in `.rehearse/` still hold them.
+- **Someone who can push to the branch can't slip anything into a changeset.** Placeholders, servers, databases, reads
+  and discarded changes are sealed as the changes already were, the comment names the command that starts another
+  server, and looking again at what the agent read never does more than read.
+- Publishing the same changeset again never asks for what has already happened, and on a runner that keeps its files, a
+  session belongs to the job that made it.
+- `/rehearse` in a code block is an example, not a command. Text from the agent or a service can't format, link, hide or
+  notify anyone. When a run stops halfway, it says so on the pull request, with what it had done.
+
+On your computer:
+
+- **What you approve is what you saw.** If the agent changed something after you last looked, nothing is applied, and
+  you're shown how it is now.
+- Characters that show nothing, or turn the text around them, are written out, such as `[U+202E]`. On the review page,
+  only the page's own script can run.
+- A tool with a reading name ("query", "search") that is asked to change something is staged. Its server can still say
+  otherwise, and so can `--read-tool`.
+- An agent can't read `.git/config`, which can hold the repository's password, change anything in `.git` or `.rehearse/`,
+  or write through a folder that became a link to somewhere else after the rehearsal.
+
+New:
+
 - **Budgets across agents.** Limit what may really happen in a period, counted over every agent together. On a
   computer: `rehearse budget email=20/day web=100/week` (or `--budget email=20/day` in an agent's settings). On
   GitHub: `"budgets": {"email": "20/day"}` in `.github/rehearse.json`, for every pull request of the repository, with

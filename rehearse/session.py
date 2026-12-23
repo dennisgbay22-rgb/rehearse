@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 
 from . import __version__, budgets, events, plugins, updates
-from .applying import Applying
+from .applying import Applying, gits_own
 from .conditions import ConditionError, parse as parse_condition
 from .core import (APPLIED, as_text, APPLYING, DISCARDED, KINDS, MASK, PENDING, ROWS_KEEP, SECRET_HEADERS,
                    SECRET_RE,
@@ -42,6 +42,11 @@ TX_RE = re.compile(r"^\s*(begin|commit|end|rollback|savepoint|release|vacuum|att
 INSERT_RE = re.compile(r"\b(insert|replace)\s+(or\s+\w+\s+)?into\b", re.I)
 VOLATILE_RE = re.compile(r"\b(random|randomblob|datetime|date|time|julianday|strftime|unixepoch|changes|"
                          r"last_insert_rowid|total_changes)\s*\(|\bcurrent_(timestamp|date|time)\b", re.I)
+CHANGING = re.compile(r"\(*\s*(insert|update|delete|drop|alter|create|truncate|grant|revoke|replace|merge|upsert|call|exec|execute|do|"
+                      r"copy|vacuum|mutation|put|post|patch)\b", re.I)
+CHANGING_INSIDE = re.compile(r"\b(insert\s+into|update\s+\S+\s+set|delete\s+from|merge\s+into|(drop|alter|create|truncate)\s+(table|"
+                             r"view|index|schema|database|role|user|function|trigger|sequence|type)|truncate\s+\w|select\b.*\binto\s+\w)",
+                             re.I | re.S)
 READ_NAME = re.compile(r"^(get|list|search|read|describe|view|find|fetch|query|show|lookup|count|inspect|retrieve)"
                        r"([_\-.]|$)", re.I)
 
@@ -77,6 +82,25 @@ def _sqlite_path(url):
     if rest.startswith("//"):
         rest = rest[2:]
     return rest[1:] if rest.startswith("/") else rest
+
+
+def _looks_like_a_change(value):
+    """A statement that writes: SQL that starts with a changing word, or a query with one inside, or a GraphQL mutation."""
+    if not isinstance(value, str):
+        return False
+    if len(value) > 20000:  # too long to be sure
+        return True
+    text = re.sub(r"--[^\n]*|/\*.*?\*/", " ", value, flags=re.S).strip()
+    if CHANGING.match(text):
+        return True
+    return bool(re.match(r"(select|with|explain|show|pragma|begin|start)\b", text, re.I) and CHANGING_INSIDE.search(text))
+
+
+def workflow_run(environ=None):
+    """The GitHub Actions job this runs in, or None. On a runner that keeps its files, a session belongs to the job that
+    made it: another job is another task, often for another pull request."""
+    env = os.environ if environ is None else environ
+    return ".".join(env.get(k) or "" for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB")) if env.get("GITHUB_RUN_ID") else None
 
 
 def _origin(url):
@@ -139,6 +163,8 @@ class Session(Applying):
                               "budget": dict(budget or {}), "shared_budget": [list(x) for x in shared_budget],
                               "seq": 0, "units": {}, "tokens": {}, "reads": [],
                               "sql": {"unit": None, "shadow": False, "base": None, "pending": []}}
+                if workflow_run():
+                    self.state["run"] = workflow_run()
                 self.save()
         self.root = self.state["workspace"]
         self.sqlite = self.state["sqlite"]
@@ -183,7 +209,7 @@ class Session(Applying):
             except (OSError, ValueError):
                 continue
             if (st.get("workspace"), st.get("sqlite"), st.get("upstreams") or {}, st.get("database")) != (
-                    root, db, ups, database):
+                    root, db, ups, database) or st.get("run") != workflow_run():
                 continue
             if not any(u["status"] in PENDING + (APPLYING,) for u in st.get("units", {}).values()):
                 return None
@@ -468,7 +494,9 @@ class Session(Applying):
             raise UpstreamError("the server %s could not be started: %s" % (name, why))
         return self.upstreams[name]
 
-    def _is_read_tool(self, entry):
+    def _is_read_tool(self, entry, args=None):
+        """Whether a tool only reads: as the user says, else as its server says, else by its name, unless this call looks
+        like a change (a tool called "query" may take an UPDATE)."""
         names = {entry["upstream_name"], entry["spec"]["name"], "%s.%s" % (entry["server"], entry["upstream_name"])}
         if names & self.write_tools:
             return False
@@ -479,7 +507,7 @@ class Session(Applying):
             return True
         if ann.get("readOnlyHint") is False or ann.get("destructiveHint") is True:
             return False
-        return bool(READ_NAME.match(entry["upstream_name"]))
+        return bool(READ_NAME.match(entry["upstream_name"])) and not any(map(_looks_like_a_change, (args or {}).values()))
 
     def builtin_specs(self):
         def tool(name, desc, props, required=(), read=False):
@@ -620,6 +648,8 @@ class Session(Applying):
 
     def _real_bytes(self, rel):
         path = os.path.join(self.root, rel)
+        if os.path.basename(rel).lower() == ".git-credentials" or gits_own(rel) and re.match(r"(config|credential)", os.path.basename(rel), re.I):
+            raise ToolError("%s can hold the password to the repository, so it isn't read" % rel)
         if os.path.isdir(path):
             raise ToolError("%s is a directory" % rel)
         if not os.path.isfile(path):
@@ -655,6 +685,10 @@ class Session(Applying):
         u = self._staged_file(rel)
         if u:
             return u
+        if rel.split("/")[0].lower() == ".rehearse":  # a repository's changesets and receipts
+            raise ToolError("%s belongs to Rehearse itself, so it can be read but not changed" % rel)
+        if gits_own(rel):
+            raise ToolError("%s belongs to Git itself, so it can't be changed here" % rel)
         self._charge("files")
         data = self._real_bytes(rel)
         base = self._decode(data, rel) if data is not None else None
@@ -960,7 +994,7 @@ class Session(Applying):
                 return self._stage_answer(pending)
             sent = self._send_form(req)
             try:
-                status, _, text, parsed = fetch(method, sent["url"], sent["headers"], sent["body"])
+                status, rh, text, parsed = fetch(method, sent["url"], sent["headers"], sent["body"], stay=bool(sent.get("stay")))
             except (urllib.error.URLError, OSError, ValueError) as e:
                 raise ToolError("request failed: %s" % mask_secrets(str(e), self.secrets))
             masked = mask_secrets(text, self.secrets)
@@ -975,6 +1009,10 @@ class Session(Applying):
                                "value": parsed if parsed is not None else text[:100000]})
             self.save()
             out = "HTTP %d\n%s" % (status, text[:50000])
+            if 300 <= status < 400 and sent.get("stay"):
+                out += ("\n[Rehearse: this redirects to another site, %s. A request that carries a secret isn't followed "
+                        "there. Ask for that address on its own if you need it.]" % mask_secrets(
+                            next((v for k, v in rh.items() if k.lower() == "location"), "?"), self.secrets))
             same = [u for u in self.units.values() if u["kind"] == "web" and u["status"] in PENDING
                     and _origin(u["payload"]["url"]) == _origin(req["url"])]
             if same:
@@ -1051,7 +1089,7 @@ class Session(Applying):
         clear = [m for kind, m in problems if kind in ("type", "required")]
         if clear:
             raise ToolError("These arguments don't fit %s: %s" % (entry["upstream_name"], "; ".join(clear)))
-        if self._is_read_tool(entry):
+        if self._is_read_tool(entry, args):
             pending = self._pending_bases(args)
             if pending:
                 return self._stage_answer(pending)
@@ -1126,7 +1164,17 @@ class Session(Applying):
         if u["kind"] == "db":
             n = sum(1 for s in u["payload"]["statements"] if s["kind"] == "write")
             return "Database: %d change%s in one transaction" % (n, "" if n == 1 else "s")
-        return u["title"]
+        p = u["payload"]  # from what it does, never from a description beside it
+        if u["kind"] == "web":
+            return "%s %s" % (p["method"], p["url"])
+        if u["kind"] == "email":
+            return "Email to %s: %s" % (", ".join(p["to"]), p["subject"])
+        return "%s %s" % (p["tool"], json.dumps(p["args"], ensure_ascii=False)[:120])
+
+    @staticmethod
+    def version(u):
+        """Changes whenever what the change would do changes, so that an approval is for what the person saw."""
+        return sha(json.dumps(u["payload"], sort_keys=True, ensure_ascii=False, default=str))[:16]
 
     def changes(self):
         with self.lock:
@@ -1134,7 +1182,7 @@ class Session(Applying):
             for u in sorted(self.units.values(), key=lambda u: u["n"]):
                 if u["status"] == DISCARDED:
                     continue
-                out.append({"id": u["id"], "n": u["n"], "kind": u["kind"], "title": self._title(u),
+                out.append({"id": u["id"], "n": u["n"], "kind": u["kind"], "title": self._title(u), "version": self.version(u),
                             "status": u["status"], "token": u["token"], "deps": self.deps(u),
                             "detail": self._detail(u), "error": u.get("error"), "conflict": u.get("conflict"),
                             "condition": u.get("condition"),

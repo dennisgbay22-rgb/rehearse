@@ -10,6 +10,7 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler
@@ -65,6 +66,8 @@ class FakeAPI:
                                                         + api.release})
                 if self.path == "/clock":  # a clock that ticks once a second, as many services' are
                     return self._send(200, {"balance": api.balance, "now": int(time.time())})
+                if self.path.startswith("/away?to="):  # an open redirect
+                    return self._send(302, {}, location=urllib.parse.unquote(self.path.split("=", 1)[1]))
                 if self.path == "/echo":
                     return self._send(200, {"headers": dict(self.headers)})
                 if self.path == "/page":

@@ -12,7 +12,7 @@ import webbrowser
 
 from . import __version__
 from . import budgets, plugins, updates
-from .core import APPLYING, PENDING, parse_secrets, ping_review, strip_password
+from .core import APPLYING, PENDING, parse_secrets, ping_review, strip_password, visible
 
 def _home():
     from .session import default_home
@@ -312,7 +312,7 @@ def cmd_status(args):
         elif u["kind"] == "db":
             n = sum(1 for x in u["payload"]["statements"] if x["kind"] == "write")
             title = "Database: %d change%s in one transaction" % (n, "" if n == 1 else "s")
-        print("  #%-3d %-6s %-9s %s" % (u["n"], u["kind"], u["status"], title[:100]))
+        print("  #%-3d %-6s %-9s %s" % (u["n"], u["kind"], u["status"], visible(" ".join(title.split()))[:100]))
     print("Run `rehearse review` to see and approve them.")
     return 0
 

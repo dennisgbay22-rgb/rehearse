@@ -70,6 +70,34 @@ class ReviewPageInABrowser(RehearseCase):
     def unit_ids(self):
         return {u["n"]: u["id"] for u in self.changes()["units"]}
 
+    def test_nothing_is_hidden_and_nothing_runs(self):
+        self.ok("send_email", to="ada@example.com", subject="invoice\u202efdp.exe", body="pay\u200bpal <img src=x onerror=\"document.title='ran'\"> \U000e0041 Zoë \u05e9\u05dc\u05d5\u05dd")
+        page = self.open()
+        self.ready_to_apply(page, "Apply 1 change")
+        for text in ("invoice[U+202E]fdp.exe", "pay[U+200B]pal <img src=x", "[U+E0041] Zoë \u05e9\u05dc\u05d5\u05dd"):
+            expect(page.locator("#list")).to_contain_text(text)
+        page.evaluate("document.querySelector('#list').insertAdjacentHTML('beforeend', '<img src=x onerror=\"document.title=1234\">')")  # as if a check had been missed
+        page.wait_for_timeout(300)
+        self.assertNotIn(page.title(), ("ran", "1234"))
+
+    def test_what_the_agent_changes_under_your_finger_is_not_applied(self):
+        self.ok("write_file", path="a.txt", content="harmless\n")
+        page = self.open()
+        self.ready_to_apply(page, "Apply 1 change")
+        page.evaluate("window.setInterval = null; busy = true")  # hold the page's own refresh, as if the click came just before it
+        self.ok("write_file", path="a.txt", content="something else\n")
+        page.evaluate("busy = false")
+        page.locator("#apply").click()
+        expect(page.locator("#note")).to_contain_text("the agent changed #1 after you last looked", timeout=WAIT)
+        expect(page.locator("#list")).to_contain_text("something else")
+        self.assertFalse(os.path.exists(os.path.join(self.ws, "a.txt")))
+        page.wait_for_timeout(1300)
+        self.ready_to_apply(page, "Apply 1 change")
+        page.locator("#apply").click()
+        expect(page.locator("#note")).to_contain_text("Applied 1 change.")
+        with open(os.path.join(self.ws, "a.txt"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "something else\n")
+
     def test_a_person_unticks_a_change_applies_the_rest_and_later_the_rest(self):
         self.ok("write_file", path="hello.txt", content="hi\n")
         ticket = self.token(self.ok("http_request", method="POST", url=self.api.url + "/tickets",

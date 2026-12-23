@@ -11,12 +11,12 @@ permissions:
   pull-requests: write
   issues: write
   statuses: write
-concurrency:
+concurrency:  # one at a time for each pull request, and none is dropped
   group: rehearse-${{ github.event.issue.number || github.event.pull_request.number }}
-  cancel-in-progress: false
+  queue: max
 jobs:
   rehearse:
-    if: ${{ github.event.issue.pull_request || github.event.pull_request }}
+    if: ${{ github.event.review || (github.event.issue.pull_request && contains(github.event.comment.body, 'rehearse')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: dennisgbay22-rgb/rehearse@v0

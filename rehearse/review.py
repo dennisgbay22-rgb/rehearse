@@ -88,7 +88,7 @@ class ReviewServer:
             def _key_ok(self, given):
                 return hmac.compare_digest((given or "").encode("utf-8"), server.key.encode("utf-8"))
 
-            def _send(self, code, body, ctype="application/json"):
+            def _send(self, code, body, ctype="application/json", nonce=""):
                 data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False,
                                                                         default=str).encode("utf-8")
                 self.send_response(code)
@@ -99,7 +99,7 @@ class ReviewServer:
                 self.send_header("Referrer-Policy", "no-referrer")
                 if ctype == "text/html":
                     self.send_header("Content-Security-Policy", (
-                        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                        "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'unsafe-inline'; "
                         "connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; "
                         "frame-ancestors 'none'"))
                 self.end_headers()
@@ -124,8 +124,10 @@ class ReviewServer:
                                                              b"open it.", ctype="text/plain")
                 s = server.session
                 if url.path == "/":
+                    nonce = secrets.token_urlsafe(18)  # only the page's own script runs, whatever text it shows
                     with open(PAGE, "rb") as f:
-                        return self._send(200, f.read(), "text/html")
+                        page = f.read().replace(b"<script>", b'<script nonce="%s">' % nonce.encode("ascii"), 1)
+                    return self._send(200, page, "text/html", nonce)
                 if url.path == "/api/ping":
                     return self._send(200, {"ok": True, "session": s.state["session"]})
                 if url.path == "/api/changes":
@@ -172,8 +174,9 @@ class ReviewServer:
                 actor = self._actor()
                 if url.path == "/api/apply":
                     req = str(body.get("request") or "") or None
+                    seen = body.get("seen") if isinstance(body.get("seen"), dict) else None
                     return self._run(lambda: s.apply(ids("ids"), ids("accept"), ids("force"), request=req,
-                                                     actor=actor))
+                                                     actor=actor, seen=seen))
                 if url.path == "/api/decline":
                     def decline():
                         with events.acting(actor):

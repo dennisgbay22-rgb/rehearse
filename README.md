@@ -117,7 +117,8 @@ Untick a box and what uses it unticks too. **Approve with a comment, from anywhe
 It runs inside **your own GitHub Actions with your own secrets**: there's no server, and your keys never leave your
 account. Progress is recorded in the pull request's branch as it happens, so a cancelled run leaves an exact record,
 and the receipt stays in the pull request's history. The changeset is tamper-evident: if it's edited after it was
-shown, nothing is applied. Changesets from forks are never applied.
+shown, or the comment is edited to show something else, nothing is applied. What the agent read isn't put in the
+repository, only fingerprints that tell whether it has changed since. Changesets from forks are never applied.
 
 **Set it up** in two steps:
 
@@ -129,9 +130,10 @@ on:
   issue_comment: { types: [created, edited] }
   pull_request_review: { types: [submitted] }
 permissions: { contents: write, pull-requests: write, issues: write, statuses: write }
+concurrency: { group: "rehearse-${{ github.event.issue.number || github.event.pull_request.number }}", queue: max }
 jobs:
   rehearse:
-    if: ${{ github.event.issue.pull_request || github.event.pull_request }}
+    if: ${{ github.event.review || (github.event.issue.pull_request && contains(github.event.comment.body, 'rehearse')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: dennisgbay22-rgb/rehearse@v0
@@ -159,7 +161,8 @@ jobs:
 | `enterprise-path` | Where your Rehearse Enterprise package is checked out | |
 
 **Approval policies** ([Team plan](#pricing) on private repositories) set how many people must approve each kind of
-change, and who may. They're read from the base branch, so a pull request can't loosen its own rules:
+change, and who may. They're read from the base branch, so a pull request can't loosen its own rules. If your
+default branch has rules too, both count, and the stricter one holds. An approval covers what was ticked when it was given:
 
 ```json
 { "approvers": ["alice", "bob", "carol"], "required_approvals": 1, "required_approvals_for": {"db": 2, "web": 2},
@@ -211,7 +214,10 @@ replays the recorded actions; it doesn't run the agent again, and the agent is n
 
 - **Secrets only go where they belong.** Start Rehearse with `--secret STRIPE_KEY@api.stripe.com` and the agent writes
   `${secret:STRIPE_KEY}` in a header, URL or body. The value is filled in only when the request goes to that host, over
-  HTTPS. The agent never sees it, it's masked in answers, and it's never written to disk or committed.
+  HTTPS, and it never follows a redirect to another site. The agent never sees it, it's masked in answers, and it's
+  never written to disk or committed.
+- **You approve what you saw.** If the agent changes something after you last looked, nothing is applied and you're
+  shown how it is now. Text from the agent is shown exactly as it is, with hidden characters written out.
 - **Typed tools take placeholders.** Other servers' tools accept a placeholder wherever their schema would refuse one
   (an integer, an enum, a pattern). The real values are checked against the tool's own schema before it's called.
 - **Crashes leave a record.** Each change is marked as underway before its irreversible step. After a crash, files
@@ -310,6 +316,8 @@ blocked. Enterprise customers can use a signed licence instead of a key: put it 
 - **Idempotency depends on the service.** A service that ignores `Idempotency-Key` can still do a change twice if you
   retry one marked "may or may not have happened". Check before you retry.
 - **Only what goes through Rehearse is staged and re-checked.** Changes made around it are shown, not prevented.
+- **Reads are real.** An agent can put what it has read into the address of a page it asks for. For work with private
+  data, use `--no-http`, or a network that only reaches the hosts you choose.
 - **GitHub applies on comments and approving reviews**, not on merge, in this version.
 - **Tested on every push:** Linux with Python 3.9 to 3.14 and Windows with Python 3.9 and 3.13, each from the
   source and again from the installed package. Also on every push: the review page in a real browser, real
@@ -328,7 +336,7 @@ stand-in GitHub, a stand-in Polar and a real git remote. They cover placeholders
 every kind of drift, conditions, apply-now, secrets, typed schemas, bypass detection, failures, budgets, restarts,
 crash recovery, the review page's access checks, and the GitHub flow from publishing to approval policies and
 tampering, including this repository's own demo published and applied in separate runs, as on GitHub, and the hooks
-that plugins use.
+that plugins use. `test_security.py` holds what nobody may be able to do.
 
 ## About
 

@@ -38,6 +38,8 @@ class FakeGitHub:
         self.statuses, self.reactions, self.files = [], [], {}
         self.licences, self.polar_down = {}, False
         self.next_id = 100
+        self.me = "github-actions[bot]"  # the account behind the run's token
+        self.editors = {}  # who edited which comment last, by its node id
         self.lock = threading.Lock()
         fake = self
 
@@ -66,6 +68,9 @@ class FakeGitHub:
                         return self._send(200, {"private": fake.private, "default_branch": "main"})
                     if len(p) == 6 and p[4] == "pulls":
                         return self._send(200, fake.pulls[int(p[5])])
+                    if len(p) == 7 and p[4:6] == ["issues", "comments"]:
+                        one = [c for cs in fake.comments.values() for c in cs if c["id"] == int(p[6])]
+                        return self._send(200, one[0]) if one else self._send(404, {"message": "Not Found"})
                     if len(p) == 7 and p[4] == "issues" and p[6] == "comments":
                         allc = fake.comments.get(int(p[5]), [])
                         page, per = int(q.get("page", ["1"])[0]), int(q.get("per_page", ["30"])[0])
@@ -96,16 +101,19 @@ class FakeGitHub:
                                 not body.get("benefit_id") or body["benefit_id"] in benefits):
                             return self._send(200, {"status": "granted"})
                         return self._send(404, {"error": "ResourceNotFound"})
+                    if u.path == "/graphql":
+                        who = fake.editors.get(body["variables"]["id"])
+                        return self._send(200, {"data": {"node": {"lastEditedAt": who and now(), "editor": who and {"login": who}}}})
                     if len(p) == 7 and p[4] == "issues" and p[6] == "comments":
                         fake.next_id += 1
-                        c = {"id": fake.next_id, "body": body["body"], "created_at": now(),
-                             "user": {"login": "github-actions[bot]", "type": "Bot"},
+                        c = {"id": fake.next_id, "node_id": "IC_%d" % fake.next_id, "body": body["body"], "created_at": now(), "updated_at": now(),
+                             "user": {"login": fake.me, "type": "Bot" if fake.me.endswith("[bot]") else "User"},
                              "html_url": "https://github.com/%s/pull/%s#c%d" % (REPO, p[5], fake.next_id)}
                         fake.comments.setdefault(int(p[5]), []).append(c)
                         return self._send(201, c)
                     if len(p) == 8 and p[7] == "reactions":
                         fake.reactions.append((int(p[6]), body["content"]))
-                        return self._send(201, {})
+                        return self._send(201, {"content": body["content"], "user": {"login": fake.me}})
                     if p[4:5] == ["statuses"]:
                         fake.statuses.append(dict(body, sha=p[5]))
                         return self._send(201, {})
@@ -130,8 +138,8 @@ class FakeGitHub:
     def user_comment(self, n, login, body):
         with self.lock:
             self.next_id += 1
-            c = {"id": self.next_id, "body": body, "created_at": now(), "user": {"login": login, "type": "User"},
-                 "html_url": "x"}
+            c = {"id": self.next_id, "node_id": "IC_%d" % self.next_id, "body": body, "created_at": now(), "updated_at": now(),
+                 "user": {"login": login, "type": "User"}, "html_url": "x"}
             self.comments.setdefault(n, []).append(c)
             return c
 
@@ -154,6 +162,8 @@ class GitHubFlow(unittest.TestCase):
             "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.autocrlf", "GIT_CONFIG_VALUE_0": "false"})
         self.env_patch.start()
         self.addCleanup(self.env_patch.stop)
+        for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB"):  # the run of these tests isn't the run in them
+            os.environ.pop(k, None)
         self.tmp = tempfile.mkdtemp(prefix="rehearse-gh-")
         self.fake, self.api, self.smtp = FakeGitHub(), FakeAPI(), FakeSMTP()
         self.remote = os.path.join(self.tmp, "remote.git")
@@ -202,6 +212,8 @@ class GitHubFlow(unittest.TestCase):
     def publish(self):
         """An agent works through Rehearse in a checkout of the pull request's branch, then publishes."""
         ws = os.path.join(self.tmp, "agent-run")
+        if os.path.exists(ws):
+            ws += "-%d" % len(os.listdir(self.tmp))
         git(self.tmp, "clone", "-q", "-b", "feature", self.remote, ws)
         s = Session(home=os.path.join(self.tmp, "home"), workspace=ws, sqlite=os.path.join(ws, "shop.db"),
                     start_review=False, watch_outside=False, log=lambda m: None)
@@ -212,7 +224,7 @@ class GitHubFlow(unittest.TestCase):
         s.call("sql", {"sql": "UPDATE orders SET status = 'refunded', note = ? WHERE id = 1", "params": [t + ".url"]})
         s.call("send_email", {"to": "boss@example.com", "subject": "Big one", "body": "x", "when": t + ".id > 9999"})
         s.call("write_file", {"path": "unrelated.txt", "content": "independent\n"})
-        ctx = github.Context(self.env(ws, "pull_request", {"pull_request": {"number": 7}}))
+        ctx = github.Context(self.env(ws, "pull_request", {"pull_request": {"number": 7}}, REHEARSE_SESSION=s.dir))
         self.assertEqual(github.publish(ctx), 0)
         return s.state["session"]
 

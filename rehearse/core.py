@@ -10,6 +10,7 @@ other's references, which a plain text search finds.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -162,6 +163,16 @@ def as_text(value):
 
 def sql_escape(text):     # a reference inside an SQL string literal
     return text.replace("'", "''")
+
+
+HIDDEN_RE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\xad\u180e\u200b\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb"
+                       "\U000e0000-\U000e007f\ud800-\udfff]")
+
+
+def visible(text):
+    """Text for a person to read, with nothing hidden in it: characters that show nothing, or that turn the text around
+    them the other way, are written out, such as [U+202E]."""
+    return HIDDEN_RE.sub(lambda m: "[U+%04X]" % ord(m.group(0)), text)
 
 
 def url_escape(text):     # inside a URL
@@ -346,7 +357,16 @@ def fill_secrets(req, secrets, environ=None):
     else:
         body = _replace(body, SECRET_RE, value)
     return dict(req, url=_replace(req["url"], SECRET_RE, value, url_escape),
-                headers=_replace(headers, SECRET_RE, value, header_escape), body=body)
+                headers=_replace(headers, SECRET_RE, value, header_escape), body=body, stay=True)
+
+
+def _forms(value):
+    """The ways a secret can come back: as it is, in a URL, in JSON, or in base64 (alone or as the first half of a pair)."""
+    raw = value.encode("utf-8")
+    whole = base64.b64encode(raw[:len(raw) // 3 * 3]).decode("ascii")
+    return sorted({value, urllib.parse.quote(value), urllib.parse.quote(value, safe=""), urllib.parse.quote_plus(value),
+                   json.dumps(value)[1:-1], json.dumps(value, ensure_ascii=False)[1:-1], whole,
+                   whole.replace("+", "-").replace("/", "_")}, key=len, reverse=True)
 
 
 def mask_secrets(text, secrets, environ=None):
@@ -357,7 +377,9 @@ def mask_secrets(text, secrets, environ=None):
     for name in sorted(secrets):
         v = environ.get(name)
         if v and len(v) >= 6:
-            text = text.replace(v, "${secret:%s}" % name)
+            for form in _forms(v):
+                if len(form) >= 6:
+                    text = text.replace(form, "${secret:%s}" % name)
     return text
 
 
@@ -419,8 +441,44 @@ def rows_hash(rows):
 
 # the web
 
-_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
+KEPT_ON_THE_WAY = ("accept", "accept-encoding", "accept-language", "range", "user-agent")
+
+
+def _server(url):
+    p = urllib.parse.urlsplit(url)
+    return p.scheme.lower(), (p.hostname or "").lower(), p.port or {"http": 80, "https": 443}.get(p.scheme.lower())
+
+
+def same_server(old, new):
+    """Whether a redirect stays on the same server (or only moves it from http to https)."""
+    try:
+        a, b = _server(old), _server(new)
+    except ValueError:
+        return False
+    return a == b or (a[1] == b[1] and (a[0], a[2], b[0], b[2]) == ("http", 80, "https", 443))
+
+
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    """Redirects are followed, but another site never gets what was meant for the first one. It gets none of the request's
+    own headers, which can hold a password or a key; and a request that carries a ${secret:...} isn't followed there at
+    all, because the address itself can hold it. The redirect is then the answer."""
+
+    def __init__(self, stay=False):
+        self.stay = stay
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if same_server(req.full_url, newurl):
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+        if self.stay or not newurl.lower().startswith(("http://", "https://")):
+            return None
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None:
+            new.headers = {k: v for k, v in new.headers.items() if k.lower() in KEPT_ON_THE_WAY}
+        return new
+
+
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}), _Redirects())
 
 
 # Where systems keep their own list of trusted certificates, for a Python that starts without one.
@@ -461,13 +519,13 @@ def _trust_system_list(ctx):
                 continue
 
 
-def _opener(url):
+def _opener(url, stay=False):
     """Local addresses are reached directly; everything else goes the way the system is set up (HTTPS_PROXY,
     NO_PROXY), with tls_context's trust: the system's certificates, and REHEARSE_CA_BUNDLE as well when set."""
     host = (urllib.parse.urlsplit(url).hostname or "").lower()
     if host in LOCAL_HOSTS:
-        return _DIRECT
-    return urllib.request.build_opener(urllib.request.HTTPSHandler(context=tls_context()))
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}), _Redirects(stay))
+    return urllib.request.build_opener(urllib.request.HTTPSHandler(context=tls_context()), _Redirects(stay))
 
 
 def strip_password(url):
@@ -521,8 +579,9 @@ def ping_review(session_dir, timeout=1.0):
     return None
 
 
-def fetch(method, url, headers=None, body=None, timeout=30):
-    """One real HTTP request: (status, headers, text, parsed JSON or None)."""
+def fetch(method, url, headers=None, body=None, timeout=30, stay=False):
+    """One real HTTP request: (status, headers, text, parsed JSON or None). With stay=True (it carries a secret), a
+    redirect to another site is the answer rather than followed."""
     headers = {str(k): as_text(v) for k, v in (headers or {}).items()}
     if not any(k.lower() == "user-agent" for k in headers):
         headers["User-Agent"] = "rehearse/" + __version__
@@ -536,7 +595,7 @@ def fetch(method, url, headers=None, body=None, timeout=30):
             data = as_text(body).encode("utf-8")
     req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
-        resp = _opener(url).open(req, timeout=timeout)
+        resp = _opener(url, stay).open(req, timeout=timeout)
         status, raw, rh = resp.status, resp.read(MAX_BODY + 1), dict(resp.headers)
     except urllib.error.HTTPError as e:
         status, raw, rh = e.code, e.read(MAX_BODY + 1), dict(e.headers or {})
@@ -588,8 +647,13 @@ class Store:
         return h
 
     def blob(self, h: str) -> str:
+        if not re.fullmatch(r"[0-9a-f]{64}", h):
+            raise ValueError("%r is not the name of a stored content" % h[:80])
         with open(os.path.join(self.root, "blobs", h), "rb") as f:
-            return f.read().decode("utf-8", "surrogatepass")
+            data = f.read()
+        if sha(data) != h:
+            raise ValueError("the stored content %s has been changed" % h[:12])
+        return data.decode("utf-8", "surrogatepass")
 
     def save(self, state):
         atomic_write(self.state_path, json.dumps(state, indent=1, ensure_ascii=False).encode("utf-8"))

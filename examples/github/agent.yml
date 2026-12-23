@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false   # or the agent could read the token; Rehearse posts with its own
       - run: pipx install git+https://github.com/dennisgbay22-rgb/rehearse@v0
       - name: Run your agent
         env:

@@ -265,6 +265,7 @@ const TOKEN = /rh-[a-z2-7]{8}(?:\.[A-Za-z0-9_\-]+)*/g;
 let data = null, lastJson = "", sig = "", checkedSig = "", checking = false, checkTimer = null, busy = false;
 let problems = {drift: [], units: {}}, fresh = false, armed = null;
 const ticked = new Set(), known = new Set(), opened = new Set(), forced = new Set();
+let changedAt = 0, versions = {};  // when the agent last added or changed something while this page was open
 let acceptAll = false;
 
 async function api(path, body) {
@@ -276,7 +277,10 @@ async function api(path, body) {
   return j;
 }
 
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+// characters that show nothing, or turn the text around them the other way, are written out, such as [U+202E]
+const HIDDEN = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\xad\u180e\u200b\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|\udb40[\udc00-\udc7f]/g;
+const visible = (s) => String(s).replace(HIDDEN, (c) => "[U+" + c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0") + "]");
+const esc = (s) => visible(s).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 function refs(html) {
   return html.replace(TOKEN, (r) => {
     const info = data.refs[r.split(".")[0]];
@@ -547,6 +551,8 @@ async function refresh(forceRender) {
     note("Rehearse is not answering. Is it still running? (" + e.message + ")", "bad");
     return;
   }
+  for (const u of pending()) if (sig && versions[u.id] !== u.version) changedAt = Date.now();
+  versions = seenNow();
   for (const u of data.units) {
     if (!known.has(u.id)) { known.add(u.id); if (isPending(u)) ticked.add(u.id); }
     if (!isPending(u)) { ticked.delete(u.id); forced.delete(u.id); }
@@ -560,19 +566,32 @@ async function refresh(forceRender) {
   render(forceRender);
 }
 
+// what this page shows right now: the server applies exactly this, or says what the agent has changed since
+const seenNow = () => Object.fromEntries(data.units.map((u) => [u.id, u.version]));
+function justChanged() {
+  if (Date.now() - changedAt > 1200) return false;
+  note("The list has just changed. Look at it again, then apply.", "bad");
+  return true;
+}
+function edited(p) {
+  const which = Object.keys(p.units || {}).filter((i) => p.units[i].type === "edited" && byId(i));
+  which.forEach((i) => opened.add(i));
+  return which.length ? "Nothing was applied: the agent changed " + andList(which.map((i) => "#" + byId(i).n)) + " after you last looked. " + (which.length > 1 ? "They are" : "It is") + " shown as " + (which.length > 1 ? "they are" : "it is") + " now." : "";
+}
+
 async function doApply() {
-  const ids = pending().filter((u) => ticked.has(u.id)).map((u) => u.id);
-  if (!ids.length) return;
+  const ids = pending().filter((u) => ticked.has(u.id)).map((u) => u.id), seen = seenNow();
+  if (!ids.length || justChanged()) return;
   busy = true;
   note("Applying " + plural(ids.length, "change", "changes") + ". The checks run once more first.");
   render(true);
   const accept = acceptAll ? (problems.drift || []).map((d) => d.key) : [];
   try {
-    const r = await api("/api/apply", {ids, accept, force: [...forced].filter((i) => ids.includes(i))});
+    const r = await api("/api/apply", {ids, accept, seen, force: [...forced].filter((i) => ids.includes(i))});
     let msg = "", tone = "good";
     if (r.problems) {
       problems = r.problems; fresh = true; checkedSig = ""; tone = "bad";
-      msg = r.problems.budget || "Nothing was applied: something changed since the rehearsal. It is shown above and in the changes marked in red.";
+      msg = r.problems.budget || edited(r.problems) || "Nothing was applied: something changed since the rehearsal. It is shown above and in the changes marked in red.";
     } else {
       if (r.applied.length) msg = "Applied " + plural(r.applied.length, "change", "changes") + ".";
       if (r.stopped) {
@@ -593,14 +612,14 @@ async function doApply() {
 }
 
 async function doAsk(rid) {
-  const r = (data.requests || []).find((x) => x.id === rid);
-  if (!r) return;
+  const r = (data.requests || []).find((x) => x.id === rid), seen = seenNow();
+  if (!r || justChanged()) return;
   busy = true;
   note("Applying what the agent asked for. The checks run first.");
   render(true);
   try {
-    const rep = await api("/api/apply", {ids: r.units, request: rid, accept: acceptAll ? (problems.drift || []).map((d) => d.key) : [], force: []});
-    if (rep.problems) { problems = rep.problems; fresh = true; checkedSig = ""; note(rep.problems.budget || "Nothing was applied: something changed since the rehearsal. See below.", "bad"); }
+    const rep = await api("/api/apply", {ids: r.units, request: rid, seen, accept: acceptAll ? (problems.drift || []).map((d) => d.key) : [], force: []});
+    if (rep.problems) { problems = rep.problems; fresh = true; checkedSig = ""; note(rep.problems.budget || edited(rep.problems) || "Nothing was applied: something changed since the rehearsal. See below.", "bad"); }
     else if (rep.stopped) note("Stopped at #" + rep.stopped.n + ": " + rep.stopped.error, "bad");
     else note("Done. The agent now has the real result" + (r.units.length > 1 ? "s." : "."), "good");
   } catch (e) { note("Could not apply: " + e.message, "bad"); }

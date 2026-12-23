@@ -20,6 +20,7 @@ import difflib
 import email.utils
 import json
 import os
+import re
 import smtplib
 import socket
 import sqlite3
@@ -34,7 +35,7 @@ from .conditions import ConditionError, evaluate as evaluate_condition
 from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, MASK, PENDING, SECRET_HEADERS, SKIPPED, UNKNOWN,
                    SecretError, Unresolved, as_text, atomic_write, fetch, fill_email, fill_request, fill_secrets,
                    fill_sql, mask_secrets, read_rows, refs_in, sha, split_ref, sqlite_authorizer, sqlite_ro,
-                   substitute, tls_context)
+                   substitute, tls_context, visible)
 from .mcpclient import UpstreamError, result_text, result_value
 from .schema import validate
 
@@ -65,6 +66,19 @@ def _short(v):
         return "(absent)"
     t = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)
     return t if len(t) <= 300 else t[:300] + "…"
+
+
+def seal(value, salt):
+    """The same shape with a fingerprint in place of each value. Two of them can be compared field by field, but not read."""
+    def mark(v):
+        return "~" + sha(salt + json.dumps(v, ensure_ascii=False, default=str))[:24]
+    if isinstance(value, dict):
+        return {k if re.fullmatch(r"[A-Za-z_$@][\w$-]{0,60}", str(k)) else mark(k): seal(v, salt) for k, v in value.items()}
+    if isinstance(value, list):
+        return [seal(v, salt) for v in value]
+    if isinstance(value, str) and "\n" in value:
+        return "\n".join(mark(line) for line in value.splitlines())
+    return mark(value)
 
 
 def _join(path, key):
@@ -155,6 +169,17 @@ def _file_hash(path):
         return None
     with open(path, "rb") as f:
         return sha(f.read())
+
+
+def gits_own(rel):
+    """Whether a path is in a .git folder: its settings and hooks are commands that Git runs."""
+    return any(part.rstrip(". ").lower() in (".git", "git~1") for part in rel.replace("\\", "/").split("/"))
+
+
+def _within(path, root):
+    """Whether a file's folder is really inside root, links followed."""
+    folder, root = (os.path.normcase(os.path.realpath(p)) for p in (os.path.dirname(path), root))
+    return folder == root or folder.startswith(root.rstrip(os.sep) + os.sep)
 
 
 def _file_text(path):
@@ -248,10 +273,26 @@ class Applying:
 
     # checks
 
+    def _as_kept(self, value):
+        """An answer as it's kept: whole on a person's computer, and as fingerprints in a repository (github.export)."""
+        return seal(value, self.state["sealed"]) if self.state.get("sealed") else value
+
+    def _only_reads(self, r):
+        """A hook for changesets that come from elsewhere (a pull request): refuse to look again at what isn't a read."""
+
     def _recheck(self, r):
         """Read again something the agent read; describe any real difference."""
+        d = self._look_again(r)
+        if d and self.state.get("sealed"):  # what it was isn't known here: say where it changed
+            def shown(path, v):
+                return v if path == "status" or re.fullmatch(r"\d+ items|\(absent\)", v) else None
+            d["diff"], d["diffs"] = "", [[p, shown(p, a), shown(p, b)] for p, a, b in d["diffs"] if p != "rows"]
+        return d
+
+    def _look_again(self, r):
         src = r["source"]
         try:
+            self._only_reads(r)
             if src == "file":
                 path = os.path.join(self.root, r["path"])
                 now = _file_hash(path)
@@ -281,11 +322,12 @@ class Applying:
                                     self.secrets)
 
                 def get():
-                    status, _, text, parsed = fetch(r["method"], sent["url"], sent["headers"], sent["body"])
+                    status, _, text, parsed = fetch(r["method"], sent["url"], sent["headers"], sent["body"],
+                                                    stay=bool(sent.get("stay")))
                     text = mask_secrets(text, self.secrets)
                     if parsed is not None:
                         parsed = json.loads(text)
-                    return status, parsed if parsed is not None else text[:100000]
+                    return status, self._as_kept(parsed if parsed is not None else text[:100000])
                 (sa, a), (sb, b) = get(), get()
 
                 def web_diffs(*more):
@@ -306,7 +348,7 @@ class Applying:
 
                 def call():
                     res = up.call(r["tool"], r["args"])
-                    return result_value(res)
+                    return self._as_kept(result_value(res))
                 a, b = call(), call()
                 diffs = differences(self._read_value(r), a, b)
                 if diffs:  # two quick reads can agree on a clock that ticks once a second: look again a moment later
@@ -330,7 +372,7 @@ class Applying:
 
     def _keep_value(self, r, value):
         r.pop("value", None)
-        r["value_blob"] = self.store.put_blob(json.dumps(value, ensure_ascii=False, default=str))
+        r["value_blob"] = self.store.put_blob(json.dumps(self._as_kept(value), ensure_ascii=False, default=str))
 
     def check_reads(self, skip_units=(), skip_paths=()):
         """Read again everything the agent read, except what a change being applied already checks itself."""
@@ -492,11 +534,13 @@ class Applying:
 
     # doing it
 
-    def apply(self, ids, accept=(), force=(), request=None, actor=None):
+    def apply(self, ids, accept=(), force=(), request=None, actor=None, seen=None):
+        """Do these changes. seen: {id: version} as the person saw them (from changes()); if the agent has changed one
+        since, nothing happens and they are shown the new one."""
         with events.acting(actor or events.current() or events.person()):
-            return self._apply(ids, accept, force, request)
+            return self._apply(ids, accept, force, request, seen)
 
-    def _apply(self, ids, accept=(), force=(), request=None):
+    def _apply(self, ids, accept=(), force=(), request=None, seen=None):
         accept, force = set(accept or ()), set(force or ())
         with self.lock:
             if request:  # the agent asked for these now: apply them, and whatever they need
@@ -512,6 +556,14 @@ class Applying:
             sid = self.state["session"]
             events.emit("apply.started", session=sid, changes=[self.units[i]["n"] for i in order],
                         accepted=sorted(accept) or None, forced=sorted(force) or None, request=request)
+            edited = [i for i in order if seen is not None and seen.get(i) != self.version(self.units[i])]
+            if edited:
+                events.emit("apply.stopped", session=sid, reason="the agent changed something after it was looked at",
+                            changes=[self.units[i]["n"] for i in edited])
+                report["problems"] = {"drift": [], "units": {i: {"type": "edited", "message": "The agent changed this after you "
+                                                              "last looked at it. This is how it is now."} for i in edited}}
+                report["not_applied"] = list(order)
+                return report
             over, give_back = self._book(order)
             if over:
                 events.emit("apply.stopped", session=sid, reason="over the budget across agents", budget=over)
@@ -658,13 +710,20 @@ class Applying:
             u["error"] = "%s: %s" % (type(e).__name__, e) + (" (it may or may not have happened)" if started else "")
         else:
             u["status"], u["result"], u["applied_at"] = APPLIED, result, time.time()
+        u["error"] = mask_secrets(u["error"], self.secrets)
         self.save()
         self._receipt(u)
         return u["status"] == APPLIED
 
     def _underway(self, u):
+        """Put on record that this change is about to happen. If that fails, it doesn't happen."""
+        before = u["status"]
         u["status"] = APPLYING
-        self.save()
+        try:
+            self.save()
+        except BaseException:
+            u["status"] = before
+            raise
 
     def _apply_file(self, u, resolve, force):
         p = u["payload"]
@@ -674,6 +733,10 @@ class Applying:
             final, missing = substitute(self.store.blob(p["final_blob"]), resolve)
             if missing:
                 raise Unresolved(missing)
+        if not _within(path, self.root):
+            raise Failed("%s now leads outside the workspace, through a link that wasn't there in the rehearsal." % p["path"])
+        if gits_own(p["path"]):
+            raise Failed("%s belongs to Git itself." % p["path"])
         current = _file_hash(path)
         if current != p["base"] and not force:
             raise Conflict(self._file_conflict(u, current))
@@ -729,7 +792,8 @@ class Applying:
             headers["Idempotency-Key"] = "rehearse-%s-%s" % (self.state["session"], u["id"])
         self._underway(u)
         try:
-            status, rh, text, parsed = fetch(sent["method"], sent["url"], headers, sent["body"], timeout=60)
+            status, rh, text, parsed = fetch(sent["method"], sent["url"], headers, sent["body"], timeout=60,
+                                            stay=bool(sent.get("stay")))
         except urllib.error.URLError as e:
             reason = e.reason
             if isinstance(reason, (ConnectionRefusedError, socket.gaierror, ssl.SSLCertVerificationError)):
@@ -759,7 +823,7 @@ class Applying:
             result = stripped
         else:
             result = {"text": text[:2000]} if stripped else None
-        loc = next((v for k, v in rh.items() if k.lower() == "location"), None)
+        loc = mask_secrets(next((v for k, v in rh.items() if k.lower() == "location"), None), self.secrets)
         if loc:
             if isinstance(result, dict):
                 result.setdefault("location", loc)
@@ -883,10 +947,11 @@ class Applying:
         """What the agent read is now checked against the world as it is after Rehearse's own changes."""
         def again(r):
             try:
+                self._only_reads(r)
                 if r["source"] == "file":
                     path = os.path.join(self.root, r["path"])
                     r["hash"] = _file_hash(path)
-                    text = _file_text(path)
+                    text = None if self.state.get("sealed") else _file_text(path)
                     r["blob"] = self.store.put_blob(text) if text is not None else None
                 elif r["source"] == "sql" and self.db_backend is not None:
                     self.db_backend.rebaseline(r)
@@ -900,7 +965,8 @@ class Applying:
                 elif r["source"] == "web":
                     sent = fill_secrets({"url": r["url"], "headers": r.get("headers"), "body": r.get("body")},
                                         self.secrets)
-                    status, _, text, parsed = fetch(r["method"], sent["url"], sent["headers"], sent["body"])
+                    status, _, text, parsed = fetch(r["method"], sent["url"], sent["headers"], sent["body"],
+                                                    stay=bool(sent.get("stay")))
                     text = mask_secrets(text, self.secrets)
                     parsed = json.loads(text) if parsed is not None else None
                     r["status"] = status
@@ -909,6 +975,9 @@ class Applying:
                     self._keep_value(r, result_value(self.upstream(r["server"]).call(r["tool"], r["args"])))
             except Exception:  # noqa: BLE001 - the next check will say it can't be read
                 pass
+            if self.state.get("sealed"):
+                r.pop("rows", None)
+                r.pop("blob", None)
         reads = self.state["reads"]
         if reads:
             with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
@@ -932,14 +1001,14 @@ class Applying:
         self.save()
 
     def _receipt(self, u):
-        line = "%s  #%-3d %-9s %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), u["n"], u["status"], self._title(u))
+        line = "%s  #%-3d %-9s %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), u["n"], u["status"], " ".join(self._title(u).split()))
         if u["status"] == APPLIED and u.get("result") is not None:
             line += "  ->  " + json.dumps(u["result"], ensure_ascii=False, default=str)[:300]
         elif u.get("error"):
-            line += "  (" + u["error"][:300] + ")"
+            line += "  (" + " ".join(u["error"].split())[:300] + ")"
         try:
             with open(os.path.join(self.dir, "receipt.txt"), "a", encoding="utf-8") as f:
-                f.write(line + "\n")
+                f.write(visible(line) + "\n")
         except OSError:
             pass
         events.emit("change." + u["status"], session=self.state["session"], change=self.notice_change(u),

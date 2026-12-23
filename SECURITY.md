@@ -7,8 +7,8 @@ Please report one privately first, not in a public issue.
 
 | Version | Supported |
 |---|---|
-| 0.2.x | Yes |
-| 0.1.x | No |
+| 0.3.5 and newer | Yes |
+| Older | No: please update |
 
 ## Reporting a vulnerability
 
@@ -36,8 +36,21 @@ ship before you publish the details.
   changes without the page's key, from a fork, without write access, or around an approval policy; or a changeset
   changed after review and applied anyway.
 
+- **What the agent read ending up in a repository.** Only fingerprints of it belong there.
+
 ## Out of scope
 
-The limits in the README are known: tools an agent has outside Rehearse can change things directly (Rehearse shows
-such changes at review, but can't prevent them), and a service that ignores `Idempotency-Key` can still do a change
-twice if you retry one marked "may or may not have happened".
+These limits are known:
+
+- **Tools an agent has outside Rehearse** can change things directly. Rehearse shows such changes at review, but can't
+  prevent them.
+- **Reads are real.** An agent can put what it has read into the address of a page it asks for. For work with private
+  data, start Rehearse with `--no-http`, or on a network that only reaches the hosts you choose.
+- **A token in the agent's hands.** In GitHub Actions, an agent that holds a token that can write to the repository can
+  act without Rehearse. Check out with `persist-credentials: false`, as [the example](examples/github/agent.yml) does,
+  and keep the token out of the agent's environment.
+- **People with write access** to a repository can already run workflows with its secrets. An approval policy keeps an
+  agent, or a hurried colleague, to the rules. To stop someone who sets out to break them, run the approval workflow in a
+  GitHub environment with required reviewers.
+- **A service that ignores `Idempotency-Key`** can still do a change twice if you retry one marked "may or may not have
+  happened".

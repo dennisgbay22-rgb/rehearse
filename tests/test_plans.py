@@ -181,6 +181,7 @@ class OnPullRequests(GitHubFlow):
 
 
 class TheWords(unittest.TestCase):
+    @unittest.skipUnless(os.path.exists(os.path.join(ROOT, "README.md")), "these tests run beside an installed copy, which has no README")
     def test_the_readme_says_the_same(self):
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
             rows = {m.group(1).strip(): [bool(c.strip()) for c in m.group(2).split("|")[:4]] for m in re.finditer(r"^\| ([^|]+)\|(.+)\|$", f.read(), re.M)}

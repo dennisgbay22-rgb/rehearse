@@ -53,6 +53,9 @@ Also:
 - Where only part of a long difference is shown, it says how many lines are missing and where the whole file is.
 - `rehearse setup` checks its options at once, takes `--api` and `--undo`, and writes full paths for Cursor and Claude
   Desktop, which start servers in any folder.
+- The first comment on a pull request says only what the agent's own job can know. It warned about email settings, secrets
+  and licence keys that were missing there, although the approval workflow had them.
+- A tool that answers with an error when it's asked again counts as one that can't be read, not as a different answer.
 - Rehearse Enterprise 0.4.0 and 0.4.1 work with this version as they are.
 
 ## 0.3.5

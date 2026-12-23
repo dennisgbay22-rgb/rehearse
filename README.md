@@ -155,6 +155,9 @@ jobs:
           mode: publish
 ```
 
+The publish step needs none of your keys or secrets. The approval workflow has them, and it looks at everything again
+before anything happens.
+
 | Input | What it does | Default |
 |---|---|---|
 | `mode` | `run` reacts to `/rehearse` comments, ticked boxes and approving reviews; `publish` posts the agent's changeset | `run` |
@@ -182,6 +185,9 @@ default branch has rules too, both count, and the stricter one holds. An approva
 - **A required check.** The workflow above reports a check named `rehearse` on every pull request: green when no
   agent's changes are waiting, yellow while they are. Require it under **Settings → Rules → Require status checks
   to pass**, and nothing merges before someone has decided.
+- **Your other checks.** Rehearse records its work in the pull request's branch, and GitHub holds back your workflows
+  for a commit that a workflow made until someone clicks **Approve workflows to run** on the pull request. To have them
+  run by themselves, give both Rehearse steps the same token of your own (a GitHub App's or a person's) in `github-token`.
 - **Apply on merge.** With `apply-on: comment,merge`, merging the pull request applies its ticked changes, if the
   person who merged may approve them. The record then goes to the branch it was merged into; if the workflow may not
   write there, nothing is applied.

@@ -1092,7 +1092,7 @@ def render(session, ticked, info):
         drift, problems = checks.get("drift") or [], dict(checks.get("units") or {})
         setup = {uid: p for uid, p in problems.items() if p.get("type") == "setup"}
         problems = {uid: p for uid, p in problems.items() if uid not in setup}
-        if not drift and not problems:
+        if not drift and not problems and not checks.get("partly"):
             parts.append("✅ Checked: nothing the agent read or changed has moved since the rehearsal.")
         if setup:
             parts.append("\n".join(["> [!NOTE]\n> **Before these can be applied:**"] + _more(
@@ -1423,6 +1423,16 @@ def _now():
 
 # publish
 
+def _from_here(session, checks):
+    """What the agent's own job can tell. The approval workflow's keys, secrets and settings aren't there, and shouldn't be, so
+    what can't be looked at is left out instead of being called a change. That workflow looks at all of it before it does anything."""
+    out_of_reach = {i for i, p in checks["units"].items() if p.get("type") == "setup" or p.get("type") == "db" and
+                    session.db_backend is not None and not any("statement" in x for x in p.get("issues") or [])}
+    drift = [d for d in checks["drift"] if d.get("diffs") or d["source"] == "file" or d["source"] == "sql" and session.db_backend is None]
+    return dict(checks, drift=drift, units={i: p for i, p in checks["units"].items() if i not in out_of_reach},
+                partly=bool(out_of_reach) or len(drift) < len(checks["drift"]))
+
+
 def publish(ctx, session_dir=None, pr=None):
     session_dir = session_dir or ctx.env.get("REHEARSE_SESSION") or _latest_session(
         ctx.env.get("REHEARSE_HOME") or os.path.join(os.path.expanduser("~"), ".rehearse"), workflow_run(ctx.env))
@@ -1493,10 +1503,9 @@ def publish(ctx, session_dir=None, pr=None):
         session.shared = repository_budget(ctx, load_policy(ctx, ctx.gh.pull(pr)["base"]["ref"]))
     except (Refusal, GitHubError) as e:
         ctx.say(str(e))
-    checks = session.check()
     existing = find_changeset_comment(ctx, pr)
-    body = compose(session, {}, {"checks": checks, "marker": {"published": ctx.gh.now()},
-                                 "licence": licence_text(problem) if plan is None else None})
+    body = compose(session, {}, {"checks": _from_here(session, session.check()), "marker": {"published": ctx.gh.now()},
+                                 "licence": licence_text(problem) if plan is None and problem != "no key" else None})
     if existing and existing[1].get("sid") == sid:
         posted = ctx.gh.edit(existing[0]["id"], body)
     else:

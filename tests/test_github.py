@@ -327,6 +327,49 @@ class GitHubFlow(unittest.TestCase):
         self.assertEqual(self.comment_event("alice", "/rehearse apply"), 1)  # nothing left: said so, nothing redone
         self.assertEqual(len([r for r in self.api.writes() if r["path"] == "/tickets"]), 1)
 
+    def test_the_first_comment_says_only_what_the_agents_job_can_know(self):
+        """The agent's job has none of the approval workflow's keys, secrets and settings. That is right, and not a change."""
+        self.fake.private = True
+        self.fake.licences["good-key"] = {github.BENEFITS["team"]}
+        mail = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith("REHEARSE_SMTP_")}
+        issues = os.path.join(self.tmp, "issues.json")
+        with open(issues, "w", encoding="utf-8") as f:
+            json.dump({"issues": {"42": {"id": 9042, "number": 42, "title": "Broken door"}}, "comments": []}, f)
+        there = {"SHOP_KEY": "sk-not-in-the-agents-job", "FAKE_UPSTREAM_STATE": issues}
+
+        def agent(folder, then=lambda ws: None):
+            ws = os.path.join(self.tmp, folder)
+            git(self.tmp, "clone", "-q", "-b", "feature", self.remote, ws)
+            with mock.patch.dict(os.environ, there):
+                s = Session(home=os.path.join(self.tmp, "home"), workspace=ws, start_review=False, watch_outside=False, log=lambda m: None,
+                            secret_hosts={"SHOP_KEY": ["127.0.0.1"]}, upstreams={"crm": [sys.executable, os.path.join(ROOT, "tests", "fake_upstream.py")]})
+                for name, args in (("http_request", {"method": "GET", "url": self.api.url + "/status", "headers": {"Authorization": "Bearer ${secret:SHOP_KEY}"}}),
+                                   ("get_issue", {"number": 42}), ("read_file", {"path": "notes.txt"}),
+                                   ("send_email", {"to": "ada@example.com", "subject": "Hi", "body": "x"}), ("write_file", {"path": "new.txt", "content": "x\n"})):
+                    res = s.call(name, args)
+                    self.assertFalse(res.get("isError"), res)
+            then(ws)
+            self.assertEqual(github.publish(github.Context(self.env(ws, "pull_request", {"pull_request": {"number": 7}}, REHEARSE_SESSION=s.dir))), 0)
+            return [c for c in self.fake.comments[7] if github.read_marker(c["body"])][-1]["body"]
+
+        body = agent("job")
+        for no in ("Something changed", "Before these can be applied", "Checked:", "licence"):
+            self.assertNotIn(no, body)
+        c = self.fake.user_comment(7, "alice", "/rehearse check")
+        ev = {"action": "created", "issue": {"number": 7, "pull_request": {"url": "x"}}, "comment": c, "sender": {"login": "alice", "type": "User"}}
+        ws = os.path.join(self.tmp, "approval")
+        with mock.patch.dict(os.environ, dict(there, **mail)):
+            self.assertEqual(github.main("run", self.env(ws, "issue_comment", ev, REHEARSE_WORKDIR=ws, REHEARSE_LICENSE_KEY="good-key",
+                                                         REHEARSE_SECRETS="SHOP_KEY@127.0.0.1", REHEARSE_READ_TOOLS="get_issue")), 0)
+        self.assertIn("\u2705 Checked: nothing the agent read or changed has moved", self.fake.changeset_comment()["body"])
+
+        def edit(ws):
+            with open(os.path.join(ws, "notes.txt"), "a", encoding="utf-8", newline="\n") as f:
+                f.write("a colleague's line\n")
+        body = agent("job-2", edit)  # what this job can see is still said
+        self.assertIn("notes.txt has changed since the agent read it", body)
+        self.assertEqual(body.count(">\n> - "), 1, body)
+
     def test_unticking_in_the_comment_cascades_and_holds_back(self):
         self.publish()
         c = self.fake.changeset_comment()
@@ -356,8 +399,9 @@ class GitHubFlow(unittest.TestCase):
     def test_private_repositories_need_a_licence(self):
         self.fake.private = True
         self.publish()
-        self.assertIn("This private repository has no licence key", self.fake.changeset_comment()["body"])
+        self.assertNotIn("licence", self.fake.changeset_comment()["body"])  # the agent's job can't know: the key isn't there
         self.assertEqual(self.comment_event("alice", "/rehearse apply"), 1)
+        self.assertIn("This private repository has no licence key", self.fake.comments[7][-1]["body"])
         self.assertIn("add the key as the repository secret", self.fake.comments[7][-1]["body"])
         self.assertEqual(self.api.writes(), [])
         self.fake.licences["good-key"] = {github.BENEFITS["team"]}

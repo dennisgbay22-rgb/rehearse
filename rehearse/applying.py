@@ -332,7 +332,7 @@ class Applying:
                         "message": "This page answers differently now.", "diffs": diffs}
             if src == "tool":
                 def call():
-                    return self._as_kept(result_value(self.ask(r["server"], r["tool"], r["args"])))
+                    return self._as_kept(self._ask_again(r))
                 a, b = call(), call()
                 diffs = differences(self._read_value(r), a, b)
                 if diffs:  # two quick reads can agree on a clock that ticks once a second: look again a moment later
@@ -348,6 +348,13 @@ class Applying:
             return {"key": r["key"], "source": src, "what": what, "message": "This can't be read again now: %s" % e,
                     "diffs": []}
         return None
+
+    def _ask_again(self, r):
+        """What a tool that only reads says now."""
+        res = self.ask(r["server"], r["tool"], r["args"])
+        if res.get("isError"):  # the agent had an answer; this isn't another one
+            raise UpstreamError(result_text(res)[:500] or "the tool reported an error")
+        return result_value(res)
 
     def _read_value(self, r):
         if r.get("value_blob"):
@@ -978,7 +985,7 @@ class Applying:
                     r["status"] = status
                     self._keep_value(r, parsed if parsed is not None else text[:100000])
                 elif r["source"] == "tool":
-                    self._keep_value(r, result_value(self.ask(r["server"], r["tool"], r["args"])))
+                    self._keep_value(r, self._ask_again(r))
             except Exception:  # noqa: BLE001 - the next check will say it can't be read
                 pass
             if self.state.get("sealed"):

@@ -45,7 +45,10 @@ class Server:
                 return
             as_user = ["runuser", "-u", "postgres", "--"]
         if os.name == "nt":  # Postgres gives up an administrator's rights there, and then can't open a folder that mkdtemp keeps to this user
-            self.dir = os.path.join(tempfile.gettempdir(), "rehearse-pg-" + uuid.uuid4().hex)
+            base = tempfile.gettempdir()
+            if not base.isascii():  # nor can Postgres itself live in every folder there; the tests, and Rehearse, do
+                base = os.environ.get("RUNNER_TEMP") or os.environ.get("PUBLIC") or base
+            self.dir = os.path.join(base, "rehearse-pg-" + uuid.uuid4().hex)
             os.mkdir(self.dir)
         else:
             self.dir = tempfile.mkdtemp(prefix="rehearse-pg-")

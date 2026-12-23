@@ -292,7 +292,8 @@ blocked.
 - **Only what goes through Rehearse is staged and re-checked.** Changes made around it are shown, not prevented.
 - **GitHub applies on comments and approving reviews**, not on merge, in this version.
 - **Tested on every push:** Linux with Python 3.9 to 3.14, and Windows with Python 3.13. macOS has a workflow of
-  its own, which hasn't run yet: GitHub has been short of macOS runners.
+  its own because GitHub is often short of Mac runners. The whole suite passes on macOS 15 (Intel) with Python
+  3.13, and the same workflow asks for Apple silicon Macs too.
 
 ## Tests
 

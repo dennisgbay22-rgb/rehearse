@@ -1,10 +1,13 @@
 # macOS has its own workflow: GitHub is often short of macOS runners, and a job waiting for one
 # shouldn't hold back the main test results. It asks for three kinds of Mac at once (Intel, and two
 # Apple silicon images), so whichever has a runner free first shows whether Rehearse works on macOS.
+# It also runs once a week, in case Apple silicon runners were all busy when the last change landed.
 name: tests on macOS
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 3 * * 1"
   workflow_dispatch:
 concurrency:
   group: macos-${{ github.sha }}
@@ -14,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel, macos-14, macos-15]
+        os: [macos-15-intel, macos-15, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:

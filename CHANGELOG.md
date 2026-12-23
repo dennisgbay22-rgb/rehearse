@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.5
+
+- **Budgets across agents.** Limit what may really happen in a period, counted over every agent together. On a
+  computer: `rehearse budget email=20/day web=100/week` (or `--budget email=20/day` in an agent's settings). On
+  GitHub: `"budgets": {"email": "20/day"}` in `.github/rehearse.json`, for every pull request of the repository, with
+  every paid plan. It's checked at approval: going over applies nothing and says when there's room again. Two approvals
+  at the same moment can't both take the last place, and what didn't happen after all isn't counted.
+- The review page and the changeset comment show what is left of the budget.
+
 ## 0.3.4
 
 - Rehearse Enterprise works on private GitHub repositories. Enterprise licence keys were refused there as "not valid",

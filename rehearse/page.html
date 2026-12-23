@@ -383,6 +383,7 @@ function render(forceRender) {
     let sub = counts(pend) + ". Nothing has happened for real yet: tick what should happen, then apply it.";
     const b = Object.entries(data.budget || {}).map(([k, v]) => v.used + " of " + v.limit + " " + k);
     if (b.length) sub += " Budget used: " + b.join(", ") + ".";
+    if (data.across) sub += " " + data.across;
     $("sub").textContent = sub;
   } else {
     $("headline").textContent = done.length ? "Done. Nothing else is waiting." : "Nothing is waiting yet.";
@@ -470,7 +471,7 @@ async function doApply() {
     let msg = "", tone = "good";
     if (r.problems) {
       problems = r.problems; fresh = true; checkedSig = ""; tone = "bad";
-      msg = "Nothing was applied: something changed since the rehearsal. It is shown above and in the changes marked in red.";
+      msg = r.problems.budget || "Nothing was applied: something changed since the rehearsal. It is shown above and in the changes marked in red.";
     } else {
       if (r.applied.length) msg = "Applied " + plural(r.applied.length, "change", "changes") + ".";
       if (r.stopped) {
@@ -498,7 +499,7 @@ async function doAsk(rid) {
   render(true);
   try {
     const rep = await api("/api/apply", {ids: r.units, request: rid, accept: acceptAll ? (problems.drift || []).map((d) => d.key) : [], force: []});
-    if (rep.problems) { problems = rep.problems; fresh = true; checkedSig = ""; note("Nothing was applied: something changed since the rehearsal. See below.", "bad"); }
+    if (rep.problems) { problems = rep.problems; fresh = true; checkedSig = ""; note(rep.problems.budget || "Nothing was applied: something changed since the rehearsal. See below.", "bad"); }
     else if (rep.stopped) note("Stopped at #" + rep.stopped.n + ": " + rep.stopped.error, "bad");
     else note("Done. The agent now has the real result" + (r.units.length > 1 ? "s." : "."), "good");
   } catch (e) { note("Could not apply: " + e.message, "bad"); }

@@ -38,7 +38,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import __version__, events, plugins
+from . import __version__, budgets, events, plugins
 from .core import (APPLIED, APPLYING, CONFLICT, FAILED, PENDING, SECRET_HEADERS, SECRET_RE, SKIPPED, STAGED,
                    UNKNOWN, _opener, atomic_write, parse_secrets, refs_in, sha)
 from .session import Session
@@ -182,12 +182,13 @@ class Context:
 
 # git, with the run's token sent as a header and never written to disk
 
-def _git(ctx, *args, check=True):
+def _git(ctx, *args, check=True, input=None):
     cmd = ["git"]
     if ctx.token and ctx.remote.startswith("http"):
         auth = base64.b64encode(("x-access-token:" + ctx.token).encode("utf-8")).decode("ascii")
         cmd += ["-c", "http.%s/.extraheader=AUTHORIZATION: basic %s" % (ctx.server, auth)]
-    r = subprocess.run(cmd + list(args), cwd=ctx.root, capture_output=True, encoding="utf-8", errors="replace")
+    r = subprocess.run(cmd + list(args), cwd=ctx.root, capture_output=True, encoding="utf-8", errors="replace",
+                       input=input)
     if check and r.returncode != 0:
         raise GitHubError("git %s failed: %s" % (args[0], (r.stderr or r.stdout).strip()[-400:]))
     return r
@@ -336,6 +337,7 @@ class PRSession(Session):
 
     def __init__(self, ctx, cdir, ref=None):
         self.ctx, self.ref, self.live = ctx, ref, False
+        self.shared = None  # the budget every agent in the repository shares (repository_budget)
         self._tmp_home = tempfile.mkdtemp(prefix="rehearse-home-")
         super().__init__(home=self._tmp_home, session_dir=cdir, start_review=False, log=ctx.say,
                          secret_hosts=ctx.secret_hosts, apply_now=False, watch_outside=False)
@@ -352,6 +354,11 @@ class PRSession(Session):
 
     def _manifest_note(self, rel):
         pass
+
+    raise_budget = ("raise the budget in `.github/rehearse.json`", True)
+
+    def _budget_across(self):
+        return self.shared
 
     def persist_paths(self):
         root = self.ctx.root
@@ -583,6 +590,8 @@ def render(session, ticked, info):
         need, have = info["approvals"]
         parts.append("**Approvals:** %d of %d needed%s." % (len(have), need, (": " + ", ".join(
             "@" + h for h in sorted(have))) if have else ""))
+    if ch.get("across"):
+        parts.append(re.sub(r"^(Budget across agents:)", r"**\1**", ch["across"]))
     graph = _graph(units)
     if graph:
         parts.append(graph)
@@ -720,6 +729,22 @@ def load_policy(ctx, base_ref):
     return policy
 
 
+def approval_rules(policy):
+    """Whether the policy says who must approve (Team and up), rather than only a budget (every paid plan)."""
+    return any(k in (policy or {}) for k in ("approvers", "required_approvals", "required_approvals_for"))
+
+
+def repository_budget(ctx, policy):
+    """The budget every agent in this repository shares (`budgets` in the policy), or None."""
+    if not (policy or {}).get("budgets"):
+        return None
+    try:
+        found = budgets.limits(policy["budgets"])
+    except ValueError as e:
+        raise Refusal("`budgets` in `.github/rehearse.json` can't be used, so nothing was applied: %s." % e)
+    return budgets.Shared(found, budgets.RepositoryLedger(lambda *a, **kw: _git(ctx, *a, **kw)))
+
+
 def approvals_needed(policy, units):
     if not policy:
         return 0
@@ -836,6 +861,10 @@ def publish(ctx, session_dir=None, pr=None):
             return 1
         pr, created = made["number"], True
     plan, problem = licence(ctx, ctx.private)
+    try:  # shown on the changeset, so a reviewer sees what is left before approving
+        session.shared = repository_budget(ctx, load_policy(ctx, ctx.gh.pull(pr)["base"]["ref"]))
+    except (Refusal, GitHubError) as e:
+        ctx.say(str(e))
     checks = session.check()
     body = render(session, {}, {"checks": checks, "marker": {"published": _now()},
                                 "licence": licence_text(problem) if plan is None else None})
@@ -977,15 +1006,16 @@ def _command(ctx, n, cmd, actor, comment_id):
         plan, problem = licence(ctx, ctx.private)
         if plan is None and verb == "apply":
             raise Refusal(licence_text(problem))
-        if policy and plan == "pro":
+        if approval_rules(policy) and plan == "pro":
             raise Refusal("This repository has an approval policy (`.github/rehearse.json`), which needs the Team "
-                          "plan. Upgrade at %s, or remove the policy." % (CHECKOUT.get("team") or SITE))
+                          "plan. Upgrade at %s, or keep only `budgets` in it." % (CHECKOUT.get("team") or SITE))
     checkout(ctx, pr["head"]["ref"])
     cdir = os.path.join(ctx.root, ".rehearse", info["sid"])
     if not os.path.exists(os.path.join(cdir, "state.json")):
         raise Refusal("The changeset `%s` isn't in the branch any more." % info["sid"])
     verify_blobs(cdir)
     session = PRSession(ctx, cdir, pr["head"]["ref"])
+    session.shared = repository_budget(ctx, policy)
     if session_digest(session) != info.get("digest"):
         raise Refusal("The changeset in the branch no longer matches what this comment shows (someone changed "
                       "`.rehearse/%s/`), so nothing was applied. Run the agent again to publish a fresh one."
@@ -1045,6 +1075,11 @@ def _command(ctx, n, cmd, actor, comment_id):
         raise Refusal("Nothing is ticked, so there's nothing to apply.")
     session.live = True
     report = session.apply(sorted(ids))
+    if (report["problems"] or {}).get("budget"):  # nothing was touched, and "anyway" is no way around it
+        session.live = False
+        ctx.gh.edit(comment["id"], render(session, current, {"marker": marker}))
+        ctx.gh.status(head_sha(ctx), "failure", "Over the budget across agents", comment.get("html_url"))
+        raise Refusal(report["problems"]["budget"])
     if report["problems"] and cmd.get("anyway"):
         accept = [d["key"] for d in report["problems"]["drift"]]
         force = list(report["problems"]["units"])

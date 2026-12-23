@@ -11,12 +11,8 @@ import time
 import webbrowser
 
 from . import __version__
-from . import plugins, updates
+from . import budgets, plugins, updates
 from .core import APPLYING, PENDING, parse_secrets, ping_review, strip_password
-
-BUDGET_NAMES = {"file": "files", "files": "files", "sql": "sql", "db": "sql", "database": "sql", "web": "web",
-                "http": "web", "email": "email", "emails": "email", "tool": "tools", "tools": "tools"}
-
 
 def _home():
     from .session import default_home
@@ -28,18 +24,60 @@ def _say(msg):
 
 
 def _budget(items):
-    out = {}
+    """(for one changeset, across agents): {"email": 5} from email=5, [("email", 20, "day")] from email=20/day."""
+    out, across = {}, []
     for item in items:
         for part in item.split(","):
             if not part.strip():
                 continue
             name, sep, value = part.partition("=")
-            kind = BUDGET_NAMES.get(name.strip().lower())
-            if not sep or kind is None or not value.strip().isdigit():
-                raise SystemExit("rehearse: --budget takes KIND=N with KIND one of files, sql, web, email, tools "
-                                 "(got %r)" % part)
+            kind = budgets.KINDS.get(name.strip().lower())
+            try:
+                if sep and kind and "/" in value:
+                    across.append((kind,) + budgets.limit(name.strip(), value))
+                    continue
+                if not sep or kind is None or not value.strip().isdigit():
+                    raise ValueError("--budget takes KIND=N for one changeset, or %s for every agent together "
+                                     "(got %r)" % (budgets.HOW, part))
+            except ValueError as e:
+                raise SystemExit("rehearse: %s" % e)
             out[kind] = int(value)
-    return out
+    return out, across
+
+
+def cmd_budget(args):
+    """Show or set the budget every agent on this computer shares."""
+    home = _home()
+    if args.budget == ["clear"]:
+        budgets.set_computer_limits(home, [])
+    elif args.budget:
+        try:
+            found = budgets.computer_limits(home)
+        except budgets.BudgetError:
+            found = []
+        try:
+            new, seen = [], set()
+            for part in ",".join(args.budget).split(","):
+                name, _, value = part.partition("=")
+                kind = budgets.kind_of(name)
+                seen.add(kind)
+                if value.strip().lower() != "off":
+                    new.append((kind,) + budgets.limit(name.strip(), value))
+        except ValueError as e:
+            raise SystemExit("rehearse: %s" % e)
+        budgets.set_computer_limits(home, [x for x in found if x[0] not in seen] + new)
+    try:
+        shared = budgets.for_computer(home)
+        usage = shared.usage() if shared else []
+    except budgets.BudgetError as e:
+        raise SystemExit("rehearse: %s" % e)
+    if not usage:
+        print("No budget across agents is set. Set one with, for example: rehearse budget email=20/day web=100/day")
+        return 0
+    print("Every agent on this computer together:")
+    for u in usage:
+        print("  %d of %s in the last %s" % (u["used"], budgets.count(u["kind"], u["limit"]), u["period"]))
+    return 0
 
 
 def _name_for(cmd):
@@ -203,8 +241,9 @@ def cmd_serve(args, upstream):
         if os.path.dirname(here) == here:
             raise SystemExit("rehearse: give --workspace: the current folder is %s, the whole disk" % here)
         _say("no --workspace given, so the workspace is the current folder: %s" % here)
+    per_changeset, across = _budget(args.budget)
     session = Session(workspace=args.workspace, sqlite=args.sqlite, upstreams=ups, upstream_env=envs,
-                      budget=_budget(args.budget), read_tools=args.read_tool, write_tools=args.write_tool,
+                      budget=per_changeset, shared_budget=across, read_tools=args.read_tool, write_tools=args.write_tool,
                       http=not args.no_http, email=not args.no_email, new=args.new, review_port=args.port,
                       secret_hosts=_secret_hosts(args.secret), apply_now=not args.no_apply_now,
                       database=args.database or os.environ.get("REHEARSE_DATABASE") or None, plugin_args=args)
@@ -339,7 +378,9 @@ def main(argv=None):
                         "comes from the URL or PGPASSWORD, and is never stored")
     s.add_argument("--servers", help="a JSON file of MCP servers to stand in front of (the mcpServers format)")
     s.add_argument("--budget", action="append", default=[], metavar="KIND=N",
-                   help="most changes per changeset, such as email=5 or web=20 (files, sql, web, email, tools)")
+                   help="most changes per changeset, such as email=5 or web=20 (files, sql, web, email, tools); "
+                        "with a period, such as email=20/day, most that may really happen across every agent on "
+                        "this computer (see `rehearse budget`)")
     s.add_argument("--read-tool", action="append", default=[], metavar="NAME",
                    help="treat this other-server tool as read-only (its calls happen for real)")
     s.add_argument("--write-tool", action="append", default=[], metavar="NAME",
@@ -370,6 +411,12 @@ def main(argv=None):
     r.add_argument("--port", type=int, default=0)
     r.add_argument("--servers", help="the same servers file given to serve, if tool actions need their settings")
 
+    b = sub.add_parser("budget", help="show or set how much every agent on this computer may do together",
+                       description="Show what every agent on this computer has really done against the budget they "
+                                   "share, or set it. Checked when you approve. Set KIND=off to remove one, or "
+                                   "`rehearse budget clear` to remove them all.")
+    b.add_argument("budget", nargs="*", metavar="KIND=N/PERIOD",
+                   help="such as email=20/day, web=100/week or sql=50/hour")
     sub.add_parser("status", help="list the changes waiting for review")
     sub.add_parser("sessions", help="list changesets")
     c = sub.add_parser("clean", help="delete finished changesets")
@@ -405,6 +452,8 @@ def main(argv=None):
     if args.cmd == "github":
         from .github import main as github_main
         return github_main(args.mode)
+    if args.cmd == "budget":
+        return cmd_budget(args)
     if args.cmd == "status":
         return cmd_status(args)
     if args.cmd == "sessions":

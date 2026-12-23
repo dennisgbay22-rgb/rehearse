@@ -162,8 +162,12 @@ jobs:
 change, and who may. They're read from the base branch, so a pull request can't loosen its own rules:
 
 ```json
-{ "approvers": ["alice", "bob", "carol"], "required_approvals": 1, "required_approvals_for": {"db": 2, "web": 2} }
+{ "approvers": ["alice", "bob", "carol"], "required_approvals": 1, "required_approvals_for": {"db": 2, "web": 2},
+  "budgets": {"email": "20/day", "web": "10/hour, 100/week"} }
 ```
+
+`budgets` limits what every agent in the repository may really do together, and comes with every paid plan (it needs
+no approvers). The count is kept in the repository itself, in the git ref `refs/rehearse/budgets`.
 
 **See it live:** [pull request #1](https://github.com/dennisgbay22-rgb/rehearse/pull/1) on this repository, where a
 scripted support agent's changeset was posted by the same Action.
@@ -229,6 +233,12 @@ replays the recorded actions; it doesn't run the agent again, and the agent is n
 **Budgets.** `--budget email=5 --budget web=20` caps how many changes of each kind can wait for review at once
 (`files`, `sql`, `web`, `email`, `tools`).
 
+**Budgets across agents.** Add a period, and the budget limits what really happens, counted over every agent
+together. `rehearse budget email=20/day web=100/week` covers every agent on the computer. On GitHub,
+`"budgets": {"email": "20/day"}` in `.github/rehearse.json` covers every pull request in the repository. Approving more
+than is left applies nothing, and says when there's room again. Two approvals at the same moment can't both take the
+last place, and what didn't happen after all (a condition that didn't hold, a refusal) isn't counted.
+
 **Sending email.** Give Rehearse `REHEARSE_SMTP_HOST`, `REHEARSE_SMTP_PORT` (587), `REHEARSE_SMTP_SECURITY` (`starttls`,
 `ssl` or `none`), `REHEARSE_SMTP_USER`, `REHEARSE_SMTP_PASSWORD` and `REHEARSE_SMTP_FROM` in its environment, or
 `REHEARSE_EMAIL_DIR` to save emails as files. The password is read only from the environment.
@@ -241,6 +251,7 @@ replays the recorded actions; it doesn't run the agent again, and the agent is n
 | `rehearse serve` | Run as an MCP server (your agent app starts this) |
 | `rehearse review` | Open the review page; if the agent app is closed, Rehearse serves the waiting changeset itself |
 | `rehearse status` | List the changes waiting for review |
+| `rehearse budget` | Show or set the budget every agent on the computer shares, such as `email=20/day` |
 | `rehearse demo` | Try it with a made-up task |
 | `rehearse github init` | Add the approval workflow to a repository |
 | `rehearse sessions`, `rehearse clean` | List changesets; delete finished ones older than a week |
@@ -277,7 +288,8 @@ unless you cancel first.
 | Local tool and review page | ✅ | ✅ commercial use | ✅ commercial use | ✅ |
 | GitHub on public repositories | ✅ | ✅ | ✅ | ✅ |
 | GitHub on private repositories | | ✅ | ✅ | ✅ |
-| Approval policies and budgets across agents | | | ✅ | ✅ |
+| Budgets across agents, such as 20 emails a day | | ✅ | ✅ | ✅ |
+| Approval policies | | | ✅ | ✅ |
 | Sign-in with your identity provider (SSO), team review over HTTPS | | | | ✅ |
 | Audit trail for your SIEM (Splunk, Datadog, Elastic, syslog and CEF) | | | | ✅ |
 | Postgres | | | | ✅ |

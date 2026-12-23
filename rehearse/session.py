@@ -22,7 +22,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import __version__, events, plugins, updates
+from . import __version__, budgets, events, plugins, updates
 from .applying import Applying
 from .conditions import ConditionError, parse as parse_condition
 from .core import (APPLIED, as_text, APPLYING, DISCARDED, KINDS, MASK, PENDING, ROWS_KEEP, SECRET_HEADERS,
@@ -88,7 +88,7 @@ class Session(Applying):
     def __init__(self, home=None, workspace=None, sqlite=None, upstreams=None, upstream_env=None, budget=None,
                  read_tools=(), write_tools=(), http=True, email=True, new=False, session_dir=None, review_port=0,
                  start_review=True, log=None, secret_hosts=None, apply_now=True, watch_outside=True,
-                 database=None, plugin_args=None):
+                 database=None, plugin_args=None, shared_budget=()):
         self.lock = threading.RLock()
         self.log = log or (lambda msg: print("rehearse: " + msg, file=sys.stderr, flush=True))
         self.home = os.path.abspath(home or default_home())
@@ -126,6 +126,7 @@ class Session(Applying):
                 self.store = Store(self.dir)
                 self.state = self.store.load()
                 self.state["budget"] = dict(budget or {})
+                self.state["shared_budget"] = [list(x) for x in shared_budget]
                 self._after_load()
                 self.log("resuming the changeset in %s" % self.dir)
             else:
@@ -135,7 +136,7 @@ class Session(Applying):
                 self.store = Store(self.dir)
                 self.state = {"version": 1, "session": sid, "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                               "workspace": root, "sqlite": db, "database": shown, "upstreams": ups,
-                              "budget": dict(budget or {}),
+                              "budget": dict(budget or {}), "shared_budget": [list(x) for x in shared_budget],
                               "seq": 0, "units": {}, "tokens": {}, "reads": [],
                               "sql": {"unit": None, "shadow": False, "base": None, "pending": []}}
                 self.save()
@@ -278,16 +279,28 @@ class Session(Applying):
 
     def _usage(self):
         """How many changes of each kind are waiting for review."""
-        used = {}
-        for u in self.units.values():
-            if u["status"] not in PENDING + (APPLYING,):
-                continue
-            cls = KINDS[u["kind"]]
-            if u["kind"] == "db":
-                used[cls] = used.get(cls, 0) + sum(1 for s in u["payload"]["statements"] if s["kind"] == "write")
-            else:
-                used[cls] = used.get(cls, 0) + 1
-        return used
+        return self._amounts([i for i, u in self.units.items() if u["status"] in PENDING + (APPLYING,)])
+
+    def _amounts(self, ids):
+        """How many changes of each kind these are; each statement of a database change counts."""
+        out = {}
+        for u in (self.units[i] for i in ids):
+            n = sum(1 for s in u["payload"]["statements"] if s["kind"] == "write") if u["kind"] == "db" else 1
+            out[KINDS[u["kind"]]] = out.get(KINDS[u["kind"]], 0) + n
+        return out
+
+    raise_budget = ("raise the budget (rehearse budget email=N/day, or --budget in the agent's settings)",)
+
+    def _budget_across(self):
+        """The budget every agent on this computer shares, or None. A pull request has its repository's instead."""
+        return budgets.for_computer(self.home, self.state.get("shared_budget"))
+
+    def _across_line(self):
+        try:
+            shared = self._budget_across()
+            return budgets.line(shared.usage()) if shared else None
+        except budgets.BudgetError as e:
+            return "Nothing can be applied until this is fixed: %s." % e
 
     def _charge(self, cls):
         limit = self.state["budget"].get(cls)
@@ -1143,6 +1156,7 @@ class Session(Applying):
             return {"session": self.state["session"], "workspace": self.root, "database": self.sqlite or self.database,
                     "upstreams": sorted(self.upstream_cmds), "budget": budget, "units": out, "refs": refs,
                     "resolved": resolved, "requests": requests, "version": __version__,
+                    "across": self._across_line(),
                     "update": updates.notice(self.home)}
 
     # asking for real results now

@@ -29,7 +29,7 @@ import time
 import urllib.error
 from email.message import EmailMessage
 
-from . import events
+from . import budgets, events
 from .conditions import ConditionError, evaluate as evaluate_condition
 from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, MASK, PENDING, SECRET_HEADERS, SKIPPED, UNKNOWN,
                    SecretError, Unresolved, as_text, atomic_write, fetch, fill_email, fill_request, fill_secrets,
@@ -512,7 +512,17 @@ class Applying:
             sid = self.state["session"]
             events.emit("apply.started", session=sid, changes=[self.units[i]["n"] for i in order],
                         accepted=sorted(accept) or None, forced=sorted(force) or None, request=request)
-            problems, conns = self._preflight(order, accept, force)
+            over, give_back = self._book(order)
+            if over:
+                events.emit("apply.stopped", session=sid, reason="over the budget across agents", budget=over)
+                report["problems"] = {"drift": [], "units": {}, "budget": over}
+                report["not_applied"] = list(order)
+                return report
+            try:
+                problems, conns = self._preflight(order, accept, force)
+            except BaseException:
+                give_back()
+                raise
             if problems["units"] or any(not d["accepted"] for d in problems["drift"]):
                 events.emit("apply.stopped", session=sid, reason="something changed since the rehearsal",
                             drift=[d["message"] for d in problems["drift"] if not d["accepted"]][:20] or None,
@@ -528,6 +538,7 @@ class Applying:
                     if p["type"] in ("changed", "db"):
                         u["status"] = CONFLICT
                 self.save()
+                give_back()
                 report["problems"] = problems
                 report["not_applied"] = list(order)
                 return report
@@ -546,8 +557,33 @@ class Applying:
                     except Exception:  # noqa: BLE001
                         pass
                     c.close()
+                give_back()
                 self._after_round(bool(report["applied"]))
             return report
+
+    def _book(self, order):
+        """Count this round against the budget every agent shares, before anything happens. Returns why it can't go
+        ahead (or None), and what to call afterwards to give back whatever didn't happen."""
+        def nothing():
+            pass
+        try:
+            shared = self._budget_across()
+            if shared is None:
+                return None, nothing
+            who = "%s, %s" % ((events.current() or {}).get("name") or "someone", self.state["session"])
+            booking = shared.book(self._amounts(order), who)
+        except budgets.OverBudget as e:
+            return "Nothing was applied. " + budgets.explain(e.over, *self.raise_budget), nothing
+        except budgets.BudgetError as e:
+            return "Nothing was applied: %s." % e, nothing
+
+        def give_back():
+            try:
+                shared.settle(booking, self._amounts([i for i in order if self.units[i]["status"] in (
+                    APPLIED, UNKNOWN, APPLYING)]))
+            except budgets.BudgetError as e:  # it stays counted, which never lets too much happen
+                self.log(str(e))
+        return None, give_back
 
     def _missing_text(self, refs):
         parts = []

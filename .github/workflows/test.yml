@@ -32,7 +32,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Run the tests
         working-directory: tests
-        run: python ci.py test_core test_rehearse test_frictions test_github test_plugins
+        run: python ci.py test_core test_rehearse test_frictions test_github test_plugins test_budgets
       - name: Build and install the package
         run: |
           python -m pip install build
@@ -47,7 +47,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/installed/tests/__pycache__"
           cd "$RUNNER_TEMP/installed/tests"
           python -c "import rehearse; print(rehearse.__file__); assert 'site-packages' in rehearse.__file__"
-          python ci.py test_core test_rehearse test_frictions test_github test_plugins
+          python ci.py test_core test_rehearse test_frictions test_github test_plugins test_budgets
 
   real-world:
     name: browser and real web services (${{ matrix.os }})
@@ -88,7 +88,7 @@ jobs:
           python-version: "3.13"
       - name: Run every test inside a home folder like "Dennis Brown ü 名前 (José)"
         working-directory: tests
-        run: python awkward.py ci.py test_core test_rehearse test_frictions test_github test_plugins
+        run: python awkward.py ci.py test_core test_rehearse test_frictions test_github test_plugins test_budgets
 
   client-install:
     name: install as a client does (${{ matrix.os }})

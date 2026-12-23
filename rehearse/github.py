@@ -187,8 +187,11 @@ def _git(ctx, *args, check=True, input=None):
     if ctx.token and ctx.remote.startswith("http"):
         auth = base64.b64encode(("x-access-token:" + ctx.token).encode("utf-8")).decode("ascii")
         cmd += ["-c", "http.%s/.extraheader=AUTHORIZATION: basic %s" % (ctx.server, auth)]
-    r = subprocess.run(cmd + list(args), cwd=ctx.root, capture_output=True, encoding="utf-8", errors="replace",
-                       input=input)
+    # bytes in, not text: on Windows, Python would turn every \n on the way into \r\n
+    r = subprocess.run(cmd + list(args), cwd=ctx.root, capture_output=True,
+                       input=None if input is None else input.encode("utf-8"))
+    r.stdout, r.stderr = (x.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+                          for x in (r.stdout, r.stderr))
     if check and r.returncode != 0:
         raise GitHubError("git %s failed: %s" % (args[0], (r.stderr or r.stdout).strip()[-400:]))
     return r

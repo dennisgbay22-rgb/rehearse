@@ -1,4 +1,6 @@
 """Budgets across agents: what may really happen in a period, counted over every agent on a computer or repository."""
+import functools
+import hashlib
 import json
 import os
 import shutil
@@ -6,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 
 from helpers import ROOT, RehearseCase
@@ -196,12 +199,13 @@ class OnGitHub(GitHubFlow):
         git(clone, "config", "user.name", "x")
         git(clone, "config", "user.email", "x@example.com")
 
-        def run(*args, check=True, input=None):
-            r = subprocess.run(("git",) + args, cwd=clone, capture_output=True, text=True, input=input)
-            if check and r.returncode:
-                raise AssertionError(r.stderr)
-            return r
-        return budgets.RepositoryLedger(run)
+        ctx = types.SimpleNamespace(token=None, remote=self.remote, root=clone, server="https://github.com")
+        return budgets.RepositoryLedger(functools.partial(github._git, ctx))
+
+    def test_text_reaches_git_as_it_is(self):  # Windows would turn \n into \r\n, and file names would gain a \r
+        ledger = self.another_pull_request()
+        self.assertEqual(ledger.git("hash-object", "--stdin", input="é\n").stdout,
+                         "%s\n" % hashlib.sha1(b"blob 3\0" + "é\n".encode("utf-8")).hexdigest())
 
     def test_the_repositorys_budget(self):
         self.policy(budgets={"email": "2/day"})

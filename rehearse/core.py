@@ -423,24 +423,51 @@ _DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 
 
+# Where systems keep their own list of trusted certificates, for a Python that starts without one.
+CA_FILES = ("/etc/ssl/cert.pem",  # macOS (kept up to date by the system), Alpine, some others
+            "/etc/ssl/certs/ca-certificates.crt",  # Debian, Ubuntu
+            "/etc/pki/tls/certs/ca-bundle.crt")  # Fedora, RHEL
+
+
 def tls_context():
-    """TLS that trusts the system's certificates, plus a company's own CA from REHEARSE_CA_BUNDLE when set."""
+    """TLS that trusts the system's certificates, plus a company's own CA from REHEARSE_CA_BUNDLE when set.
+
+    A fresh context each call: callers may add to it. Certificates are always checked. Python installed from
+    python.org on a Mac trusts no certificate at all until its "Install Certificates" step is run, which would make
+    every encrypted request fail; when the default setup trusts nothing, the system's own list is used.
+    """
     ctx = ssl.create_default_context()
+    if not ctx.cert_store_stats().get("x509_ca"):
+        _trust_system_list(ctx)
     bundle = os.environ.get("REHEARSE_CA_BUNDLE")
     if bundle:
         ctx.load_verify_locations(cafile=bundle)
     return ctx
 
 
+def _trust_system_list(ctx):
+    try:
+        import certifi  # optional: often installed alongside other tools
+        ctx.load_verify_locations(cafile=certifi.where())
+        return
+    except Exception:  # noqa: BLE001 - not installed, or unusable: try the system's files
+        pass
+    for path in CA_FILES:
+        if os.path.isfile(path):
+            try:
+                ctx.load_verify_locations(cafile=path)
+                return
+            except (OSError, ssl.SSLError):
+                continue
+
+
 def _opener(url):
     """Local addresses are reached directly; everything else goes the way the system is set up (HTTPS_PROXY,
-    NO_PROXY), trusting REHEARSE_CA_BUNDLE as well when it is set."""
+    NO_PROXY), with tls_context's trust: the system's certificates, and REHEARSE_CA_BUNDLE as well when set."""
     host = (urllib.parse.urlsplit(url).hostname or "").lower()
     if host in LOCAL_HOSTS:
         return _DIRECT
-    if os.environ.get("REHEARSE_CA_BUNDLE"):
-        return urllib.request.build_opener(urllib.request.HTTPSHandler(context=tls_context()))
-    return urllib.request.build_opener()
+    return urllib.request.build_opener(urllib.request.HTTPSHandler(context=tls_context()))
 
 
 def strip_password(url):

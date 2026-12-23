@@ -306,8 +306,9 @@ def cmd_clean(args):
 
 def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
-        try:  # lines appear at once, also through a pipe (the MCP channel uses the binary layer)
-            stream.reconfigure(line_buffering=True)
+        try:  # lines appear at once, also through a pipe (the MCP channel uses the binary layer); a folder name
+            # the output can't show (Japanese on a Windows pipe, say) is written as an escape instead of a crash
+            stream.reconfigure(line_buffering=True, errors="backslashreplace")
         except (AttributeError, ValueError, OSError):
             pass
     argv = list(sys.argv[1:] if argv is None else argv)

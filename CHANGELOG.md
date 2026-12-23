@@ -12,6 +12,21 @@
   coarse clock, often looks the same in both, so it was reported as a change and held the approval up. When a
   web page or tool answer looks different, Rehearse now reads it once more a second later before calling it a
   change. Real changes are still caught.
+- Emails to people whose names have accents (Zoë, José) go out. The mail server was handed the whole
+  "Name <address>" instead of just the address, which fails for names beyond plain English letters. Domains
+  in other scripts (bücher.de) go out in their standard ASCII form.
+- When a mail server refuses an email, Rehearse says it wasn't sent, instead of "may or may not have been
+  sent".
+- Encrypted connections work with Python from python.org on a Mac before its "Install Certificates" step:
+  when Python trusts no certificate at all, Rehearse uses the system's own list. Certificates are always
+  checked.
+- The review page has its own tab icon, so browsers no longer ask the review page for one without its key (the
+  Enterprise audit trail logged that as a refused request). Command output never crashes on a folder name the
+  terminal can't show.
+- New tests: the review page in a real browser (ticking, unticking, applying, discarding, a phone-sized screen);
+  text in many languages through files, the database, web requests and email; real encrypted web services;
+  every test inside folders named like "Dennis Brown ü 名前 (José)"; and a client check that installs with
+  the README's command, runs `rehearse setup`, uses Rehearse as an agent app does and runs the demo.
 - The tests run against the installed package as well as the source, on every system, so a file missing from
   the package can't slip through. Windows is tested with Python 3.9 as well as 3.13.
 - The tests run with a watchdog on CI, so a hang shows exactly where it is.

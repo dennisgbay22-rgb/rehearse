@@ -109,6 +109,7 @@ class FakeSMTP:
 
     def __init__(self):
         self.messages = []
+        self.reject = None  # a reply such as "554 refused" to give to DATA instead of taking the message
         box = self
 
         class Handler(socketserver.StreamRequestHandler):
@@ -131,6 +132,8 @@ class FakeSMTP:
                     elif up.startswith("RCPT TO"):
                         mail["to"].append(cmd.split(":", 1)[1].strip().strip("<>"))
                         say("250 ok")
+                    elif up == "DATA" and box.reject:
+                        say(box.reject)
                     elif up == "DATA":
                         say("354 go on")
                         lines = []

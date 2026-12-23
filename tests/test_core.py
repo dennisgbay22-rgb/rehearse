@@ -96,5 +96,28 @@ class Differences(unittest.TestCase):
         self.assertEqual(differences(old, moved, dict(moved), dict(later, balance=50)), [["balance", "100", "50"]])
 
 
+class TrustedCertificates(unittest.TestCase):
+    def test_certificates_are_always_checked(self):
+        import ssl
+        from rehearse.core import tls_context
+        ctx = tls_context()
+        self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(ctx.check_hostname)
+
+    def test_a_python_that_trusts_nothing_uses_the_systems_own_list(self):
+        import importlib.util
+        import ssl
+        from unittest import mock
+        from rehearse import core
+        if not any(os.path.isfile(p) for p in core.CA_FILES) and importlib.util.find_spec("certifi") is None:
+            self.skipTest("this system keeps its certificates elsewhere (on Windows, in the certificate store)")
+        bare = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # what python.org's Python on a Mac starts with
+        self.assertEqual(bare.cert_store_stats()["x509_ca"], 0)
+        with mock.patch("ssl.create_default_context", return_value=bare):
+            ctx = core.tls_context()
+        self.assertGreater(ctx.cert_store_stats()["x509_ca"], 0)
+        self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
+
+
 if __name__ == "__main__":
     unittest.main()

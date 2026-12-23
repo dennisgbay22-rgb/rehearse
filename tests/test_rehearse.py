@@ -255,6 +255,14 @@ class Failures(RehearseCase):
         report = self.apply([3])
         self.assertIn("read-only today", report["stopped"]["error"])
 
+    def test_an_email_the_mail_server_refuses_is_reported_as_not_sent(self):
+        self.smtp.reject = "554 5.7.1 Message refused by policy"
+        self.ok("send_email", to="a@example.com", subject="hi", body="hello")
+        report = self.apply()
+        self.assertEqual(report["stopped"]["status"], "failed", report)  # not "may or may not have been sent"
+        self.assertIn("refused", report["stopped"]["error"])
+        self.assertEqual(self.smtp.messages, [])
+
     def test_email_without_settings_is_caught_before_anything_happens(self):
         self.stop()
         for k in [k for k in self.env if k.startswith("REHEARSE_SMTP")]:
@@ -402,6 +410,34 @@ class BudgetsRefill(RehearseCase):
         self.assertTrue(self.tool("send_email", to="a@example.com", subject="2", body="x")[1])
         self.assertEqual(self.apply()["applied"], ["u1"])
         self.ok("send_email", to="a@example.com", subject="3", body="x")
+
+
+class TextInAnyLanguage(RehearseCase):
+    """Names and text in any language, in every kind of change, arrive exactly as the agent wrote them."""
+
+    def test_text_in_any_language_survives_every_kind_of_change(self):
+        import email
+        import email.policy
+        text = "Grüße aus Köln, café naïve: 日本語のテキスト, Ελληνικά, עברית, emoji 🙂"
+        path = "notes/ünïcødé 名前 folder/résumé 履歴.txt"
+        self.ok("write_file", path=path, content=text + "\n")
+        self.ok("sql", sql="UPDATE orders SET note = ? WHERE id = 1", params=[text])
+        self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={"title": text})
+        self.ok("send_email", to="Zoë Brontë <zoe@example.com>", cc=["Jürgen <jurgen@bücher.example>"],
+                subject="Grüße 日本 🙂", body=text)
+        titles = " ".join(u["title"] for u in self.changes()["units"])
+        self.assertIn("résumé 履歴.txt", titles)
+        report = self.apply()
+        self.assertEqual(len(report["applied"]), 4, report)
+        with open(os.path.join(self.ws, path), encoding="utf-8") as f:
+            self.assertEqual(f.read(), text + "\n")
+        self.assertEqual(self.real_rows("SELECT note FROM orders WHERE id = 1"), [(text,)])
+        self.assertEqual(self.api.writes()[0]["body"], {"title": text})
+        mail = email.message_from_string(self.smtp.messages[0]["data"], policy=email.policy.default)
+        self.assertEqual(mail["Subject"], "Grüße 日本 🙂")
+        self.assertEqual(mail["To"].addresses[0].display_name, "Zoë Brontë")
+        self.assertEqual(mail.get_content().strip(), text)
+        self.assertEqual(self.smtp.messages[0]["to"], ["zoe@example.com", "jurgen@xn--bcher-kva.example"])
 
 
 class NoWaitingForTheNetwork(unittest.TestCase):

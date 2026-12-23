@@ -129,6 +129,27 @@ def _text_differences(old, a, more, path, out, limit):
     return out
 
 
+def _mail_addresses(items):
+    """Each address as (header form, envelope form).
+
+    Names in any language stay in the header, where the email library encodes them; the envelope carries only the
+    bare address. A domain in another script (bücher.de) goes out in its ASCII form (xn--bcher-kva.de), so the mail
+    server needs no special support for it.
+    """
+    out = []
+    for name, addr in email.utils.getaddresses([str(x) for x in items or ()]):
+        if not addr:
+            continue
+        local, at, domain = addr.rpartition("@")
+        if at and not domain.isascii():
+            try:
+                addr = local + "@" + domain.encode("idna").decode("ascii")
+            except UnicodeError:
+                pass
+        out.append((email.utils.formataddr((name, addr)) if name else addr, addr))
+    return out
+
+
 def _file_hash(path):
     if not os.path.isfile(path):
         return None
@@ -719,12 +740,13 @@ class Applying:
             raise Failed(problem)
         cfg = email_config()
         sender = cfg["from"] or "rehearse@localhost"
-        addr = email.utils.parseaddr(sender)[1] or sender
+        sender, addr = (_mail_addresses([sender]) or [(sender, sender)])[0]
+        to, cc, bcc = (_mail_addresses(msg[k]) for k in ("to", "cc", "bcc"))
         m = EmailMessage()
         m["From"] = sender
-        m["To"] = ", ".join(msg["to"])
-        if msg["cc"]:
-            m["Cc"] = ", ".join(msg["cc"])
+        m["To"] = ", ".join(h for h, _ in to)
+        if cc:
+            m["Cc"] = ", ".join(h for h, _ in cc)
         m["Subject"] = msg["subject"]
         m["Date"] = email.utils.formatdate(localtime=True)
         domain = addr.rsplit("@", 1)[1] if "@" in addr else "rehearse.local"
@@ -754,9 +776,12 @@ class Applying:
             raise Failed("Could not reach the mail server: %s" % e)
         self._underway(u)
         try:
-            refused = smtp.send_message(m, from_addr=addr, to_addrs=msg["to"] + msg["cc"] + msg["bcc"])
-        except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused) as e:
-            raise Failed("The mail server refused it: %s" % e)
+            # the envelope carries bare addresses: names (in any language) belong in the headers only
+            refused = smtp.send_message(m, from_addr=addr, to_addrs=[a for _, a in to + cc + bcc])
+        except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused, smtplib.SMTPDataError) as e:
+            raise Failed("The mail server refused it: %s" % e)  # it answered no, so it wasn't sent
+        except smtplib.SMTPNotSupportedError as e:  # found before anything is sent
+            raise Failed("The mail server can't take this email: %s" % e)
         except (smtplib.SMTPException, OSError) as e:
             raise Unknown("The mail server stopped answering while sending (%s), so it may or may not have been "
                           "sent. A retry uses the same Message-ID." % e)

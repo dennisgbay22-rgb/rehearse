@@ -11,7 +11,8 @@ Before you update:
   everything in Rehearse's environment, so one with a tool that shows its settings could show the agent a `--secret` value. It
   no longer gets those, nor Rehearse's own settings, nor the run's `GITHUB_TOKEN`, and secrets are hidden in what it answers. If a
   server needs one, give it in the server's own `env` in the servers file.
-- **To use the new check, or apply on merge, copy the workflow from the README again.** It now also starts for pull requests.
+- **To use the new check, or apply on merge, copy the workflow from the README again.** It now also starts for pull requests
+  and merge queues.
 - **On a computer, a budget for every agent together now comes with the Pro plan.** One that you've already set with
   `rehearse budget` keeps counting. If an agent app's settings have one, such as `--budget email=20/day`, save your key with
   `rehearse key` first, or take it out: without the plan, Rehearse says so and doesn't start there.

@@ -10,13 +10,14 @@ on:
   # (Settings, Rules, Require status checks to pass, rehearse).
   pull_request:
     types: [opened, reopened, synchronize, closed]
+  merge_group:  # a merge queue waits for this workflow when the check is required
 permissions:
   contents: write
   pull-requests: write
   issues: write
   statuses: write
 concurrency:  # one at a time for each pull request, and none is dropped
-  group: rehearse-${{ github.event.issue.number || github.event.pull_request.number }}
+  group: rehearse-${{ github.event.issue.number || github.event.pull_request.number || github.ref }}
   queue: max
 jobs:
   rehearse:

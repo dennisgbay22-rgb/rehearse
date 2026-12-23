@@ -712,7 +712,8 @@ class WorkflowFiles(unittest.TestCase):
                     ("another comment", {"issue": {"number": 7, "pull_request": {"url": "x"}}, "comment": {"body": "Looks good"}}, False),
                     ("an issue", {"issue": {"number": 8}, "comment": {"body": "/rehearse apply"}}, False),
                     ("a review", {"review": {"state": "approved"}, "pull_request": pr}, True),
-                    ("a push, or a merge", {"action": "closed", "pull_request": dict(pr, merged=True)}, True)):
+                    ("a push, or a merge", {"action": "closed", "pull_request": dict(pr, merged=True)}, True),
+                    ("a merge queue, where a skipped job counts as passed", {"action": "checks_requested", "merge_group": {"head_sha": "x"}}, False)):
                 self.assertEqual(self.starts(condition, event), yes, (name, what))
             for word in ("issue_comment", "pull_request_review", "group: rehearse-", "queue: max"):
                 self.assertIn(word, text.replace('group: "', "group: "), name)
@@ -720,6 +721,7 @@ class WorkflowFiles(unittest.TestCase):
                 self.assertRegex(text, r"\b%s: write" % permission, name)
             if not name.startswith("."):  # this repository has no need for the check or for applying on merge
                 self.assertRegex(text, r"pull_request:\s*\{?\s*types: \[opened, reopened, synchronize, closed\]", name)
+                self.assertRegex(text, r"(?m)^  merge_group:", name)
 
 
 if __name__ == "__main__":

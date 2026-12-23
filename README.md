@@ -96,8 +96,8 @@ rehearse serve --workspace ~/project -- npx -y @modelcontextprotocol/server-gith
 
 > [!IMPORTANT]
 > Rehearse only sees what goes through it. If your agent also has its own file or shell tools, turn them off for
-> rehearsed work (`rehearse setup claude-code` does it for Claude Code). Rehearse also lists any file changed outside
-> it at review, so a bypass is never silent.
+> rehearsed work (`rehearse setup claude-code` does it for Claude Code). At review, Rehearse also lists any file in the
+> workspace that was changed outside it. It can't see anything else that other tools do.
 
 ## On GitHub pull requests
 
@@ -135,8 +135,9 @@ on:
   issue_comment: { types: [created, edited] }
   pull_request_review: { types: [submitted] }
   pull_request: { types: [opened, reopened, synchronize, closed] }
+  merge_group:
 permissions: { contents: write, pull-requests: write, issues: write, statuses: write }
-concurrency: { group: "rehearse-${{ github.event.issue.number || github.event.pull_request.number }}", queue: max }
+concurrency: { group: "rehearse-${{ github.event.issue.number || github.event.pull_request.number || github.ref }}", queue: max }
 jobs:
   rehearse:
     if: ${{ github.event.pull_request || (github.event.issue.pull_request && contains(github.event.comment.body, 'rehearse')) }}
@@ -341,6 +342,9 @@ For companies that run agents against production: everything above, plus
   that is always rolled back, and applied in one checked transaction when you approve.
 - **Runs entirely inside your network**: proxies, your own certificate authority, GitHub Enterprise Server, a
   container image, and signed licences that work with no internet access at all.
+- **Your own isolation, not another sandbox.** Run your agents in the container, virtual machine or runner that your
+  security team already trusts. That decides what they can reach. With Rehearse, your people decide what they may
+  change, and there is a record of who said yes.
 
 It is a separate package that plugs into Rehearse, for customers only.
 [Start the 7-day free trial](https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE), or

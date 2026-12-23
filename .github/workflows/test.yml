@@ -21,6 +21,8 @@ jobs:
             python: "3.10"
           - os: windows-latest
             python: "3.13"
+          - os: windows-latest
+            python: "3.9"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -37,3 +39,12 @@ jobs:
           python -m build --wheel
           python -m pip install --no-index --find-links dist rehearse
           rehearse --version
+      - name: Run the tests against the installed package, as users get it
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/installed"
+          cp -r tests "$RUNNER_TEMP/installed/tests"
+          rm -rf "$RUNNER_TEMP/installed/tests/__pycache__"
+          cd "$RUNNER_TEMP/installed/tests"
+          python -c "import rehearse; print(rehearse.__file__); assert 'site-packages' in rehearse.__file__"
+          python ci.py test_core test_rehearse test_frictions test_github test_plugins

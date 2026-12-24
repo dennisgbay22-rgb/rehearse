@@ -32,7 +32,7 @@ a{color:var(--ref)}
 nav{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:22px 0;flex-wrap:wrap}
 .brand{font:600 22px/1 var(--serif);color:var(--ink);text-decoration:none;display:flex;align-items:center;gap:10px}
 .cue{width:11px;height:11px;border-radius:50%;background:var(--go);box-shadow:0 0 0 3px rgba(19,115,71,.16);display:inline-block}
-nav .links{display:flex;gap:20px;font-size:15px;flex-wrap:wrap}
+nav .links{display:flex;gap:4px 20px;font-size:15px;flex-wrap:wrap}
 nav .links a{color:var(--ink);text-decoration:none}
 nav .links a:hover{text-decoration:underline}
 header.hero{padding:48px 0 24px}
@@ -48,6 +48,13 @@ h1{font:400 clamp(38px,6.2vw,74px)/1.02 var(--serif);letter-spacing:-.015em;marg
 .small{font-size:14px;color:var(--muted)}
 .stage{margin:36px 0 10px;border:1px solid var(--rule);border-radius:10px;overflow:hidden;background:var(--sheet);box-shadow:0 30px 60px -40px rgba(20,32,28,.45)}
 .stage img{display:block;width:100%;height:auto}
+.story{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);max-width:860px;margin:36px auto 0;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow:hidden;color:var(--ink);text-decoration:none}
+.story img{display:block;width:100%;height:100%;object-fit:cover}
+.story>span{display:flex;flex-direction:column;justify-content:center;gap:10px;padding:22px 26px}
+.story strong{font:400 clamp(23px,2.7vw,29px)/1.18 var(--serif)}
+.story .sum{font-size:16px;line-height:1.5;color:#2A3833}
+.story .more{color:var(--ref);text-decoration:underline;font-size:16px}
+.story:hover .more{text-decoration-thickness:2px}
 .stage.live{max-width:860px;margin-left:auto;margin-right:auto}
 .caption.live{max-width:860px;margin-left:auto;margin-right:auto}
 .caption{font-size:14px;color:var(--muted);margin:10px 0 0}
@@ -89,6 +96,8 @@ footer a{color:var(--muted)}
   .plans{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (max-width:560px){
+  .story{grid-template-columns:1fr}
+  .story>span{padding:18px 20px 20px}
   .wrap{padding:0 18px}
   .plans{grid-template-columns:1fr}
   table{font-size:14px}
@@ -117,6 +126,10 @@ footer a{color:var(--muted)}
       <a class="btn quiet" href="https://github.com/dennisgbay22-rgb/rehearse#try-it-in-two-minutes">Install in one command</a>
     </div>
     <p class="small">Free and local for personal use and public repositories. Works with Claude, Cursor and any app that uses MCP tools.</p>
+    <a class="story" href="ai-made-up-the-reason.html">
+      <img src="assets/kettle.jpg" width="1600" height="900" alt="A shiny red kettle. Tied to it is a tag, stamped DAMAGED.">
+      <span><strong>An AI was asked to refund a customer. It made up the reason.</strong><span class="sum">The email was friendly, tidy and wrong. One person, one click, and it was never sent.</span><span class="more">Read the story</span></span>
+    </a>
     <div class="stage live"><a href="demo.html"><img src="assets/live.gif" width="1140" height="960" alt="A recording of the live demo. The task: refund Alan $30 for his kettle and tell him why. A live AI looks in the shop's database, asks for the refund and writes the email, and Rehearse holds both. The email says that the kettle arrived damaged, which nobody told the AI. The person unticks the email and applies only the refund."></a></div>
     <p class="caption live"><strong>A real run of the live demo, with only the waits shortened.</strong> Nobody told the AI why Alan gets his money back, so it made up a reason. The email never went out. The refund did. <a href="demo.html">Give it a task yourself</a>.</p>
   </header>

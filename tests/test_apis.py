@@ -11,6 +11,7 @@ from helpers import ROOT, RehearseCase
 
 sys.path.insert(0, ROOT)
 
+from rehearse import core, rules  # noqa: E402
 from rehearse.apis import Apis, Description  # noqa: E402
 from rehearse.schema import sample, shape, validate  # noqa: E402
 
@@ -177,6 +178,50 @@ class WhileRehearsing(RehearseCase):
         self.assertTrue(err)
         self.assertIn("It has: html_url, id, number", text)
         self.ok("send_email", to="a@example.com", subject="x", body="#%s.number %s.url" % (t, t))
+
+
+class BadlyWrittenAddresses(RehearseCase):
+    """An address that can't be reached the way it is written is refused when the agent gives it, not after someone has approved it."""
+
+    BAD = ("{b}: POST /tickets", "{b} /tickets", "{b}/tickets now", "{b}/tick\tets", "{b}/tickets\n", "http://a b.example/x", "http:///tickets", "http://",
+           "http://ada@127.0.0.1/x", "http://ada:pw@127.0.0.1/x", "http://127.0.0.1:99999/x", "http://127.0.0.1:port/x", "http://127.0.0.1:/ /x",
+           "http://127.0.0.1\\@evil.example/x", "http://[::1/x", "http://exa%6dple.com/x", "http://a..b/x", "{b}/caf\u00e9")
+
+    def test_they_are_refused_at_once(self):
+        for method in ("POST", "GET"):
+            for bad in self.BAD:
+                with self.subTest(method=method, url=bad):
+                    said, refused = self.tool("http_request", method=method, url=bad.format(b=self.api.url))
+                    self.assertTrue(refused, said)
+                    self.assertIn("The address can't be used: ", said)
+        self.assertEqual(self.changes()["units"], [])
+        self.assertEqual(self.api.requests, [])
+
+    def test_good_ones_are_not(self):
+        for good in ("http://127.0.0.1:8080/tickets?q=a%20b&c=%C3%A9", "http://b\u00fccher.example/x", "http://my_host.example/x", "http://[::1]:9/x",
+                     "http://example.com:/x#part", "HTTPS://API.Example.com./x?a=[1]&b={c}|d", "https://example.com?q=1",
+                     "https://${secret:NAME}.example.com/x", "https://rh-abcdefgh.name.example.com:rh-abcdefgh.port/x", "https://example.com/${secret:NAME}"):
+            with self.subTest(url=good):
+                self.assertIsNone(core.bad_address(good))
+
+    def test_one_that_a_real_value_spoils_is_not_sent(self):
+        first = self.token(self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={"title": "a..b"}))
+        self.ok("http_request", method="POST", url="http://example.%s.title/x" % first, body={"a": 1})
+        self.assertEqual(self.apply()["applied"], [self.unit(1)["id"]])
+        second = self.unit(2)
+        self.assertEqual(second["status"], "failed", second["error"])  # so not "may or may not have happened"
+        self.assertIn("The address can't be used: ", second["error"])
+
+    def test_the_reason_keeps_a_secret_in_the_address(self):
+        for bad in ("https://x.example/hunter2 y", "https://x.example/hunter2\u00e9", "https://me:hunter2@x.example/", "https://x.example:hunter2/"):
+            with self.assertRaises(ValueError) as e:
+                core.fetch("GET", bad)
+            self.assertNotIn("hunter2", str(e.exception))
+
+    def test_a_rule_does_not_take_one_for_the_real_place(self):
+        rule = rules.Rule({"name": "x", "on": "web", "do": "block", "when": "host == 'helpdesk.example.com'"})
+        for url, answer in (("https://helpdesk.example.com/refunds", True), ("https://helpdesk.example.com: POST /refunds", rules.CANT)):
+            self.assertIs(rule.fits(rules.facts_of("web", {"method": "POST", "url": url, "headers": {}, "body": {}})[0]), answer)
 
 
 if __name__ == "__main__":

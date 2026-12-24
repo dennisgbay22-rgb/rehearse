@@ -28,7 +28,7 @@ import urllib.parse
 
 from . import budgets, hooks as checks
 from .conditions import ALLOWED, FUNCTIONS
-from .core import TOKEN_RE, refs_in, sql_parts
+from .core import TOKEN_RE, bad_address, refs_in, sql_parts
 
 OF_UNIT = {"file": "files", "db": "sql", "web": "web", "email": "email", "tool": "tools"}
 LONGEST_GRANT = 30 * 24 * 3600
@@ -317,6 +317,8 @@ def _body(body, ctype):
 
 def _web(p):
     try:
+        if bad_address(p["url"]):
+            raise ValueError("it can't be told where this goes")
         url = urllib.parse.urlsplit(p["url"])
         host = (url.hostname or "").rstrip(".")
         host = LATER if refs_in(url.netloc) else host if host.isascii() else host.encode("idna").decode("ascii")

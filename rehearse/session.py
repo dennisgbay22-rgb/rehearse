@@ -29,7 +29,7 @@ from .applying import Applying, gits_own
 from .bigfiles import BigFiles, about, from_base64, part_of
 from .conditions import ConditionError, otherwise, parse as parse_condition
 from .core import (APPLIED, APPLYING, DISCARDED, KINDS, MASK, MB, PENDING, ROWS_KEEP, SECRET_HEADERS, SECRET_RE,
-                   SKIPPED, STAGED, TOKEN_RE, UNKNOWN, as_text, atomic_write, bases_in, fetch, file_hash, file_title,
+                   SKIPPED, STAGED, TOKEN_RE, UNKNOWN, as_text, atomic_write, bad_address, bases_in, fetch, file_hash, file_title,
                    fill_email, fill_request, fill_secrets, fill_sql_text, lookup, mask_secrets, new_token, ping_review, read_rows,
                    refs_in, SecretError, sha, split_ref, sqlite_authorizer, sqlite_ro, Store,
                    strip_password, substitute, text_in, ToolError)
@@ -1163,6 +1163,9 @@ class Session(Applying, Governing, Undoing, WhatIf, BigFiles):
                "body": body}
         self._check_refs(req)
         req = fill_request(req, self.resolver())[0]
+        why = bad_address(req["url"])
+        if why:
+            raise ToolError("The address can't be used: %s." % why)
         if self._points_at_review(req["url"]):
             raise ToolError("Rehearse's own review page cannot be reached from here.")
         if method in SAFE_METHODS:

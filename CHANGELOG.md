@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.10
+
+- **A badly written web address is refused at once.** An address such as `https://api.example.com: POST /refunds`, one with a space in it, or one
+  with an impossible port was accepted, and only failed after someone had approved it. The agent now hears straight away what is wrong, and
+  can correct it. A rule never takes such an address for the real place either. Nothing was ever sent to a wrong place by this.
+
 ## 0.3.9
 
 Rehearse can tell a $40 refund from a $4,000 one. Everything here is optional: without rules, nothing is different.

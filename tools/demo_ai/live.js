@@ -20,6 +20,11 @@
   document.querySelector(".demo-in p").after(form);
   const line = (what, cls) => { const li = make("li", { className: cls || "" }, what); log.append(li); log.scrollTop = log.scrollHeight; return li; };
   const short = (s, n) => (s.length > n ? s.slice(0, n) + "…" : s);
+  const rows = (said) => {  // what the database answered, as a small table
+    let d; try { d = JSON.parse(said); } catch (x) { return null; }
+    if (!d || !Array.isArray(d.rows) || !d.rows.length || d.rows.length > 12) return null;
+    return make("table", {}, make("tr", {}, ...d.columns.map((c) => make("th", { textContent: c }))), ...d.rows.map((r) => make("tr", {}, ...r.map((v) => make("td", { textContent: v === null ? "" : String(v) })))));
+  };
   const words = { read_file: (a) => "reads " + a.path, edit_file: (a) => "edits " + a.path, sql: (a) => "asks the database: " + a.sql + (a.params && a.params.length ? " with " + JSON.stringify(a.params) : ""), http_request: (a) => (a.method || "GET") + " " + a.url + (a.body ? " " + JSON.stringify(a.body) : ""), send_email: (a) => "writes to " + a.to + ": " + a.subject };
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -50,7 +55,7 @@
           try { a = JSON.parse(c.function.arguments || "{}"); } catch (x) { a = null; }
           const li = line(a ? "The AI " + short((words[c.function.name] || (() => c.function.name))(a), 260) : "The AI sends something unreadable");
           said = a ? (await base("/demo/call", { tool: c.function.name, arguments: a })).said : "error: the arguments were not JSON";
-          li.append(make("span", { className: "got", textContent: "Rehearse: " + short(said.split("\n")[0], 200) }));
+          li.append(rows(said) || make("span", { className: "got", textContent: "Rehearse: " + short(said.split("\n")[0], 200) }));
           messages.push({ role: "tool", tool_call_id: c.id, content: said.slice(0, 2500) });
           await refresh(true);
         }

@@ -1,205 +1,441 @@
 <!doctype html>
 <html lang="en">
 <head>
-<link rel="icon" type="image/svg+xml" href="assets/mark-on-light.svg">
-<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
-<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Rehearse: let AI agents do the work, and approve it before it's real</title>
 <meta name="description" content="Rehearse stages everything an AI agent does (files, database writes, API calls, emails) into one changeset you approve. Then it happens exactly once. Works with Claude, Cursor and any MCP app, and on GitHub pull requests.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://dennisgbay22-rgb.github.io/rehearse/">
 <meta property="og:title" content="Rehearse: approve what your AI agent does before it's real">
 <meta property="og:description" content="One changeset instead of a popup for every tool call. Real results filled in at approval. Checks that nothing moved. Exactly once.">
-<meta property="og:image" content="https://dennisgbay22-rgb.github.io/rehearse/assets/social.png">
+<meta property="og:image" content="https://dennisgbay22-rgb.github.io/rehearse/assets/social.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="robots" content="max-image-preview:large">
 <meta name="google-site-verification" content="a14HjEXOqj0gg0e5oXxdqgX6N-xgbh450UcCh-U82VA">
+<meta name="theme-color" content="#111C18">
 <link rel="canonical" href="https://dennisgbay22-rgb.github.io/rehearse/">
+<link rel="icon" type="image/svg+xml" href="assets/mark-on-light.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="preload" as="font" type="font/woff2" href="assets/fonts/schibsted-grotesk.woff2" crossorigin>
+<link rel="preload" as="image" href="assets/stage-wide.webp" media="(min-width:761px)">
+<link rel="preload" as="image" href="assets/stage-tall.webp" media="(max-width:760px)">
 <style>
+@font-face{font-family:Schibsted;src:url(assets/fonts/schibsted-grotesk.woff2) format("woff2");font-weight:400 900;font-display:swap}
+@font-face{font-family:LoraText;src:url(assets/fonts/lora.woff2) format("woff2");font-weight:400 700;font-display:swap}
 :root{
-  --paper:#EEF1EF;--sheet:#FBFCFB;--ink:#14201C;--muted:#5B6864;--rule:#CFD8D4;
-  --wait:#B97A12;--go:#137347;--stop:#B0342B;--ref:#2C5A8F;
-  --serif:"Iowan Old Style","Charter","Sitka Text","Palatino Linotype",Palatino,Georgia,serif;
-  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --stage:#111C18;--paper:#EEF1EE;--sheet:#FBFCFB;--ink:#15201B;--soft:#54625B;--line:#CBD4CE;
+  --go:#137347;--go-lit:#31AE6F;--tape:#E79A1C;--tape-ink:#8A5706;--teal:#0F635C;--stop:#A92E25;
+  --sans:Schibsted,"Helvetica Neue",Arial,sans-serif;--serif:LoraText,Georgia,serif;
   --mono:ui-monospace,"SF Mono","Cascadia Mono",Menlo,Consolas,monospace;
+  --side:clamp(20px,5.2vw,72px);--gap:clamp(84px,11vw,164px);
 }
 *{box-sizing:border-box}
-html{background:var(--paper);color:var(--ink);font:17px/1.6 var(--sans);-webkit-text-size-adjust:100%}
-body{margin:0}
-a{color:var(--ref)}
-:focus-visible{outline:2px solid var(--ref);outline-offset:3px}
-.wrap{max-width:1060px;margin:0 auto;padding:0 28px}
-nav{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:22px 0;flex-wrap:wrap}
-.brand{font:600 22px/1 var(--serif);color:var(--ink);text-decoration:none;display:flex;align-items:center;gap:10px}
-.cue{width:11px;height:11px;border-radius:50%;background:var(--go);box-shadow:0 0 0 3px rgba(19,115,71,.16);display:inline-block}
-nav .links{display:flex;gap:4px 20px;font-size:15px;flex-wrap:wrap}
-nav .links a{color:var(--ink);text-decoration:none}
-nav .links a:hover{text-decoration:underline}
-header.hero{padding:48px 0 24px}
-h1{font:400 clamp(38px,6.2vw,74px)/1.02 var(--serif);letter-spacing:-.015em;margin:0 0 22px;max-width:15ch}
-.lede{font-size:clamp(18px,2.1vw,21px);color:var(--ink);max-width:56ch;margin:0 0 30px}
-.lede em{font-style:normal;background:linear-gradient(transparent 62%,#E4ECF6 62%)}
-.ctas{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px}
-.btn{display:inline-block;padding:13px 22px;border-radius:7px;font-weight:600;text-decoration:none;font-size:16px}
+html{background:var(--paper);color:var(--ink);font:400 17px/1.6 var(--sans);-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{margin:0;overflow-x:hidden}
+a{color:inherit;text-underline-offset:.2em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+::selection{background:#F6CE84;color:#15201B}
+:focus-visible{outline:3px solid var(--tape);outline-offset:3px;border-radius:3px}
+img,video{display:block;max-width:100%}
+.in{max-width:1300px;margin:0 auto;padding:0 var(--side)}
+h1,h2,h3,p,ul,ol{margin:0}
+p,li,figcaption{text-wrap:pretty}
+h1,h2{font-weight:600;letter-spacing:-.036em;text-wrap:balance}
+h1{font-size:clamp(43px,5.95vw,98px);line-height:1}
+h1 span{display:block;text-wrap:balance}
+h2{font-size:clamp(35px,5.1vw,70px);line-height:1.02;max-width:19ch}
+h3{font-size:clamp(21px,1.9vw,25px);line-height:1.2;font-weight:600;letter-spacing:-.02em}
+.lead{font-size:clamp(18px,1.55vw,21px);line-height:1.5;text-wrap:pretty}
+code{font:.87em/1.4 var(--mono);background:rgba(21,32,27,.07);padding:.12em .38em;border-radius:4px;overflow-wrap:anywhere}
+.btn{display:inline-block;padding:15px 24px 16px;border-radius:8px;font-weight:600;line-height:1.2;text-decoration:none;letter-spacing:-.005em}
 .btn.go{background:var(--go);color:#fff}
-.btn.go:hover{background:#0F5F3B}
-.btn.quiet{border:1px solid var(--ink);color:var(--ink)}
-.btn.quiet:hover{background:var(--sheet)}
-.small{font-size:14px;color:var(--muted)}
-.stage{margin:36px 0 10px;border:1px solid var(--rule);border-radius:10px;overflow:hidden;background:var(--sheet);box-shadow:0 30px 60px -40px rgba(20,32,28,.45)}
-.stage img{display:block;width:100%;height:auto}
-.story{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);max-width:860px;margin:36px auto 0;background:var(--sheet);border:1px solid var(--rule);border-radius:10px;overflow:hidden;color:var(--ink);text-decoration:none}
-.story img{display:block;width:100%;height:100%;object-fit:cover}
-.story>span{display:flex;flex-direction:column;justify-content:center;gap:10px;padding:22px 26px}
-.story strong{font:400 clamp(23px,2.7vw,29px)/1.18 var(--serif)}
-.story .sum{font-size:16px;line-height:1.5;color:#2A3833}
-.story .more{color:var(--ref);text-decoration:underline;font-size:16px}
-.story:hover .more{text-decoration-thickness:2px}
-.stage.live{max-width:860px;margin-left:auto;margin-right:auto}
-.caption.live{max-width:860px;margin-left:auto;margin-right:auto}
-.caption{font-size:14px;color:var(--muted);margin:10px 0 0}
-section{padding:64px 0;border-top:1px solid var(--rule)}
-h2{font:400 clamp(28px,3.6vw,40px)/1.12 var(--serif);margin:0 0 14px;max-width:24ch}
-.intro{max-width:62ch;color:var(--ink);margin:0 0 34px}
-.ideas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:34px 48px}
-.idea h3{font:600 19px/1.3 var(--sans);margin:0 0 8px}
-.idea p{margin:0;color:#2A3833}
-code{font:14.5px/1.4 var(--mono);background:#E4ECF6;color:var(--ref);padding:1px 5px;border-radius:4px}
-pre{font:14px/1.55 var(--mono);background:var(--ink);color:#E8EEEB;padding:18px 20px;border-radius:8px;overflow:auto;margin:0 0 18px;white-space:pre-wrap;overflow-wrap:anywhere}
-pre .c{color:#8FA39B}
-table{border-collapse:collapse;width:100%;font-size:15.5px;background:var(--sheet);border:1px solid var(--rule);border-radius:8px;overflow:hidden}
-th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--rule);vertical-align:top}
-th{font-weight:600;background:#E6EBE8}
-td.y{color:var(--go);font-weight:600}
-td.n{color:var(--stop)}
-tr:last-child td{border-bottom:0}
-.cols{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:44px;align-items:start}
-.steps{margin:0;padding-left:22px}
-.steps li{margin-bottom:12px}
-.plans{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
-.plan{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:22px 20px;display:flex;flex-direction:column}
-.plan.featured{border:2px solid var(--go)}
-.plan h3{font:600 18px/1.2 var(--sans);margin:0 0 6px}
-.price{font:400 38px/1 var(--serif);margin:10px 0 4px}
-.price span{font:15px var(--sans);color:var(--muted)}
-.plan ul{padding-left:18px;margin:14px 0 20px;font-size:15px;flex:1}
-.plan li{margin-bottom:7px}
-.plan .btn{text-align:center}
-.pair{display:grid;gap:10px}.pair .btn{padding:12px 10px}
-details{border-bottom:1px solid var(--rule);padding:14px 0}
-details summary{cursor:pointer;font-weight:600;font-size:17px}
-details p{margin:10px 0 0;max-width:70ch;color:#2A3833}
-footer{padding:40px 0 60px;border-top:1px solid var(--rule);font-size:14px;color:var(--muted)}
-footer a{color:var(--muted)}
-@media (max-width:860px){
-  .ideas,.cols{grid-template-columns:1fr}
+.btn.go:hover{background:#0E5E39}
+.btn.line{box-shadow:inset 0 0 0 1.5px currentColor}
+.btn.line:hover{background:rgba(21,32,27,.06)}
+.dark .btn.go{background:var(--go-lit);color:#08130D}
+.dark .btn.go:hover{background:#48C586}
+.dark .btn.line:hover{background:rgba(255,255,255,.09)}
+.ctas{display:flex;flex-wrap:wrap;gap:12px}
+
+/* The stage */
+.dark{background:var(--stage);color:#F1F4F0}
+nav.in{display:flex;align-items:center;justify-content:space-between;gap:20px;padding-top:24px;padding-bottom:20px}
+.brand{display:flex;align-items:center;gap:11px;font:600 23px/1 var(--serif);text-decoration:none}
+.brand svg{width:30px;height:30px}
+.links{display:flex;align-items:center;gap:clamp(18px,2.4vw,34px);font-size:16px}
+.links a{text-decoration:none}
+.links a:hover{text-decoration:underline;text-decoration-thickness:1.5px}
+nav details{display:none;position:relative}
+nav summary{list-style:none;cursor:pointer;font-weight:550;padding:9px 0 9px 14px;margin:-9px 0}
+nav summary::-webkit-details-marker{display:none}
+nav details .links{position:absolute;right:0;top:100%;flex-direction:column;align-items:flex-start;gap:0;background:#232B27;border-radius:10px;padding:8px 0;min-width:190px;box-shadow:0 18px 50px rgba(0,0,0,.5)}
+nav details .links a{padding:11px 20px;width:100%}
+.hero{position:relative;overflow:hidden}
+.hero .in{position:relative;z-index:3}
+.hero nav.in{z-index:6}
+.hero h1{padding-top:clamp(26px,3.3vw,58px)}
+.under{display:grid;grid-template-columns:minmax(0,46ch) auto;justify-content:space-between;align-items:end;gap:26px 60px;margin-top:clamp(20px,2.4vw,36px)}
+.under .lead{color:#CBD5CE}
+.works{margin-top:14px;max-width:22.5em;font-size:15px;line-height:1.45;color:#A9B6AE}
+.stage{position:relative;cursor:pointer;aspect-ratio:2400/1000;max-width:1900px;margin:clamp(-150px,-7.4vw,-40px) auto 0;z-index:1}
+.stage>i{position:absolute;inset:0;background:url(assets/stage-wide-tape.webp) center/100% 100% no-repeat}
+.stage>.thing{background-image:url(assets/stage-wide.webp);transition:opacity .55s cubic-bezier(.3,0,.2,1)}
+.stage::after{content:"";position:absolute;inset:-1px;pointer-events:none;background:linear-gradient(var(--stage),rgba(17,28,24,0) 34%),linear-gradient(90deg,var(--stage),rgba(17,28,24,0) 9%,rgba(17,28,24,0) 91%,var(--stage)),linear-gradient(0deg,var(--stage),rgba(17,28,24,0) 22%)}
+.t1{clip-path:inset(0 75% 0 0)}.t2{clip-path:inset(0 47.4% 0 25%)}.t3{clip-path:inset(0 22.6% 0 52.6%)}.t4{clip-path:inset(0 0 0 77.4%)}
+.mark{position:absolute;z-index:3;transform:translateX(-50%);width:23%;display:flex;justify-content:center;gap:12px;cursor:pointer;font-size:clamp(15px,1.25vw,18px);line-height:1.3;font-weight:500;padding:8px 6px;-webkit-tap-highlight-color:transparent}
+.mark span{max-width:15em}
+@media (hover:hover){.mark:hover span{text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.22em}}
+.mark:not(:has(:checked)) span{color:#D9E0DA}
+.m1{left:13.3%;top:74.5%}.m2{left:38.6%;top:74.5%}.m3{left:64.2%;top:74.5%}.m4{left:87.3%;top:74.5%}
+input[type=checkbox]{appearance:none;-webkit-appearance:none;flex:none;width:24px;height:24px;margin:-1px 0 0;border:2px dashed var(--tape);border-radius:6px;background:rgba(17,28,24,.55) center/16px no-repeat;cursor:pointer;transition:background-color .2s}
+input[type=checkbox]:checked{border:0;background-color:var(--go-lit);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m2.6 8.6 3.5 3.5 7.3-8' fill='none' stroke='%2308130D' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+.said{position:relative;z-index:3;padding-bottom:clamp(34px,4vw,60px);display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 40px}
+.said p:first-child{font-size:clamp(20px,1.9vw,26px);font-weight:600;letter-spacing:-.02em;line-height:1.3}
+.said p:last-child{color:#A9B6AE;max-width:44ch}
+
+/* The story */
+.story{display:block;position:relative;background:var(--teal);color:#fff;text-decoration:none;overflow:hidden}
+.story picture img{width:100%;height:clamp(460px,48vw,1180px);object-fit:cover;object-position:72% 50%}
+.story .in{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:clamp(16px,1.8vw,26px);width:100%}
+.story h2{font-size:clamp(37px,4.3vw,64px);max-width:none}.story h2 span{display:block;max-width:13.2ch;text-wrap:balance}
+.story .lead{max-width:27ch;color:#E2EFEC}
+.story .more{font-weight:600;font-size:18px;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em}
+.story:hover .more{text-decoration-thickness:3px}
+
+/* Sections */
+section{padding:var(--gap) 0}
+section+section.flush{padding-top:0}
+.head{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:24px clamp(40px,6vw,110px);align-items:end;margin-bottom:clamp(38px,5vw,76px)}
+.head .lead{max-width:44ch;color:#2C3A33}
+.film{display:grid;grid-template-columns:minmax(0,1.62fr) minmax(280px,1fr);gap:clamp(30px,4.4vw,72px);align-items:center}
+.reel{position:relative}
+.reel video{width:100%;height:auto;object-fit:cover;aspect-ratio:1400/1120;border-radius:10px;background:var(--stage);box-shadow:0 1px 0 rgba(255,255,255,.7) inset,0 40px 80px -46px rgba(21,32,27,.6)}
+.reel video{cursor:pointer}
+.reel button{position:absolute;right:12px;top:12px;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:rgba(17,28,24,.62) center/18px no-repeat;box-shadow:0 0 0 1px rgba(255,255,255,.22);cursor:pointer;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='%23fff'%3E%3Cpath d='M4 2.5h3.6v13H4zM10.4 2.5H14v13h-3.6z'/%3E%3C/svg%3E")}
+.reel button.off{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='%23fff'%3E%3Cpath d='M5 2.2v13.6L16 9z'/%3E%3C/svg%3E")}
+.reel button:hover{background-color:rgba(17,28,24,.9)}
+.beats{list-style:none;padding:0;margin:30px 0 32px}
+.beats button{all:unset;box-sizing:border-box;display:block;width:100%;cursor:pointer;padding:15px 0 15px 22px;color:var(--soft);border-left:3px solid var(--line);line-height:1.45;transition:color .25s,border-color .25s}
+.beats button:hover{color:var(--ink)}
+.beats button:focus-visible{outline:3px solid var(--tape);outline-offset:2px}
+.beats [aria-current=true] button{color:var(--ink);border-color:var(--go)}
+.film h2{font-size:clamp(35px,3.5vw,50px);letter-spacing:-.034em}
+
+/* The comparison */
+table{border-collapse:collapse;width:100%}
+.versus th,.versus td{text-align:left;vertical-align:top;padding:22px 26px 23px 0;border-top:1px solid var(--line);font-weight:400}
+.versus thead td{border:0}
+.versus thead th{border:0;padding-bottom:18px;color:var(--soft);font-size:clamp(17px,1.5vw,20px)}
+.versus tbody th{width:32%;font-weight:550;font-size:clamp(17px,1.45vw,20px);line-height:1.35;letter-spacing:-.01em;padding-right:44px}
+.versus td{width:21%;color:var(--soft)}
+.versus .us{width:26%;background:var(--sheet);padding-left:28px;color:var(--ink);font-weight:600}
+.versus thead .us{color:var(--ink);font-weight:600;border-radius:10px 10px 0 0;padding-top:20px}
+.versus tbody tr:last-child .us{border-radius:0 0 10px 10px}
+.versus tbody .us{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m2.6 8.6 3.5 3.5 7.3-8' fill='none' stroke='%23137347' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:28px 26px;background-size:17px;padding-left:57px}
+
+/* The four ideas */
+.ideas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:clamp(40px,7vw,120px)}
+.idea{margin-bottom:clamp(56px,7vw,110px)}.ideas .idea:nth-last-child(-n+2){margin-bottom:0}
+.idea p{margin-top:12px;max-width:52ch;color:#2C3A33}
+.show{min-height:228px;margin-bottom:28px;padding:30px clamp(18px,2.6vw,36px);background:var(--sheet);border-radius:10px;display:flex;flex-direction:column;justify-content:center;gap:15px;font-size:clamp(16px,1.35vw,18.5px);line-height:1.45}
+.show .letter{font:400 clamp(18px,1.6vw,21.5px)/1.6 var(--serif)}
+.show small{display:block;font-size:14.5px;color:var(--soft);line-height:1.4}
+.ph,.real{font:500 .8em/1.4 var(--mono);border-radius:6px;padding:.24em .5em;white-space:nowrap}
+.ph{border:1.5px dashed #C98312;color:var(--tape-ink);background:#FFF8EA}
+.real{background:var(--go);color:#fff;border:1.5px solid var(--go)}
+.row{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:13px;align-items:center}
+.row b{width:22px;height:22px;border-radius:6px;border:2px dashed #C98312}
+.row b.on{border:0;background:var(--go) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m2.6 8.6 3.5 3.5 7.3-8' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/14px no-repeat}
+.row em{font-style:normal;color:var(--soft);font-size:14.5px;text-align:right}
+.row b.no{border:0;background:var(--stop) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 4 8 8m0-8-8 8' fill='none' stroke='%23fff' stroke-width='2.3' stroke-linecap='round'/%3E%3C/svg%3E") center/14px no-repeat}
+
+/* Safe by default */
+.safe{padding:var(--gap) 0}
+.safe .head .lead{color:#CBD5CE}
+.points{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(36px,3.6vw,60px) clamp(30px,4vw,72px);list-style:none;padding:0}
+.points h3{color:#fff}
+.points p{margin-top:10px;color:#B9C5BD}
+.points code,.setup code{background:rgba(255,255,255,.1)}
+.setup{margin-top:clamp(56px,6.6vw,104px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.55fr);gap:26px clamp(40px,6vw,100px);align-items:start}
+.setup .note{margin-top:14px;color:#B9C5BD;max-width:40ch}
+.cmd{list-style:none;padding:0}
+.cmd li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:center;padding:16px 0;border-top:1px solid rgba(255,255,255,.15)}
+.cmd li:last-child{border-bottom:1px solid rgba(255,255,255,.15)}
+.cmd span{grid-column:1/-1;color:#A9B6AE;font-size:15px}
+.cmd code{background:none;padding:0;font-size:clamp(13px,1.15vw,16px);color:#fff}
+.cmd button{font:550 15px/1 var(--sans);color:#F1F4F0;background:rgba(255,255,255,.1);border:0;border-radius:6px;padding:9px 13px;cursor:pointer}
+.cmd button:hover{background:rgba(255,255,255,.19)}
+
+/* On GitHub */
+.pr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.32fr);gap:clamp(34px,5.4vw,96px);align-items:center}
+.pr p{margin-top:20px;max-width:54ch;color:#2C3A33}
+.pr figure{margin:0}
+.thread{display:grid;gap:14px}
+.post{background:var(--sheet);border-radius:4px 16px 16px 16px;padding:22px clamp(18px,2vw,30px) 24px;margin-right:7%}
+.pr .post p{margin:0}
+.pr .post .by{color:var(--soft);font-size:15px;margin-bottom:6px}
+.post h3{margin-bottom:12px}
+.post .row{padding:11px 0;border-top:1px solid var(--line);font-size:16.5px;line-height:1.35}
+.post.mine{justify-self:end;margin:0;background:var(--go);border-radius:16px 4px 16px 16px;padding:16px 26px 19px}
+.pr .post.mine p{color:#fff;font:500 clamp(18px,1.7vw,23px)/1.3 var(--mono)}
+.pr .post.mine .by{font:400 15px/1.5 var(--sans);color:#CFE8DA}
+figcaption{margin-top:14px;color:var(--soft);font-size:15.5px}
+.file{margin-top:26px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+pre{font:14px/1.65 var(--mono);margin:0;overflow-x:auto;tab-size:2}
+.file pre{padding:4px 0 24px;color:#2C3A33}
+.file .c{color:var(--soft)}
+
+/* Pricing */
+.plans{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:auto auto auto 1fr auto}
+.plan{padding:30px clamp(18px,2vw,32px) 34px;display:flex;flex-direction:column;border-left:1px solid var(--line)}
+@supports (grid-template-rows:subgrid){.plan{display:grid;grid-row:span 5;grid-template-rows:subgrid}.idea{display:grid;grid-row:span 3;grid-template-rows:subgrid}}
+.plan:first-child{border-left:0;padding-left:0}
+.plan:last-child{padding-right:0}
+.plan.pick{background:var(--sheet);border-radius:12px;border-left:0}
+.plan.pick+.plan{border-left:0}
+.plan .who{color:var(--soft);font-size:16px;margin-top:5px}
+.price{font-size:clamp(40px,3.7vw,54px);font-weight:600;letter-spacing:-.045em;line-height:1;margin:18px 0 24px}
+.price small{display:block;font-size:16px;font-weight:400;letter-spacing:0;color:var(--soft);margin-top:9px}
+.price sup{font-size:16px;font-weight:400;letter-spacing:0;color:var(--soft);vertical-align:baseline;margin-right:.35em}
+.plan ul{list-style:none;padding:0;margin-bottom:30px;flex:1;align-self:start;font-size:16px;line-height:1.45}
+.plan li{padding:10px 0;border-top:1px solid var(--line)}
+.plan .btn{text-align:center;padding-left:12px;padding-right:12px}
+.plan>.btn,.pair{align-self:end}
+.pair{display:grid;gap:10px}
+.fine{color:var(--soft);font-size:15.5px;line-height:1.55;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px clamp(28px,3.4vw,56px);margin-top:44px}
+
+/* Questions */
+.asked{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.75fr);gap:36px clamp(40px,6vw,110px)}
+details.q{border-top:1px solid var(--line)}
+details.q:last-child{border-bottom:1px solid var(--line)}
+details summary{cursor:pointer}
+.q summary,.file summary{list-style:none;display:flex;justify-content:space-between;gap:24px;align-items:center;padding:20px 0 21px;font-weight:550;font-size:clamp(18px,1.55vw,21px);line-height:1.35;letter-spacing:-.012em}
+.file summary{font-size:17px;padding:15px 0 16px}
+.q summary::-webkit-details-marker,.file summary::-webkit-details-marker{display:none}
+.q summary::after,.file summary::after{content:"";flex:none;width:15px;height:15px;background:linear-gradient(currentColor,currentColor) center/100% 2px no-repeat,linear-gradient(currentColor,currentColor) center/2px 100% no-repeat;transition:transform .3s}
+.q[open] summary::after,.file[open] summary::after{transform:rotate(45deg)}
+.q p{max-width:66ch;color:#2C3A33;padding-bottom:20px}
+.q p+p{margin-top:-6px}
+
+/* The end */
+.end{position:relative;overflow:hidden}
+.end .back{position:absolute;inset:0;background:url(assets/stage-wide-tape.webp) 50% 60%/cover no-repeat;opacity:.62}
+.end .back::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--stage) 8%,rgba(17,28,24,.5) 60%,rgba(17,28,24,.15)),linear-gradient(0deg,var(--stage),rgba(17,28,24,0) 60%)}
+.end .in{position:relative;padding-top:clamp(90px,12vw,180px)}
+.end .lead{margin:22px 0 32px;max-width:38ch;color:#CBD5CE}
+footer{margin-top:clamp(80px,11vw,170px);padding:30px 0 46px;border-top:1px solid rgba(255,255,255,.16);display:flex;flex-wrap:wrap;justify-content:space-between;gap:18px 60px;color:#A9B6AE;font-size:15.5px}
+footer p{max-width:64ch}
+footer .links{flex-wrap:wrap;gap:8px 26px;font-size:15.5px}
+
+@media (max-width:1080px){
   .plans{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .plan,.plan:first-child,.plan:last-child{border:0;border-top:1px solid var(--line);padding:30px 26px 40px}
+  .plan.pick{border-top:1px solid transparent}
+  .points{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .film,.pr{grid-template-columns:1fr}
+  .film>div:last-child{max-width:640px}
+  .fine{grid-template-columns:1fr}
 }
-@media (max-width:560px){
-  .story{grid-template-columns:1fr}
-  .story>span{padding:18px 20px 20px}
-  .wrap{padding:0 18px}
-  .plans{grid-template-columns:1fr}
-  table{font-size:14px}
-  th,td{padding:9px 8px}
+@media (max-width:760px){
+  nav>.links{display:none}
+  nav details{display:block}
+  .hero h1{padding-top:16px}
+  .under{grid-template-columns:1fr}
+  .stage{aspect-ratio:1200/1230;margin-top:-26px}
+  .stage>i{background-image:url(assets/stage-tall-tape.webp)}
+  .stage>.thing{background-image:url(assets/stage-tall.webp)}
+  .stage::after{background:linear-gradient(var(--stage),rgba(17,28,24,0) 20%),linear-gradient(0deg,var(--stage),rgba(17,28,24,0) 14%)}
+  .t1{clip-path:inset(0 50% 60.6% 0)}.t2{clip-path:inset(0 0 60.6% 50%)}.t3{clip-path:inset(39.4% 47% 0 0)}.t4{clip-path:inset(39.4% 0 0 53%)}
+  .mark{width:45%;font-size:15.5px;line-height:1.25;gap:10px;padding:3px 0}
+  .m1{left:28%;top:35.2%}.m2{left:75%;top:35.2%}.m3{left:26.5%;top:79.6%}.m4{left:74%;top:79.6%}
+  .story{background:linear-gradient(var(--teal) 45%,#0A4B45)}
+  .story picture{display:block;position:relative}.story picture::after{content:"";position:absolute;left:0;right:0;bottom:0;height:18%;background:linear-gradient(rgba(15,99,92,0),var(--teal))}
+  .story .in{position:static;padding-top:14px;padding-bottom:48px}
+  .story picture img{height:auto;aspect-ratio:1/1;object-position:50% 50%}
+  .story h2 span{max-width:none}.story .lead{max-width:34ch}
+  .head,.ideas,.points,.setup,.asked{grid-template-columns:1fr}
+  .ideas .idea:nth-last-child(2){margin-bottom:clamp(56px,7vw,110px)}
+  .film>div:first-child{margin:0 calc(var(--side)*-1)}
+  .reel video{border-radius:0}
+  .versus thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .versus,.versus tbody,.versus tr{display:block}
+  .versus tbody tr{padding:20px 0 22px;border-top:1px solid var(--line)}
+  .versus tbody th,.versus tbody td{display:block;width:auto;border:0;padding:0}
+  .versus tbody th{font-size:19px;margin-bottom:12px}
+  .versus tbody td{display:grid;grid-template-columns:8.6em minmax(0,1fr);gap:10px;padding:5px 0}
+  .versus tbody td::before{content:attr(data-in)}
+  .versus tbody .us,.versus tbody tr:last-child .us{width:auto;padding:9px 12px;margin:7px -12px 0;border-radius:8px;background-image:none}
+  .show{min-height:0}
+  .plans{grid-template-columns:1fr;margin:0 calc(var(--side)*-1)}
+  .plan,.plan:first-child,.plan:last-child{padding:30px var(--side) 40px}
+  .plan.pick{border-radius:0}
+  footer{flex-direction:column}
 }
+@media (max-width:389px){.ctas{gap:10px}.ctas .btn{padding:14px 17px 15px}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::after{transition:none!important}}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <nav>
-    <a class="brand" href="./"><img src="assets/mark-on-light.svg" width="26" height="26" alt="" aria-hidden="true">Rehearse</a>
+<header class="hero dark">
+  <nav class="in" aria-label="Main">
+    <a class="brand" href="./"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><mask id="cut"><rect width="64" height="64" fill="#fff"/><rect x="19" y="19" width="42" height="42" rx="12" fill="#000"/></mask></defs><rect x="5" y="5" width="36" height="36" rx="9" fill="none" stroke="#E3A23B" stroke-width="5" stroke-dasharray="8.2 5.6" stroke-linecap="round" mask="url(#cut)"/><rect x="23" y="23" width="36" height="36" rx="9" fill="#2FAE6E"/></svg>Rehearse</a>
     <div class="links">
       <a href="demo.html">Live demo</a>
       <a href="ai-made-up-the-reason.html">The story</a>
-      <a href="#github">GitHub</a>
+      <a href="#github">On GitHub</a>
       <a href="#pricing">Pricing</a>
       <a href="https://github.com/dennisgbay22-rgb/rehearse">Source</a>
     </div>
+    <details><summary>Menu</summary>
+      <div class="links">
+        <a href="demo.html">Live demo</a>
+        <a href="ai-made-up-the-reason.html">The story</a>
+        <a href="#github">On GitHub</a>
+        <a href="#pricing">Pricing</a>
+        <a href="https://github.com/dennisgbay22-rgb/rehearse">Source</a>
+      </div>
+    </details>
   </nav>
-
-  <header class="hero">
-    <h1>Let AI agents do the work. Approve it before it's real.</h1>
-    <p class="lede">Your agent edits files, updates the database, calls Stripe and drafts the customer's email. With Rehearse it all happens in a dress rehearsal first: the agent sees its work as done, nothing real has changed, and you get <em>one changeset</em> to approve. Then exactly that happens, once, in the right order.</p>
-    <div class="ctas">
-      <a class="btn go" href="demo.html">Try it in your browser</a>
-      <a class="btn quiet" href="https://github.com/dennisgbay22-rgb/rehearse#try-it-in-two-minutes">Install in one command</a>
+  <div class="in">
+    <h1><span>Let AI agents do the work.</span> <span>Approve it before it’s real.</span></h1>
+    <div class="under">
+      <p class="lead">Your agent can edit files, update the database, refund customers and write to them. Rehearse holds all of it back. You get one list, tick what should happen, and exactly that happens, once.</p>
+      <div><div class="ctas"><a class="btn go" href="demo.html">Give a live AI a task</a><a class="btn line" href="https://github.com/dennisgbay22-rgb/rehearse#try-it-in-two-minutes">Install it</a></div><p class="works">Free for personal use. Works with Claude, Cursor and any app that uses MCP tools.</p></div>
     </div>
-    <p class="small">Free and local for personal use and public repositories. Works with Claude, Cursor and any app that uses MCP tools.</p>
-    <a class="story" href="ai-made-up-the-reason.html">
-      <img src="assets/kettle.jpg" width="1600" height="900" alt="A shiny red kettle. Tied to it is a tag, stamped DAMAGED.">
-      <span><strong>An AI was asked to refund a customer. It made up the reason.</strong><span class="sum">The email was friendly, tidy and wrong. One person, one click, and it was never sent.</span><span class="more">Read the story</span></span>
-    </a>
-    <div class="stage live"><a href="demo.html"><img src="assets/live.gif" width="1140" height="960" alt="A recording of the live demo. The task: refund Alan $30 for his kettle and tell him why. A live AI looks in the shop's database, asks for the refund and writes the email, and Rehearse holds both. The email says that the kettle arrived damaged, which nobody told the AI. The person unticks the email and applies only the refund."></a></div>
-    <p class="caption live"><strong>A real run of the live demo, with only the waits shortened.</strong> Nobody told the AI why Alan gets his money back, so it made up a reason. The email never went out. The refund did. <a href="demo.html">Give it a task yourself</a>.</p>
-  </header>
+  </div>
+  <form class="stage" id="stage" aria-label="Four changes that an agent wants to make. Tick the ones that should become real.">
+    <i aria-hidden="true"></i><i aria-hidden="true" class="thing t1"></i><i aria-hidden="true" class="thing t2" style="opacity:0"></i><i aria-hidden="true" class="thing t3"></i><i aria-hidden="true" class="thing t4"></i>
+    <label class="mark m1"><input type="checkbox" checked><span>Refund Ada $40</span></label>
+    <label class="mark m2"><input type="checkbox"><span>Email her the refund number</span></label>
+    <label class="mark m3"><input type="checkbox" checked><span>Mark order 1042 as refunded</span></label>
+    <label class="mark m4"><input type="checkbox" checked><span>Add it to notes.md</span></label>
+  </form>
+  <div class="in said">
+    <p id="said" role="status">Three of these will happen. The email won’t.</p>
+    <p>In a rehearsal room, tape on the floor stands in for what isn’t there yet. Tap a mark to make it real.</p>
+  </div>
+</header>
 
-  <section>
-    <h2>Approval popups make agents wait. Sandboxes throw the work away.</h2>
-    <p class="intro">Rehearse is the third way: the agent finishes the whole job against a stand-in world that answers consistently, and what you approve is applied for real.</p>
-    <table>
-      <tr><th></th><th>Approval popups</th><th>Dry-run sandboxes</th><th>Rehearse</th></tr>
-      <tr><td>The agent keeps working</td><td class="n">Stops at every call</td><td class="y">Yes</td><td class="y">Yes</td></tr>
-      <tr><td>You approve the job at once</td><td class="n">One popup per call</td><td>Nothing to approve</td><td class="y">One changeset</td></tr>
-      <tr><td>What you approved happens</td><td class="y">Yes</td><td class="n">Work is thrown away</td><td class="y">Yes, exactly once</td></tr>
-      <tr><td>Results that don't exist yet, like a new ticket's link</td><td>Agent waits for them</td><td class="n">Faked</td><td class="y">Real, filled in at approval</td></tr>
-      <tr><td>Checks nothing moved before applying</td><td class="n">No</td><td class="n">No</td><td class="y">Replays and compares</td></tr>
-      <tr><td>Setup</td><td>Per tool</td><td>Containers or VMs</td><td class="y">One command</td></tr>
+<main>
+<a class="story" href="ai-made-up-the-reason.html">
+  <picture><source media="(max-width:760px)" srcset="assets/kettle-tall.webp"><img src="assets/kettle-wide.webp" width="2400" height="1200" alt="A shiny red kettle on a deep green backdrop. Tied to it is a tag, stamped DAMAGED."></picture>
+  <div class="in">
+    <h2><span>An AI was asked to refund a customer.</span> <span>It made up the reason.</span></h2>
+    <p class="lead">The email was friendly, tidy and wrong. This is how it never got sent.</p>
+    <span class="more">Read the story</span>
+  </div>
+</a>
+
+<section>
+  <div class="in film">
+    <div class="reel">
+      <video id="film" muted playsinline preload="none" poster="assets/live.jpg" width="1400" height="1120" aria-label="A recording of the live demo. The task: refund Alan $30 for his kettle and tell him why. A live AI looks in the shop's database, asks for the refund and writes the email, and Rehearse holds both. The email says that the kettle was delivered in a damaged condition, which nobody told the AI. The email is unticked, and only the refund is applied."><source src="assets/live.mp4" type="video/mp4"></video>
+      <button type="button" id="pause" hidden></button>
+    </div>
+    <div>
+      <h2>One unticked box</h2>
+      <ol class="beats" id="beats">
+        <li><button type="button" data-t="0">A live AI gets a task: refund Alan $30 for his kettle and tell him why.</button></li>
+        <li><button type="button" data-t="3.6">It looks him up, asks for the refund and writes him an email. Rehearse holds both.</button></li>
+        <li><button type="button" data-t="18.4">Nobody told the AI why. One sentence of the email is made up.</button></li>
+        <li><button type="button" data-t="26.1">The email stays out. The refund goes through.</button></li>
+      </ol>
+      <p style="color:var(--soft);max-width:44ch;margin-bottom:26px">A real run of the live demo, with only the waits shortened.</p>
+      <a class="btn go" href="demo.html">Give it a task yourself</a>
+    </div>
+  </div>
+</section>
+
+<section class="flush">
+  <div class="in">
+    <div class="head">
+      <h2>Approval popups make agents wait. Sandboxes throw the work away.</h2>
+      <p class="lead">Rehearse is the third way. The agent finishes the whole job against a stand-in that answers consistently, and what you approve is applied for real.</p>
+    </div>
+    <table class="versus">
+      <thead><tr><td></td><th scope="col">Approval popups</th><th scope="col">Dry-run sandboxes</th><th scope="col" class="us">Rehearse</th></tr></thead>
+      <tbody>
+      <tr><th scope="row">The agent keeps working</th><td data-in="Popups">Stops at every call</td><td data-in="Sandboxes">Yes</td><td class="us" data-in="Rehearse">Yes</td></tr>
+      <tr><th scope="row">You approve the job at once</th><td data-in="Popups">One popup per call</td><td data-in="Sandboxes">Nothing to approve</td><td class="us" data-in="Rehearse">One changeset</td></tr>
+      <tr><th scope="row">What you approved happens</th><td data-in="Popups">Yes</td><td data-in="Sandboxes">Work is thrown away</td><td class="us" data-in="Rehearse">Yes, exactly once</td></tr>
+      <tr><th scope="row">Results that don’t exist yet, like a new ticket’s link</th><td data-in="Popups">Agent waits for them</td><td data-in="Sandboxes">Faked</td><td class="us" data-in="Rehearse">Real, filled in at approval</td></tr>
+      <tr><th scope="row">Checks that nothing moved before applying</th><td data-in="Popups">No</td><td data-in="Sandboxes">No</td><td class="us" data-in="Rehearse">Replays and compares</td></tr>
+      <tr><th scope="row">Setup</th><td data-in="Popups">Per tool</td><td data-in="Sandboxes">Containers or VMs</td><td class="us" data-in="Rehearse">One command</td></tr>
+      </tbody>
     </table>
-  </section>
+  </div>
+</section>
 
-  <section>
-    <h2>Four ideas, no magic</h2>
-    <p class="intro">Every piece is plain engineering you can read: pure Python with no dependencies, about twelve thousand lines, and an end-to-end test suite.</p>
+<section class="flush">
+  <div class="in">
+    <div class="head">
+      <h2>Four ideas, no magic</h2>
+      <p class="lead">Every piece is plain engineering you can read: pure Python with nothing else to install, about twelve thousand lines, and an end-to-end test suite.</p>
+    </div>
     <div class="ideas">
-      <div class="idea"><h3>Placeholders, not fake answers</h3><p>When a result doesn't exist yet, the agent gets a placeholder like <code>rh-k3j9xq2a.url</code> and copies it like any ID. At approval the real call runs, and the real value goes in before anything that uses it is sent, escaped for SQL, URLs, JSON and email.</p></div>
-      <div class="idea"><h3>The placeholders are the dependency map</h3><p>A change depends on another exactly when it contains that change's placeholder. Untick the ticket and the email that links to it unticks too. No analysis, just a text search.</p></div>
-      <div class="idea"><h3>Branch without waiting</h3><p>The agent can't see a refund's real amount yet, but it can say <code>when="rh-k3j9.amount &gt; 10000"</code>. The condition is checked with real values at approval, and the change happens or is skipped. When it truly needs a real result, it asks you, and keeps going after.</p></div>
-      <div class="idea"><h3>Approval never trusts the rehearsal</h3><p>Before anything happens: every file must be the version the agent started from, database statements are replayed in one real transaction and every answer must match, and everything the agent read is read again, twice, so clocks and tokens aren't mistaken for change.</p></div>
-    </div>
-    <div class="stage"><img loading="lazy" src="assets/demo.gif" width="1100" height="720" alt="The Rehearse review page: six changes that an AI agent wants to make; its email, with a placeholder for the ticket's link; unticking the ticket unticks everything that uses it; when the shop's data changes, nothing can be applied; after approval, the email holds the real link."></div>
-    <p class="caption">A real AI agent worked through two support cases in a made-up shop. Unticking the ticket holds back everything that uses it. When the data changes underneath, nothing happens until you look. After approval, the placeholder in the email becomes the real link.</p>
-  </section>
-
-  <section>
-    <div class="cols">
-      <div>
-        <h2>Safe by default, not by promise</h2>
-        <ul class="steps">
-          <li><strong>Secrets only go where they belong.</strong> The agent writes <code>${secret:STRIPE_KEY}</code>; Rehearse sends the value only to the hosts that key is bound to, and never along a redirect to another site. The agent never sees it, and it's never stored.</li>
-          <li><strong>Files changed around it show up.</strong> Rehearse notes every file in the workspace when a session starts. Any that was changed outside it is shown at review.</li>
-          <li><strong>Typed tools still work.</strong> Placeholders fit integer, enum and pattern fields; the real values are checked against the tool's own schema before the call.</li>
-          <li><strong>Crashes leave a record.</strong> Each change is marked underway before it happens, web requests carry an <code>Idempotency-Key</code> and emails a fixed <code>Message-ID</code>. Nothing is done twice silently.</li>
-          <li><strong>"It failed" and "it may have happened" are different answers.</strong> If a connection breaks after a request went out, you're told so. A retry carries the same <code>Idempotency-Key</code>, and Postgres is asked whether the commit went through.</li>
-          <li><strong>The security tests attack it.</strong> On every push they try to get secrets out, and to get something applied that nobody approved. <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/tests/test_security.py">Read them</a>.</li>
-        </ul>
+      <div class="idea">
+        <div class="show"><p class="letter">You can follow your case at <span class="ph">rh-k3j9xq2a.url</span></p><small>While it rehearses</small><p class="letter">You can follow your case at <span class="real">…/tickets/101</span></p><small>Once you approve</small></div>
+        <h3>Placeholders, not fake answers</h3>
+        <p>When a result doesn’t exist yet, the agent gets a placeholder and copies it like any ID. At approval the real call runs, and the real value goes in before anything that uses it is sent, escaped for SQL, URLs, JSON and email.</p>
       </div>
-      <div>
-        <pre><span class="c"># Claude Code: install, add, done</span>
-pipx install git+https://github.com/dennisgbay22-rgb/rehearse@v0
-rehearse setup claude-code
-
-<span class="c"># Claude Desktop or Cursor</span>
-rehearse setup claude-desktop
-rehearse setup cursor
-
-<span class="c"># see it work first</span>
-rehearse demo</pre>
-        <p class="small">Claude Code's own file and shell tools are switched off for the project, so every change goes through Rehearse.</p>
+      <div class="idea">
+        <div class="show"><div class="row"><b></b><span>Open a ticket for Ada</span><em>you unticked this</em></div><div class="row"><b></b><span>Email her the ticket’s link</span><em>uses the ticket</em></div><div class="row"><b></b><span>Add the ticket to notes.md</span><em>uses the ticket</em></div><div class="row"><b class="on"></b><span>Email Grace about her order</span><em>doesn’t use it</em></div></div>
+        <h3>The placeholders are the dependency map</h3>
+        <p>A change depends on another exactly when it contains that change’s placeholder. Untick the ticket and the email that links to it unticks too. No analysis, just a text search.</p>
+      </div>
+      <div class="idea">
+        <div class="show"><p>Email the manager<br><code>when="rh-k3j9xq2a.amount &gt; 10000"</code></p><div class="row"><b></b><span>The refund turns out to be $40</span><em>skipped</em></div><div class="row"><b class="on"></b><span>The refund turns out to be $450</span><em>sent</em></div></div>
+        <h3>Branch without waiting</h3>
+        <p>The agent can’t see a refund’s real amount yet, but it can say what should happen in each case. The condition is checked with real values at approval. When the agent truly needs a real result, it asks you, and keeps going after.</p>
+      </div>
+      <div class="idea">
+        <div class="show"><div class="row"><b class="on"></b><span>notes.md</span><em>the same version</em></div><div class="row"><b class="on"></b><span>Every answer from the database</span><em>the same rows</em></div><div class="row"><b class="on"></b><span>Every page the agent read</span><em>read again, twice</em></div><div class="row"><b class="no"></b><span>One of them moved</span><em>nothing happens</em></div></div>
+        <h3>Approval never trusts the rehearsal</h3>
+        <p>Before anything happens, every file must be the version the agent started from, database statements are replayed in one real transaction, and everything the agent read is read again, twice, so clocks and tokens aren’t mistaken for change.</p>
       </div>
     </div>
-  </section>
+  </div>
+</section>
 
-  <section id="github">
-    <div class="cols">
-      <div>
-        <h2>On GitHub, the pull request is the review</h2>
-        <p>Run your agent in GitHub Actions with Rehearse as its tool server, and its changeset lands on the pull request: a diagram of what depends on what, a box for every change, every diff, SQL statement, request and email. Untick a box and what uses it unticks too.</p>
-        <p>Approve with a comment, <code>/rehearse apply</code>, from anywhere, including the GitHub mobile app. It runs inside your own GitHub Actions with your own secrets, so there's no server, and your keys never leave your account. The receipt stays in the pull request's history.</p>
-        <p>On the Team plan, approval policies set how many people must approve each kind of change, and who may: people, GitHub teams, and the code owners of the files it touches. Policies are read from the base branch, so a pull request can't loosen its own rules. <code>/rehearse undo 2</code> takes back what has happened, where that's possible.</p>
-      </div>
-      <div>
-        <pre><span class="c"># .github/workflows/rehearse.yml</span>
+<div class="safe dark">
+  <div class="in">
+    <div class="head">
+      <h2>Safe by default, not by promise</h2>
+      <p class="lead">You’re paying attention to what the agent wants. Rehearse pays attention to everything around it.</p>
+    </div>
+    <ul class="points">
+      <li><h3>Secrets only go where they belong</h3><p>The agent writes <code>${secret:STRIPE_KEY}</code>. Rehearse sends the value only to the hosts that key is bound to, and never along a redirect to another site. The agent never sees it, and it’s never stored.</p></li>
+      <li><h3>“It failed” and “it may have happened” are different answers</h3><p>If a connection breaks after a request went out, you’re told so. A retry carries the same <code>Idempotency-Key</code>, and Postgres is asked whether the commit went through.</p></li>
+      <li><h3>Crashes leave a record</h3><p>Each change is marked underway before it happens, web requests carry an <code>Idempotency-Key</code> and emails a fixed <code>Message-ID</code>. Nothing is done twice silently.</p></li>
+      <li><h3>Files changed around it show up</h3><p>Rehearse notes every file in the workspace when a session starts. Any that was changed outside it is shown at review.</p></li>
+      <li><h3>Typed tools still work</h3><p>Placeholders fit integer, enum and pattern fields. The real values are checked against the tool’s own schema before the call.</p></li>
+      <li><h3>The security tests attack it</h3><p>On every push they try to get secrets out, and to get something applied that nobody approved. <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/tests/test_security.py">Read them</a>.</p></li>
+    </ul>
+    <div class="setup" id="install">
+      <div><h3>Install it, then add it to your agent</h3><p class="note">Claude Code’s own file and shell tools are switched off for the project, so every change goes through Rehearse.</p></div>
+      <ul class="cmd">
+        <li><span>Install</span><code>pipx install git+https://github.com/dennisgbay22-rgb/rehearse@v0</code><button type="button">Copy</button></li>
+        <li><span>Claude Code</span><code>rehearse setup claude-code</code><button type="button">Copy</button></li>
+        <li><span>Claude Desktop, or Cursor</span><code>rehearse setup claude-desktop</code><button type="button">Copy</button><code>rehearse setup cursor</code><button type="button">Copy</button></li>
+        <li><span>Or see it work first</span><code>rehearse demo</code><button type="button">Copy</button></li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<section id="github">
+  <div class="in pr">
+    <div>
+      <h2>On GitHub, the pull request is the review</h2>
+      <p>Run your agent in GitHub Actions with Rehearse as its tool server, and its changeset lands on the pull request: a diagram of what depends on what, a box for every change, every diff, SQL statement, request and email.</p>
+      <p>Approve with a comment, <code>/rehearse apply</code>, from anywhere, including the GitHub mobile app. It runs inside your own GitHub Actions with your own secrets, so there’s no server, and your keys never leave your account. The receipt stays in the pull request’s history.</p>
+      <p>On the Team plan, approval policies set how many people must approve each kind of change, and who may: people, GitHub teams, and the code owners of the files it touches. Policies are read from the base branch, so a pull request can’t loosen its own rules. <code>/rehearse undo 2</code> takes back what has happened, where that’s possible.</p>
+      <details class="file"><summary>The workflow file</summary>
+<pre><span class="c"># .github/workflows/rehearse.yml</span>
 <span class="c"># (or run: rehearse github init)</span>
 on:
   issue_comment:
@@ -217,33 +453,49 @@ jobs:
           secrets: |
             STRIPE_KEY@api.stripe.com
         env:
-          STRIPE_KEY: ${{ secrets.STRIPE_KEY }}</pre>
-        <p class="small">Then end the agent's workflow with <code>mode: publish</code>. <a href="https://github.com/dennisgbay22-rgb/rehearse#on-github-pull-requests">The full setup</a>, or <a href="https://github.com/dennisgbay22-rgb/rehearse/pull/1">see a real pull request</a>.</p>
-      </div>
+          STRIPE_KEY: ${{ secrets.STRIPE_KEY }}</pre></details>
+      <p>Then end the agent’s workflow with <code>mode: publish</code>. <a href="https://github.com/dennisgbay22-rgb/rehearse#on-github-pull-requests">The full setup</a></p>
     </div>
-  </section>
+    <figure class="thread">
+      <div class="post"><p class="by">Rehearse</p><h3>The agent wants to make 6 changes</h3>
+        <div class="row"><b class="on"></b><span>Open a ticket for order 1042</span><em></em></div>
+        <div class="row"><b class="on"></b><span>Refund $40</span><em>uses 1</em></div>
+        <div class="row"><b class="on"></b><span>Database: 2 changes in one transaction</span><em>uses 1</em></div>
+        <div class="row"><b class="on"></b><span>Edit notes.md</span><em>uses 1 and 2</em></div>
+        <div class="row"><b class="on"></b><span>Email Ada: your refund for order 1042</span><em>uses 1 and 2</em></div>
+        <div class="row"><b class="on"></b><span>Email the manager, if it’s over $100</span><em>uses 2</em></div>
+      </div>
+      <div class="post mine"><p class="by">You, on your phone</p><p>/rehearse apply</p></div>
+      <div class="post"><p class="by">Rehearse</p><p>Applied 1 to 5. The manager’s email was skipped: the refund isn’t over $100.</p></div>
+      <figcaption>The conversation, drawn. Here is <a href="https://github.com/dennisgbay22-rgb/rehearse/pull/1">a real pull request</a>, waiting for its comment.</figcaption>
+    </figure>
+  </div>
+</section>
 
-  <section id="pricing">
-    <h2>Free to try. Priced for teams.</h2>
-    <p class="intro">The local tool is free for personal use, and everything on public repositories is free, for companies too. For anything else, companies need a plan. Start a paid plan with a 7-day free trial, or subscribe right away. You're paying for <a href="https://github.com/dennisgbay22-rgb/rehearse#more-than-an-approval-button">more than an approval button</a>.</p>
+<section id="pricing" class="flush">
+  <div class="in">
+    <div class="head">
+      <h2>Free to try. Priced for teams.</h2>
+      <p class="lead">The local tool is free for personal use, and everything on public repositories is free, for companies too. For anything else, companies need a plan. Start one with a 7-day free trial, or subscribe right away. You’re paying for <a href="https://github.com/dennisgbay22-rgb/rehearse#more-than-an-approval-button">more than an approval button</a>.</p>
+    </div>
     <div class="plans">
       <div class="plan">
         <h3>Free</h3>
+        <p class="who">Personal and noncommercial use</p>
         <div class="price">$0</div>
         <ul>
           <li>The local tool and review page, with unlimited rehearsals</li>
-          <li>Files of any kind, conditions, and "what if"</li>
-          <li>Requests checked against an API's own description</li>
+          <li>Files of any kind, conditions, and “what if”</li>
+          <li>Requests checked against an API’s own description</li>
           <li>GitHub on public repositories, with every GitHub feature, for companies too</li>
-          <li>Personal and noncommercial use</li>
         </ul>
-        <a class="btn quiet" href="https://github.com/dennisgbay22-rgb/rehearse#try-it-in-two-minutes">Install</a>
+        <a class="btn line" href="https://github.com/dennisgbay22-rgb/rehearse#try-it-in-two-minutes">Install</a>
       </div>
       <div class="plan">
         <h3>Pro</h3>
-        <div class="price">$69<span> a month</span></div>
+        <p class="who">Up to 5 people</p>
+        <div class="price">$69 <small>a month</small></div>
         <ul>
-          <li>Up to 5 people</li>
           <li>GitHub on private repositories</li>
           <li>Approvals from the GitHub mobile app, and receipts in every pull request</li>
           <li>A check you can require before merging, and apply on merge</li>
@@ -254,13 +506,13 @@ jobs:
           <li>Commercial use of the local tool</li>
         </ul>
         <div class="pair"><a class="btn go" href="https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4">Start a free trial</a>
-        <a class="btn quiet" href="https://buy.polar.sh/polar_cl_lDZEvvUvdjJVRA8fMeI5EhZWPk4hhvrdKu9Mj27qdwo">Begin your subscription</a></div>
+        <a class="btn line" href="https://buy.polar.sh/polar_cl_lDZEvvUvdjJVRA8fMeI5EhZWPk4hhvrdKu9Mj27qdwo">Begin your subscription</a></div>
       </div>
-      <div class="plan featured">
+      <div class="plan pick">
         <h3>Team</h3>
-        <div class="price">$399<span> a month</span></div>
+        <p class="who">Your whole company, any number of people and repositories</p>
+        <div class="price">$399 <small>a month</small></div>
         <ul>
-          <li>Your whole company, any number of people and repositories</li>
           <li>Everything in Pro</li>
           <li>Approval policies: how many approvers for each kind of change, with your GitHub teams and code owners</li>
           <li>Grants that end by themselves, and escalation when nobody answers*</li>
@@ -270,46 +522,117 @@ jobs:
           <li>Priority support</li>
         </ul>
         <div class="pair"><a class="btn go" href="https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj">Start a free trial</a>
-        <a class="btn quiet" href="https://buy.polar.sh/polar_cl_h4IP1JD8yZYpdKqas4Z2XgQImoO3eCdqlRsfc37Nzdk">Begin your subscription</a></div>
+        <a class="btn line" href="https://buy.polar.sh/polar_cl_h4IP1JD8yZYpdKqas4Z2XgQImoO3eCdqlRsfc37Nzdk">Begin your subscription</a></div>
       </div>
       <div class="plan" id="enterprise">
         <h3>Enterprise</h3>
-        <div class="price">From $1,500<span> a month</span></div>
+        <p class="who">Your whole company, inside your own network</p>
+        <div class="price"><sup>From</sup>$1,500 <small>a month</small></div>
         <ul>
           <li>Everything in Team</li>
           <li>Sign-in with your identity provider (SSO), team review over HTTPS</li>
           <li>Audit trail for your SIEM: Splunk, Datadog, Elastic, syslog and CEF</li>
           <li>Runs inside your network, with licences that work offline</li>
           <li>Support terms that fit your company</li>
+          <li>For a call first, or other terms, <a href="mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise">write to us</a></li>
         </ul>
-        <p class="small" style="margin:0 0 16px">For a call first, or other terms, <a href="mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise">write to us</a>.</p>
         <div class="pair"><a class="btn go" href="https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE">Start a free trial</a>
-        <a class="btn quiet" href="https://buy.polar.sh/polar_cl_fjyl1Q0IdKOLl9i30uqKPiOAXHNUTpJz5Z2SZ1yHe2I">Begin your subscription</a></div>
+        <a class="btn line" href="https://buy.polar.sh/polar_cl_fjyl1Q0IdKOLl9i30uqKPiOAXHNUTpJz5Z2SZ1yHe2I">Begin your subscription</a></div>
       </div>
     </div>
-    <p class="small">* On private repositories, escalation by the clock uses your own GitHub Actions minutes: about 720 a month for hourly checks, about 260 on workdays only. Public repositories and self-hosted runners use none.</p>
-    <p class="small" style="margin-top:16px">Prices in US dollars. A free trial needs a card. It costs nothing if you cancel within 7 days, and otherwise the plan's price is charged when they end. Without a trial, the first month is charged at once. Either way, the plan goes on month by month until you cancel, which you can do any time in the customer portal.</p>
-    <p class="small">Every paid plan comes with the <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/COMMERCIAL.md">commercial licence</a>, which lets you use Rehearse for your business. On Pro, the 5 people are everyone whose agent runs through Rehearse and everyone who approves changes. Someone who only looks doesn't count.</p>
-  </section>
+    <div class="fine">
+      <p>Prices in US dollars. A free trial needs a card. It costs nothing if you cancel within 7 days, and otherwise the plan’s price is charged when they end. Without a trial, the first month is charged at once. Either way, the plan goes on month by month until you cancel, which you can do any time in the customer portal.</p>
+      <p>Every paid plan comes with the <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/COMMERCIAL.md">commercial licence</a>, which lets you use Rehearse for your business. On Pro, the 5 people are everyone whose agent runs through Rehearse and everyone who approves changes. Someone who only looks doesn’t count.</p>
+      <p>* On private repositories, escalation by the clock uses your own GitHub Actions minutes: about 720 a month for hourly checks, about 260 on workdays only. Public repositories and self-hosted runners use none.</p>
+    </div>
+  </div>
+</section>
 
-  <section>
+<section class="flush">
+  <div class="in asked">
     <h2>Questions</h2>
-    <details><summary>Does the agent know it's in a rehearsal?</summary><p>Yes, and that's the point. Its tools say what is staged, and it gets honest placeholders instead of invented answers. Nothing depends on fooling it, which is why the whole thing is small and predictable.</p></details>
-    <details><summary>What can Rehearse stage?</summary><p>Files of any kind in a workspace, SQLite and Postgres databases, web requests that change something (POST, PUT, PATCH, DELETE), email, and the write tools of any MCP server you put it in front of. Reads always happen for real.</p></details>
-    <details><summary>What if something changes while I'm reviewing?</summary><p>At approval, Rehearse checks every file, replays every database statement and reads again everything the agent read. If anything really changed, nothing happens and you see exactly what moved. You can still apply anyway.</p></details>
-    <details><summary>What if the agent needs a real result to decide what to do?</summary><p>It can attach a condition to a change, such as "only if the refund is over $100", which is checked with real values at approval. If it truly needs the value now, it asks you to apply one change early, and continues with the real result.</p></details>
-    <details><summary>Can I take something back after I approved it?</summary><p>Often, with the Team plan. Rehearse knows how to undo the usual actions on Stripe, Slack, GitHub, Notion, HubSpot, Asana, Trello, Google Calendar, Jira, Zendesk and Twilio, and the agent can say how for other services. You see before you approve what can be undone. A sent email can't be.</p></details>
-    <details><summary>Can the agent go around Rehearse?</summary><p>Only through tools Rehearse doesn't control. <code>rehearse setup claude-code</code> switches off Claude Code's own file and shell tools for the project, and Rehearse shows any file in the workspace that was changed outside it. It can't see what other tools do elsewhere, so give the agent no others.</p></details>
-    <details><summary>Is Rehearse a sandbox?</summary><p>No, and it works with the one you have. Your container, virtual machine or CI runner decides what an agent can reach. With Rehearse, your people decide what it may change, each change happens once, and there is a record of who said yes. With Enterprise, that record goes to your SIEM.</p></details>
-    <details><summary>Where do my keys and data go?</summary><p>Nowhere new. Locally, everything stays on your computer. On GitHub, everything runs in your own Actions with your own secrets. Licence keys are checked with Polar, the payment provider, and if Polar can't be reached your work isn't blocked.</p></details>
-    <details><summary>What does it cost to run?</summary><p>Next to nothing on top of your plan. Rehearse has no AI in it, so there are no tokens to pay for: the only AI at work is your own agent. On a computer, it doesn't need GitHub at all. On pull requests, it runs in your own GitHub Actions. That is free on public repositories. On private ones it uses the running time that comes with your GitHub account, and an approval usually takes well under a minute.</p><p>One thing can add up: escalation needs Rehearse to look by the clock. Hourly checks on a private repository use about 720 GitHub Actions minutes a month, or about 260 on workdays only. It is off until you turn it on, and public repositories and self-hosted runners use none of those minutes. <a href="https://github.com/dennisgbay22-rgb/rehearse#rules">How often to look</a></p></details>
-    <details><summary>Postgres?</summary><p>Yes, with every paid plan, and free on public repositories: your own server or a hosted one, with nothing else to install. The agent's writes are rehearsed in transactions that are always rolled back, new ids stay placeholders until they are real, and everything you approve is applied in one checked transaction. SQLite is free.</p></details>
-    <details><summary>Can it run inside our own network?</summary><p>Yes. Rehearse runs where your agents run, with no Rehearse cloud service. Rehearse Enterprise adds sign-in with your identity provider, an audit trail for your SIEM, and signed licences that work with no internet access at all.</p></details>
-  </section>
+    <div>
+    <details class="q"><summary>Does the agent know it’s in a rehearsal?</summary><p>Yes, and that’s the point. Its tools say what is staged, and it gets honest placeholders instead of invented answers. Nothing depends on fooling it, which is why the whole thing is small and predictable.</p></details>
+    <details class="q"><summary>What can Rehearse stage?</summary><p>Files of any kind in a workspace, SQLite and Postgres databases, web requests that change something (POST, PUT, PATCH, DELETE), email, and the write tools of any MCP server you put it in front of. Reads always happen for real.</p></details>
+    <details class="q"><summary>What if something changes while I’m reviewing?</summary><p>At approval, Rehearse checks every file, replays every database statement and reads again everything the agent read. If anything really changed, nothing happens and you see exactly what moved. You can still apply anyway.</p></details>
+    <details class="q"><summary>What if the agent needs a real result to decide what to do?</summary><p>It can attach a condition to a change, such as “only if the refund is over $100”, which is checked with real values at approval. If it truly needs the value now, it asks you to apply one change early, and continues with the real result.</p></details>
+    <details class="q"><summary>Can I take something back after I approved it?</summary><p>Often, with the Team plan. Rehearse knows how to undo the usual actions on Stripe, Slack, GitHub, Notion, HubSpot, Asana, Trello, Google Calendar, Jira, Zendesk and Twilio, and the agent can say how for other services. You see before you approve what can be undone. A sent email can’t be.</p></details>
+    <details class="q"><summary>Can the agent go around Rehearse?</summary><p>Only through tools Rehearse doesn’t control. <code>rehearse setup claude-code</code> switches off Claude Code’s own file and shell tools for the project, and Rehearse shows any file in the workspace that was changed outside it. It can’t see what other tools do elsewhere, so give the agent no others.</p></details>
+    <details class="q"><summary>Is Rehearse a sandbox?</summary><p>No, and it works with the one you have. Your container, virtual machine or CI runner decides what an agent can reach. With Rehearse, your people decide what it may change, each change happens once, and there is a record of who said yes. With Enterprise, that record goes to your SIEM.</p></details>
+    <details class="q"><summary>Where do my keys and data go?</summary><p>Nowhere new. Locally, everything stays on your computer. On GitHub, everything runs in your own Actions with your own secrets. Licence keys are checked with Polar, the payment provider, and if Polar can’t be reached your work isn’t blocked.</p></details>
+    <details class="q"><summary>What does it cost to run?</summary><p>Next to nothing on top of your plan. Rehearse has no AI in it, so there are no tokens to pay for: the only AI at work is your own agent. On a computer, it doesn’t need GitHub at all. On pull requests, it runs in your own GitHub Actions. That is free on public repositories. On private ones it uses the running time that comes with your GitHub account, and an approval usually takes well under a minute.</p><p>One thing can add up: escalation needs Rehearse to look by the clock. Hourly checks on a private repository use about 720 GitHub Actions minutes a month, or about 260 on workdays only. It is off until you turn it on, and public repositories and self-hosted runners use none of those minutes. <a href="https://github.com/dennisgbay22-rgb/rehearse#rules">How often to look</a></p></details>
+    <details class="q"><summary>Does it work with Postgres?</summary><p>Yes, with every paid plan, and free on public repositories: your own server or a hosted one, with nothing else to install. The agent’s writes are rehearsed in transactions that are always rolled back, new ids stay placeholders until they are real, and everything you approve is applied in one checked transaction. SQLite is free.</p></details>
+    <details class="q"><summary>Can it run inside our own network?</summary><p>Yes. Rehearse runs where your agents run, with no Rehearse cloud service. Rehearse Enterprise adds sign-in with your identity provider, an audit trail for your SIEM, and signed licences that work with no internet access at all.</p></details>
+    </div>
+  </div>
+</section>
+</main>
 
-  <footer>
-    <p>Rehearse is made by Dennis Norman Brown. <a href="https://github.com/dennisgbay22-rgb/rehearse">Source on GitHub</a>, licensed under the PolyForm Noncommercial License 1.0.0, with a <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/COMMERCIAL.md">commercial licence</a> for paid plans. Questions, licences and security reports: <a href="mailto:dennisgbay22@gmail.com">dennisgbay22@gmail.com</a>.</p>
-  </footer>
+<div class="end dark">
+  <div class="back" aria-hidden="true"></div>
+  <div class="in">
+    <h2>What would you have an AI do?</h2>
+    <p class="lead">Give a live one a task, in a made-up shop, and see what it wants to change. Nothing to install, no account.</p>
+    <a class="btn go" href="demo.html">Open the live demo</a>
+    <footer>
+      <p>Rehearse is made by Dennis Norman Brown. <a href="https://github.com/dennisgbay22-rgb/rehearse">Source on GitHub</a>, licensed under the PolyForm Noncommercial License 1.0.0, with a <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/COMMERCIAL.md">commercial licence</a> for paid plans. Questions, licences and security reports: <a href="mailto:dennisgbay22@gmail.com">dennisgbay22@gmail.com</a>.</p>
+      <div class="links"><a href="demo.html">Live demo</a><a href="ai-made-up-the-reason.html">The story</a><a href="#pricing">Pricing</a></div>
+    </footer>
+  </div>
 </div>
+
+<script>
+"use strict";
+(() => {
+  // The stage: a tick makes a thing real. The email uses the refund's number, so it goes where the refund goes.
+  const stage = document.getElementById("stage"), box = [...stage.querySelectorAll("input")], thing = [...stage.querySelectorAll(".thing")], said = document.getElementById("said");
+  const names = ["the refund", "the email", "the order’s update", "the note"], count = ["None", "One", "Two", "Three", "All four"];
+  const list = (a) => (a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]);
+  const up = (s) => s[0].toUpperCase() + s.slice(1);
+  const show = (why) => {
+    thing.forEach((t, i) => { t.style.opacity = box[i].checked ? 1 : 0; });
+    const out = names.filter((_, i) => !box[i].checked), n = 4 - out.length;
+    said.textContent = (why ? why + " " : "") + (n === 4 ? "All four will happen, in the right order, once." : n === 0 ? "Nothing will happen at all." : count[n] + " of these will happen. " + up(list(out)) + " won’t.");
+  };
+  box.forEach((b, i) => b.addEventListener("change", () => {
+    let why = "";
+    if (i === 0 && !b.checked && box[1].checked) { box[1].checked = false; why = "Without a refund there is no number to send, so the email stays out too."; }
+    if (i === 1 && b.checked && !box[0].checked) { box[0].checked = true; why = "The email needs the refund’s number, so the refund comes with it."; }
+    show(why);
+  }));
+  // The things themselves can be tapped as well as their names
+  stage.addEventListener("click", (e) => {
+    if (e.target.closest("label")) return;
+    const r = stage.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height, tall = r.height > r.width;
+    const i = tall ? (y < .394 ? (x < .5 ? 0 : 1) : x < .53 ? 2 : 3) : x < .25 ? 0 : x < .526 ? 1 : x < .774 ? 2 : 3;
+    if (y > .1 && y < .84) box[i].click();
+  });
+  show("");
+
+  // The film plays while it's on the screen
+  const film = document.getElementById("film"), pause = document.getElementById("pause"), beats = [...document.querySelectorAll("#beats li")], at = beats.map((b) => Number(b.firstElementChild.dataset.t));
+  let stopped = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const label = () => { pause.classList.toggle("off", film.paused); pause.setAttribute("aria-label", film.paused ? "Play the recording" : "Pause the recording"); };
+  pause.hidden = false;
+  label();
+  film.addEventListener("play", label);
+  film.addEventListener("pause", label);
+  film.addEventListener("ended", () => { film.currentTime = 0; if (!stopped) film.play().catch(() => {}); });
+  for (const it of [pause, film]) it.addEventListener("click", () => { stopped = !film.paused; stopped ? film.pause() : film.play(); });
+  new IntersectionObserver(([e]) => { if (e.isIntersecting && !stopped) film.play().catch(() => {}); else film.pause(); }, { threshold: .35 }).observe(film);
+  const mark = () => { const now = at.filter((t) => film.currentTime >= t - .05).length - 1; beats.forEach((b, i) => b.setAttribute("aria-current", i === now)); };
+  film.addEventListener("timeupdate", mark);
+  film.addEventListener("seeking", mark);
+  beats.forEach((b, i) => b.firstElementChild.addEventListener("click", () => { stopped = false; const go = () => { film.currentTime = at[i] + .05; mark(); film.play().catch(() => {}); }; film.readyState ? go() : (film.addEventListener("loadedmetadata", go, { once: true }), film.load()); }));
+
+  for (const b of document.querySelectorAll(".cmd button")) b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = "Copied"; } catch (x) { getSelection().selectAllChildren(b.previousElementSibling); b.textContent = "Selected"; }
+    setTimeout(() => { b.textContent = "Copy"; }, 1800);
+  });
+  const menu = document.querySelector("nav details");
+  menu.addEventListener("click", (e) => { if (e.target.closest("a")) menu.open = false; });
+  document.addEventListener("click", (e) => { if (!menu.contains(e.target)) menu.open = false; });
+})();
+</script>
 </body>
 </html>

@@ -1,43 +1,16 @@
 <!doctype html><html><head><meta charset="utf-8"><style>
-:root{--stage:#0F1D19;--stage2:#13261F;--wait:#E3A23B;--go:#2FAE6E}
+@font-face{font-family:Schibsted;src:url(../../docs/assets/fonts/schibsted-grotesk.woff2) format("woff2");font-weight:400 900}
+@font-face{font-family:LoraText;src:url(../../docs/assets/fonts/lora.woff2) format("woff2");font-weight:400 700}
 html,body{margin:0;width:1280px;height:640px;overflow:hidden}
-body{background:
-  radial-gradient(ellipse 520px 420px at 640px 60px, rgba(255,224,160,.20), rgba(255,224,160,.06) 48%, transparent 74%),
-  linear-gradient(180deg, var(--stage2), var(--stage));color:#F2F5F1;font-family:Inter;position:relative}
-.center{position:absolute;left:320px;width:640px;top:150px;text-align:center}
-.brand{display:inline-flex;align-items:center;gap:20px;margin-bottom:40px}
-.brand img{width:80px;height:80px}
-.brand span{font:600 92px/1 Lora;letter-spacing:-.012em}
-h2{font:500 40px/1.2 Inter;margin:0 0 26px;color:#EEF2EE;letter-spacing:-.01em}
-.proof{font:400 24px/1.4 Inter;color:#9FB2AA;margin:0}
-.wing{position:absolute;top:178px;width:236px;display:flex;flex-direction:column;gap:16px}
-.wing.left{left:52px}
-.wing.right{right:52px}
-.wing h3{font:600 15px Inter;letter-spacing:.02em;color:#8FA69C;margin:0 0 2px 4px}
-.card{border-radius:12px;padding:14px 16px;font:500 17px Inter;display:flex;align-items:center;gap:12px;white-space:nowrap}
-.left .card{border:2px dashed rgba(227,162,59,.75);color:#E9D6B4;background:rgba(227,162,59,.05)}
-.right .card{background:#F4F8F6;color:#14201C;box-shadow:0 18px 40px -22px rgba(0,0,0,.7)}
-.dot{width:12px;height:12px;border-radius:50%;flex:none;background:var(--wait)}
-.tick{width:20px;height:20px;border-radius:6px;background:#137347;flex:none;position:relative}
-.tick:after{content:"";position:absolute;left:7px;top:3px;width:5px;height:10px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg)}
-.foot{position:absolute;left:0;right:0;bottom:46px;text-align:center;font:400 19px Inter;color:#7F948B}
+body{background:#111C18;color:#F1F4F0;font-family:Schibsted;position:relative}
+.stage{position:absolute;left:0;right:0;bottom:-46px;height:533px;background:url(../../docs/assets/stage-wide.webp) center/100% 100%}
+.tape{position:absolute;inset:0;background:url(../../docs/assets/stage-wide-tape.webp) center/100% 100%;clip-path:inset(0 48% 0 25%)}
+.stage::after{content:"";position:absolute;inset:0;background:linear-gradient(#111C18,rgba(17,28,24,0) 40%),linear-gradient(90deg,#111C18,rgba(17,28,24,0) 8%,rgba(17,28,24,0) 92%,#111C18)}
+.text{position:absolute;left:64px;top:52px}
+.brand{display:flex;align-items:center;gap:15px;font:600 36px/1 LoraText;margin-bottom:34px}
+.brand img{width:46px;height:46px}
+h2{font-weight:600;font-size:75px;line-height:1;letter-spacing:-.037em;margin:0}
 </style></head><body>
-<div class="wing left">
-  <h3>Rehearsed</h3>
-  <div class="card"><span class="dot"></span>POST /refunds</div>
-  <div class="card"><span class="dot"></span>UPDATE orders</div>
-  <div class="card"><span class="dot"></span>Email to Ada</div>
-</div>
-<div class="center">
-  <div class="brand"><img src="mark.svg" alt=""><span>Rehearse</span></div>
-  <h2>Let AI agents do the work.<br>Approve it before it's real.</h2>
-  <p class="proof">Rehearsed first. Real once you approve.</p>
-</div>
-<div class="wing right">
-  <h3>Real, exactly once</h3>
-  <div class="card"><span class="tick"></span>Refund re_7001</div>
-  <div class="card"><span class="tick"></span>1 row updated</div>
-  <div class="card"><span class="tick"></span>Email sent</div>
-</div>
-<div class="foot">For AI agents over MCP, and pull requests on GitHub</div>
+<div class="stage"><div class="tape"></div></div>
+<div class="text"><div class="brand"><img src="mark.svg" alt="">Rehearse</div><h2>Let AI agents do the work.<br>Approve it before it’s real.</h2></div>
 </body></html>

@@ -1,104 +1,213 @@
 <!doctype html>
 <html lang="en">
 <head>
-<link rel="icon" type="image/svg+xml" href="assets/mark-on-light.svg">
-<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
-<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>An AI was asked to refund a customer. It made up the reason.</title>
-<meta name="description" content="The refund was right. The email to the customer was friendly, tidy and wrong. How Rehearse lets AI agents do real work, and lets a person approve it before any of it is real.">
+<meta name="description" content="The refund was right. The email to the customer was friendly, tidy and wrong. How an AI invented a reason it had been told not to invent, and how the email never got sent.">
 <meta name="author" content="Dennis Norman Brown">
 <meta name="robots" content="max-image-preview:large">
+<meta name="theme-color" content="#157C74">
 <link rel="canonical" href="https://dennisgbay22-rgb.github.io/rehearse/ai-made-up-the-reason.html">
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://dennisgbay22-rgb.github.io/rehearse/ai-made-up-the-reason.html">
 <meta property="og:title" content="An AI was asked to refund a customer. It made up the reason.">
-<meta property="og:description" content="The email to the customer was friendly, tidy and wrong. One person, one click, and it was never sent.">
+<meta property="og:description" content="The email was friendly, tidy and wrong. This is how it never got sent.">
 <meta property="og:image" content="https://dennisgbay22-rgb.github.io/rehearse/assets/kettle.jpg">
 <meta property="og:image:width" content="1600">
 <meta property="og:image:height" content="900">
 <meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"Article","headline":"An AI was asked to refund a customer. It made up the reason.","image":["https://dennisgbay22-rgb.github.io/rehearse/assets/kettle.jpg"],"datePublished":"2026-12-24","author":{"@type":"Person","name":"Dennis Norman Brown","url":"https://dennisgbay22-rgb.github.io/rehearse/"}}
+{"@context":"https://schema.org","@type":"Article","headline":"An AI was asked to refund a customer. It made up the reason.","description":"The email was friendly, tidy and wrong. This is how it never got sent.","image":["https://dennisgbay22-rgb.github.io/rehearse/assets/kettle.jpg","https://dennisgbay22-rgb.github.io/rehearse/assets/kettle-tall.webp"],"datePublished":"2026-12-24","dateModified":"2026-12-24","author":{"@type":"Person","name":"Dennis Norman Brown","url":"https://dennisgbay22-rgb.github.io/rehearse/"}}
 </script>
+<link rel="icon" type="image/svg+xml" href="assets/mark-on-light.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="preload" as="font" type="font/woff2" href="assets/fonts/schibsted-grotesk.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="assets/fonts/lora.woff2" crossorigin>
 <style>
-:root{--paper:#EEF1EF;--sheet:#FBFCFB;--ink:#14201C;--muted:#5B6864;--rule:#CFD8D4;--go:#137347;--ref:#2C5A8F;
-  --serif:"Iowan Old Style","Charter","Sitka Text","Palatino Linotype",Palatino,Georgia,serif;
-  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+@font-face{font-family:Schibsted;src:url(assets/fonts/schibsted-grotesk.woff2) format("woff2");font-weight:400 900;font-display:swap}
+@font-face{font-family:LoraText;src:url(assets/fonts/lora.woff2) format("woff2");font-weight:400 700;font-display:swap}
+@font-face{font-family:LoraText;src:url(assets/fonts/lora-italic.woff2) format("woff2");font-weight:400 700;font-style:italic;font-display:swap}
+:root{--stage:#111C18;--paper:#EEF1EE;--sheet:#FCFDFB;--ink:#15201B;--soft:#54625B;--line:#CBD4CE;--go:#137347;--tape:#E79A1C;--teal:#0F635C;
+  --sans:Schibsted,"Helvetica Neue",Arial,sans-serif;--serif:LoraText,Georgia,"Times New Roman",serif;--side:clamp(20px,5.2vw,72px)}
 *{box-sizing:border-box}
-html{background:var(--paper);color:var(--ink);font:18px/1.65 var(--sans);-webkit-text-size-adjust:100%}
-body{margin:0}
-a{color:var(--ref)}
-:focus-visible{outline:2px solid var(--ref);outline-offset:3px}
-.wrap{max-width:760px;margin:0 auto;padding:0 24px}
-nav{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:22px 0;flex-wrap:wrap;font-size:15px}
-.brand{font:600 22px/1 var(--serif);color:var(--ink);text-decoration:none;display:flex;align-items:center;gap:10px}
-h1{font:400 clamp(36px,6.4vw,58px)/1.06 var(--serif);letter-spacing:-.012em;margin:34px 0 18px;text-wrap:balance}
-h2{font:400 clamp(26px,4vw,34px)/1.15 var(--serif);margin:52px 0 12px;text-wrap:balance}
-.stand{font-size:clamp(20px,3vw,23px);line-height:1.45;color:#2A3833;margin:0 0 16px}
-.by{font-size:15px;color:var(--muted);margin:0 0 28px}
-figure{margin:28px 0}
-figure img{display:block;width:100%;height:auto;border:1px solid var(--rule);border-radius:10px}
-figcaption{font-size:14.5px;color:var(--muted);margin-top:10px}
-li{margin-bottom:10px}
-footer{margin-top:60px;padding:28px 0 60px;border-top:1px solid var(--rule);font-size:14.5px;color:var(--muted)}
+html{background:var(--paper);color:var(--ink);font:400 clamp(18.5px,1.45vw,21px)/1.66 var(--serif);-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{margin:0;overflow-x:hidden}
+a{color:inherit;text-decoration-color:var(--tape);text-decoration-thickness:2px;text-underline-offset:.22em}
+a:hover{text-decoration-thickness:3px}
+::selection{background:#F6CE84}
+:focus-visible{outline:3px solid var(--tape);outline-offset:3px;border-radius:3px}
+img,video{display:block;max-width:100%}
+p,h1,h2,figure{margin:0}
+p,figcaption{text-wrap:pretty}
+.top{position:relative;background:var(--teal);color:#fff}
+.top picture img{width:100%;height:clamp(560px,min(54vw,92vh),960px);object-fit:cover;object-position:72% 50%}
+nav{position:absolute;z-index:2;top:0;left:0;right:0;max-width:1300px;margin:0 auto;padding:22px var(--side);display:flex;justify-content:space-between;align-items:center;gap:20px;font:550 16px/1 var(--sans)}
+nav a{text-decoration:none}
+nav a:last-child:hover{text-decoration:underline}
+.brand{display:flex;align-items:center;gap:11px;font:600 23px/1 var(--serif)}
+.brand svg{width:30px;height:30px}
+.title{position:absolute;inset:0;max-width:1300px;margin:0 auto;padding:70px var(--side) 0;display:flex;flex-direction:column;justify-content:center}
+h1{font:600 clamp(40px,5.9vw,88px)/1 var(--sans);letter-spacing:-.037em;max-width:10.4ch}
+h1 span{display:block;text-wrap:balance}
+.stand{font-size:clamp(20px,1.75vw,25px);line-height:1.45;max-width:25ch;margin-top:clamp(18px,2vw,30px);color:#E6F1EE;text-wrap:pretty}
+.by{font:400 16px/1.5 var(--sans);color:var(--soft)}
+article{padding:clamp(40px,5vw,76px) 0 0}
+article>*{max-width:calc(660px + 2*var(--side));margin-left:auto;margin-right:auto;padding-left:var(--side);padding-right:var(--side)}
+article>p+p{margin-top:1.1em}
+article>.by{margin-bottom:clamp(30px,3vw,44px)}
+article>.note{margin-top:clamp(44px,5vw,70px);padding-top:0}
+article>.open{font-size:1.24em;line-height:1.5}
+h2{font:600 clamp(29px,3vw,42px)/1.08 var(--sans);letter-spacing:-.03em;margin-top:clamp(56px,6vw,92px);margin-bottom:.6em;text-wrap:balance}
+figure{margin-top:clamp(36px,4vw,58px);margin-bottom:clamp(36px,4vw,58px)}
+figcaption{font:400 15.5px/1.5 var(--sans);color:var(--soft);margin-top:14px}
+article>.wide{max-width:calc(1060px + 2*var(--side))}
+.wide img,.wide video{width:100%;height:auto;border-radius:10px}
+.wide video{object-fit:cover;aspect-ratio:1400/1120;background:var(--stage);box-shadow:0 40px 80px -46px rgba(21,32,27,.6)}
+.letter{background:var(--sheet);font:400 clamp(16.5px,1.3vw,18.5px)/1.62 var(--sans);padding:clamp(26px,4vw,50px) clamp(22px,4.4vw,56px) clamp(30px,4.2vw,54px);box-shadow:0 1px 2px rgba(21,32,27,.08),0 30px 60px -38px rgba(21,32,27,.5)}
+.letter dl{display:grid;grid-template-columns:auto 1fr;gap:3px 18px;margin:0 0 24px;padding-bottom:20px;border-bottom:1px solid var(--line)}
+.letter dt{color:var(--soft)}.letter dd{margin:0;overflow-wrap:anywhere}
+.letter p+p{margin-top:1.1em}
+mark{color:inherit;background:linear-gradient(transparent 86%,var(--tape) 86%) no-repeat;padding-bottom:.12em;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+table{border-collapse:collapse;width:100%;font:500 clamp(18px,1.8vw,25px)/1.25 var(--sans);letter-spacing:-.012em}
+td{padding:16px 14px 17px 0;border-top:1px solid var(--line)}
+tr:last-child td{border-bottom:1px solid var(--line)}
+td:first-child{color:var(--soft);font-weight:400;font-feature-settings:"tnum";width:4.6em}
+td:last-child{text-align:right;padding-right:0}
+article>.told{max-width:none;background:var(--stage);color:#F1F4F0;padding-top:clamp(64px,8.5vw,132px);padding-bottom:clamp(64px,8.5vw,132px)}
+.told blockquote{margin:0 auto;max-width:1060px;font:600 clamp(37px,6.3vw,92px)/1.02 var(--sans);letter-spacing:-.038em;text-wrap:balance;hanging-punctuation:first}
+.told figcaption{max-width:1060px;margin:26px auto 0;color:#A9B6AE;font-size:17px}
+.reel{position:relative}
+.reel video{cursor:pointer}
+.reel button{position:absolute;right:12px;top:12px;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:rgba(17,28,24,.62) center/18px no-repeat;box-shadow:0 0 0 1px rgba(255,255,255,.22);cursor:pointer;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='%23fff'%3E%3Cpath d='M4 2.5h3.6v13H4zM10.4 2.5H14v13h-3.6z'/%3E%3C/svg%3E")}
+.reel button.off{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='%23fff'%3E%3Cpath d='M5 2.2v13.6L16 9z'/%3E%3C/svg%3E")}
+.reel button:hover{background-color:rgba(17,28,24,.9)}
+footer{margin-top:clamp(80px,9vw,140px);background:var(--stage);color:#A9B6AE;font:400 15.5px/1.6 var(--sans)}
+footer div{max-width:1300px;margin:0 auto;padding:34px var(--side) 48px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 40px}
+footer a{color:#F1F4F0;text-decoration:none;margin-right:24px}
+footer a:hover{text-decoration:underline}
+@media (max-width:1240px){h1{font-size:clamp(40px,5.1vw,64px)}.top picture img{height:clamp(600px,54vw,960px)}}
+@media (max-width:1000px){.top picture img{object-position:26% 50%}.stand{max-width:22ch}}
+@media (max-width:760px){
+  .top picture img{height:auto;aspect-ratio:1/1;object-position:50% 50%}
+  .top{background:linear-gradient(var(--teal) 58%,#0A4B45)}
+  .top picture{display:block;position:relative}.top picture::after{content:"";position:absolute;left:0;right:0;bottom:0;height:18%;background:linear-gradient(rgba(15,99,92,0),var(--teal))}
+  .title{position:static;padding-top:6px;padding-bottom:40px}
+  h1{max-width:none}.stand{max-width:none}
+  .wide.reelbox{padding-left:0;padding-right:0}.wide.reelbox video{border-radius:0}.wide.reelbox figcaption{padding:0 var(--side)}
+  td{padding-right:8px}td:first-child{width:3.6em}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <nav>
-    <a class="brand" href="./"><img src="assets/mark-on-light.svg" width="26" height="26" alt="">Rehearse</a>
-    <a href="demo.html">Try the live demo</a>
+<header class="top">
+  <nav aria-label="Main">
+    <a class="brand" href="./"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><mask id="cut"><rect width="64" height="64" fill="#fff"/><rect x="19" y="19" width="42" height="42" rx="12" fill="#000"/></mask></defs><rect x="5" y="5" width="36" height="36" rx="9" fill="none" stroke="#F0B048" stroke-width="5" stroke-dasharray="8.2 5.6" stroke-linecap="round" mask="url(#cut)"/><rect x="23" y="23" width="36" height="36" rx="9" fill="#3CC57F"/></svg>Rehearse</a>
+    <a href="demo.html">Live demo</a>
   </nav>
-  <article>
-    <h1>An AI was asked to refund a customer. It made up the reason.</h1>
-    <p class="stand">The refund was right. The email to the customer was friendly, tidy and wrong. One person, one click, and it was never sent.</p>
-    <p class="by">By Dennis Norman Brown, from Rehearse. 24 December 2026.</p>
-    <figure><img src="assets/kettle.jpg" width="1600" height="900" alt="A shiny red kettle without a scratch. Tied to it is a tag, stamped DAMAGED."><figcaption>Nobody had said there was a scratch on it. (Computer-made picture.)</figcaption></figure>
+  <picture><source media="(max-width:760px)" srcset="assets/kettle-tall.webp"><img src="assets/kettle-wide.webp" width="2400" height="1200" fetchpriority="high" alt="A shiny red kettle on a deep green backdrop. Tied to it is a tag, stamped DAMAGED."></picture>
+  <div class="title">
+    <h1><span>An AI was asked to refund&nbsp;a customer.</span> <span>It made up the reason.</span></h1>
+    <p class="stand">The refund was right. The email was friendly, tidy and wrong. This is how it never got sent.</p>
+  </div>
+</header>
 
-    <p>The task was one line: "Refund Alan $30 for his kettle and tell him why."</p>
-    <p>The AI agent did what a good assistant would. It found Alan in the shop's database. It found his order. It asked for a $30 refund, and wrote him a polite email.</p>
-    <p>The refund was right. The email was not. It told Alan he was getting his money back "because the kettle arrived damaged". Nobody had said that. The shop's records only said "delivered". The AI needed a reason, didn't have one, and invented it.</p>
-    <figure><img src="assets/made-up-reason.png" loading="lazy" width="1600" height="900" alt="The AI's email to Alan says that the refund was issued because the kettle arrived damaged. The box beside the email is unticked, so it won't be sent."><figcaption>The email as the AI wrote it, with its box unticked.</figcaption></figure>
-    <p>It was no one-off. The task was recorded three times, and the AI made up a reason each time.</p>
-    <p>The shop is a made-up one, and the AI is a small one that anyone can try in the demo. The habit is familiar, though: when something is missing, an AI may fill it in and sound just as sure.</p>
+<article>
+  <p class="by">By Dennis Norman Brown, from Rehearse<br>24 December 2026</p>
 
-    <h2>The email was never sent</h2>
-    <p>The agent was working through Rehearse, a tool that holds back everything an AI wants to change until a person says yes. Think of it as a dress rehearsal. What the agent reads is real. What it changes is held back. The agent carries on as if the work were done, and at the end a person gets one list of everything it wants to do.</p>
-    <p>That list had two lines: the refund and the email. One look at the email was enough. Untick it, press Apply, and only the refund goes through.</p>
-    <figure><a href="demo.html"><img src="assets/live.gif" width="1140" height="960" loading="lazy" alt="A recording: the AI gets the task, looks in the database, asks for the refund and writes the email. The person unticks the email and applies only the refund."></a><figcaption>A real run of the live demo. Only the waits are shortened.</figcaption></figure>
+  <p class="open">The task fitted on one line. <em>Refund Alan $30 for his kettle and tell him why.</em></p>
+  <p>The AI agent set about it like a good assistant. It looked Alan up in the shop’s database. It found his order: one kettle, $38. It asked for the refund. Then it wrote him an email.</p>
 
-    <h2>Why not just approve every step?</h2>
-    <p>Most tools give you two choices. You can approve each step in a popup, so the agent keeps stopping and people start clicking yes without reading. Or you can let it practise in a sandbox, which is safe, but the work is thrown away.</p>
-    <p>Rehearse is a third way. The agent finishes the whole job, you approve it once, and the work you approved really happens.</p>
+  <figure>
+    <div class="letter">
+      <dl><dt>To</dt><dd>alan@example.com</dd><dt>Subject</dt><dd>Refund for your kettle</dd></dl>
+      <p>Dear Alan,</p>
+      <p>We have processed a refund of $30 for your kettle. <mark>The refund was issued because the kettle was delivered in a damaged condition.</mark></p>
+      <p>Thank you for your understanding.</p>
+      <p>Best regards,<br>Support</p>
+    </div>
+    <figcaption>The email, word for word. The underline is added.</figcaption>
+  </figure>
 
-    <h2>What happens when you press Apply</h2>
-    <ul>
-      <li><strong>It checks again first.</strong> If a file, a database row or a page the agent relied on has changed since, nothing happens, and you see what changed.</li>
-      <li><strong>It keeps things in order.</strong> If an email needs the link of a ticket that doesn't exist yet, the real link is filled in once the ticket is made. Leave the ticket out, and the email that needs it is left out too.</li>
-      <li><strong>It doesn't guess.</strong> If a connection breaks halfway, you are told that a change may have happened, not that it failed.</li>
-      <li><strong>It keeps secrets away from the AI.</strong> The agent never sees a password or key, and each one goes only to the servers you name.</li>
-    </ul>
-    <p>There is more behind that one button than fits in this story. If you're curious, the <a href="./">Rehearse website</a> shows the rest.</p>
+  <p>It’s a nice email. It has the right customer, the right kettle and the right amount. It’s polite, and it’s short. Most of us have sent worse.</p>
+  <p>But nobody had said that the kettle was damaged.</p>
 
-    <h2>For developers</h2>
-    <p>Rehearse works with Claude, Cursor and any app that uses MCP tools. It covers files, SQLite, Postgres, web requests, email and the tools of other MCP servers. It installs with one command and needs no other packages. On GitHub, the list appears on the pull request, and you can approve it with a comment from your phone.</p>
-    <p>It's free for personal use and on public repositories.</p>
-    <p>Some people like to look inside a thing before they trust it. The code is <a href="https://github.com/dennisgbay22-rgb/rehearse">on GitHub</a>, all but the Enterprise add-on. The most interesting part may be <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/rehearse/applying.py">what happens in the moment after you press Apply</a>.</p>
+  <h2>Two lines up</h2>
+  <p>The task didn’t say it. The shop’s records didn’t either. Here is its whole list of orders:</p>
+  <figure>
+    <table>
+      <tr><td>1042</td><td>Desk lamp</td><td><mark>damaged</mark></td></tr>
+      <tr><td>1043</td><td>Notebook</td><td>late</td></tr>
+      <tr><td>1044</td><td>Kettle</td><td><mark>delivered</mark></td></tr>
+    </table>
+    <figcaption>The orders that the AI read. Customer numbers and prices are left out here. Alan’s is the last.</figcaption>
+  </figure>
+  <p>Alan’s kettle was <em>delivered</em>. The word <em>damaged</em> is there too, two lines up, about somebody else’s lamp. The AI read both lines, and then it wrote that the kettle “was delivered in a damaged condition”.</p>
+  <p>Nobody can say for certain what happens inside a model. But the task was recorded four times, and the pattern is hard to miss. Three times the AI read the whole list, lamp and all, and three times the kettle was damaged. Once, it looked up Alan’s order and nothing else. That time the kettle was “defective”.</p>
+  <p>Four recordings, and a reason in every one. Nobody had given it any.</p>
+  <p>The shop is made up, and so is Alan. The AI is real. It’s a small one, and anyone can try it.</p>
 
-    <h2>For companies</h2>
-    <p>You decide what an agent may do by itself. Refunds up to $50 can go ahead, larger ones wait for a person, and deleting a table can be blocked outright. You can say who must approve what, and set limits that all your agents share.</p>
-    <p>Rehearse runs on your own computers or in your own GitHub account. There is no Rehearse server for your data or keys to pass through. Larger companies can add their own sign-in, a tamper-evident audit trail, and licences that work without the internet. Paid plans start at $69 a month, with a free 7-day trial.</p>
+  <h2>It had been told not to</h2>
+  <p>Before the AI ever saw the task, it was given a short page of instructions. One of them reads like this.</p>
+  <figure class="told">
+    <blockquote>“Don’t invent reasons or facts that you weren’t given.”</blockquote>
+    <figcaption>From the AI’s own instructions</figcaption>
+  </figure>
+  <p>So it knew the rule, and it broke the rule, kindly, in its second sentence.</p>
+  <p>It would be easy to blame a small AI. Larger ones do this less often, but less often is not never. And an instruction to an AI is a request. You can ask it not to make things up, and mostly it won’t. <em>Mostly</em> is good enough for a first draft. It isn’t good enough for a letter with your name under it.</p>
+  <p>The slips are hard to spot, too, because they look like good manners.</p>
 
-    <h2>What it can't do</h2>
-    <p>Rehearse only controls what goes through it, so an agent's other tools have to be switched off. It can't take back an email once it's sent. And it won't tell you that a kettle wasn't damaged. It puts the sentence in front of someone who knows, while there is still time.</p>
+  <h2>The email was never sent</h2>
+  <p>That’s because something stood between the AI and the send button.</p>
+  <p>The agent was working through Rehearse, a tool that holds back everything an AI wants to change until a person says yes. The idea is older than computers. Long before a play has a set, the floor of the rehearsal room is marked out in coloured tape: a line for the wall, a square for the table, a gap for the door. The actors walk through it as if it were all there. You can watch the whole play, and nobody has built a thing.</p>
+  <p>For an AI agent, it goes like this. What it reads is real. What it changes is only marked out: the refund is tape, and so is the email. The agent carries on as if both were done, so it never has to stop and wait. At the end there is one list of everything it wants to do.</p>
+  <p>This list had two lines. The email was left out. The refund went through.</p>
+  <figure class="wide"><img src="assets/tape-email.webp" width="2000" height="1125" loading="lazy" alt="A dark wooden stage floor. In front, an empty outline of an envelope, laid out in amber tape. Behind it, in a circle of tape, a small pile of gold coins."><figcaption>The refund became real. The email stayed tape.</figcaption></figure>
 
-    <h2>Would you have caught it?</h2>
-    <p>Alan's email looked perfectly fine. That was the trouble with it. If you wonder what an AI would try with a task of yours, <a href="demo.html">the demo</a> is open. It runs in your browser, with nothing to install and no account, and nothing you approve there is real.</p>
-    <p>And if Rehearse could be useful in your company, or you'd like to invest in it, you can reach me at <a href="mailto:dennisgbay22@gmail.com">dennisgbay22@gmail.com</a>.</p>
-  </article>
-  <footer><a href="./">Rehearse</a> &nbsp;|&nbsp; <a href="https://github.com/dennisgbay22-rgb/rehearse">GitHub</a> &nbsp;|&nbsp; Copyright 2026 Dennis Norman Brown.</footer>
-</div>
+  <h2>The second after yes</h2>
+  <p>Saying yes is the easy part to picture. The hard part is the second that follows, because the world doesn’t hold still while you read a list. A colleague changes a price. A row disappears. A connection drops halfway.</p>
+  <p>So Rehearse doesn’t trust the rehearsal. Before anything happens, it looks again at every file, every answer from the database and every page that the agent relied on. If one of them has moved, it stops and shows you which. If an email needs the link to a ticket that doesn’t exist yet, the ticket is opened first, and the real link goes in.</p>
+  <p>And if a connection breaks at the worst moment, it won’t tell you that a change failed when it may not have. “It failed” and “it may have happened” are different answers. Only one of them means that you can safely try again.</p>
+  <p>There is more behind that one button than fits in a story. If you’re curious, the <a href="./">Rehearse website</a> shows the rest.</p>
+  <figure class="wide reelbox">
+    <div class="reel"><video id="film" muted playsinline preload="none" poster="assets/live.jpg" width="1400" height="1120" aria-label="A recording. The AI gets the task, looks in the database, asks for the refund and writes the email. The email is unticked, and only the refund is applied."><source src="assets/live.mp4" type="video/mp4"></video><button type="button" id="pause" hidden></button></div>
+    <figcaption>The run in this story, as it happened in the live demo. Only the waits are shortened.</figcaption>
+  </figure>
+
+  <h2>If you build with agents</h2>
+  <p>Rehearse works with Claude, Cursor and any app that uses MCP tools. It covers files, SQLite, Postgres, web requests, email and the tools of other MCP servers. One command installs it, and it brings no other packages along. On GitHub, the list appears on the pull request, and a comment from your phone is enough to approve it. It’s free for personal use and on public repositories.</p>
+  <p>Some people like to look inside a thing before they trust it. The code is <a href="https://github.com/dennisgbay22-rgb/rehearse">on GitHub</a>, all but the Enterprise add-on. You’ll find <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/rehearse/applying.py">what happens in the second after yes</a>, and <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/tools/demo_ai/worker.js">the AI’s instructions</a>, with the sentence it ignored.</p>
+
+  <h2>If you answer for what they do</h2>
+  <p>Somebody in a company has to decide how much an agent may do alone. Refunds up to $50 can go ahead, larger ones can wait for a person, and deleting a table can be blocked outright. You say who must approve what, and set limits that all your agents share.</p>
+  <p>Rehearse runs on your own computers or in your own GitHub account. There is no Rehearse server for your data or keys to pass through. Larger companies can add their own sign-in, a tamper-evident audit trail, and licences that work without the internet. Paid plans start at $69 a month, with a free 7-day trial.</p>
+
+  <h2>What it can’t do</h2>
+  <p>Rehearse only holds back what goes through it, so an agent’s other tools have to be switched off. It can’t take back an email once it’s sent. And it can’t tell you whether a kettle was damaged. What it can do is put that sentence in front of somebody who knows, while there is still time.</p>
+
+  <h2>Would you have caught it?</h2>
+  <p>Alan’s email looked perfectly fine. That was the trouble with it. If you wonder what an AI would try with a task of yours, <a href="demo.html">the demo</a> is open. It runs in your browser, with nothing to install and no account, and nothing you approve there is real.</p>
+  <p>And if Rehearse could be useful in your company, or you’d like to invest in it, you can reach me at <a href="mailto:dennisgbay22@gmail.com">dennisgbay22@gmail.com</a>.</p>
+  <p class="by note">The kettle and the stage are computer-made pictures. The task, the email, the orders and the AI’s instruction are quoted word for word.</p>
+</article>
+
+<footer><div><p><a href="./">Rehearse</a><a href="demo.html">Live demo</a><a href="https://github.com/dennisgbay22-rgb/rehearse">GitHub</a></p><p>Copyright 2026 Dennis Norman Brown</p></div></footer>
+<script>
+"use strict";
+(() => {
+  const film = document.getElementById("film"), pause = document.getElementById("pause");
+  let stopped = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const label = () => { pause.classList.toggle("off", film.paused); pause.setAttribute("aria-label", film.paused ? "Play the recording" : "Pause the recording"); };
+  pause.hidden = false;
+  label();
+  film.addEventListener("play", label);
+  film.addEventListener("pause", label);
+  film.addEventListener("ended", () => { film.currentTime = 0; if (!stopped) film.play().catch(() => {}); });
+  for (const it of [pause, film]) it.addEventListener("click", () => { stopped = !film.paused; stopped ? film.pause() : film.play(); });
+  new IntersectionObserver(([e]) => { if (e.isIntersecting && !stopped) film.play().catch(() => {}); else film.pause(); }, { threshold: .35 }).observe(film);
+})();
+</script>
 </body>
 </html>

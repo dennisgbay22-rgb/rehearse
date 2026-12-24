@@ -31,35 +31,53 @@ def package():
 
 
 STYLE = """
-.demo-bar{background:#2C5A8F;color:#fff;font-size:14px}
-.demo-in{max-width:960px;margin:0 auto;padding:12px 24px;display:grid;gap:10px}
-.demo-in p{margin:0;max-width:88ch}.demo-in .fine{font-size:12.5px;opacity:.88}
-.demo-in a{color:#fff}
-.demo-actions{display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap}
-.demo-actions button{background:#fff;color:#2C5A8F;border:0;border-radius:5px;padding:6px 12px;font:inherit;font-weight:600;cursor:pointer}
-.demo-actions button:disabled{opacity:.55;cursor:default}
-.demo-actions input{width:5.5em;font:inherit;padding:5px 7px;border:0;border-radius:5px}
-.demo-in :focus-visible{outline-color:#fff}
-#live{display:grid;gap:8px;background:rgba(255,255,255,.1);border-radius:8px;padding:12px}
-#live textarea{font:inherit;padding:8px;border:0;border-radius:5px;width:100%;resize:vertical}
-#live .idea{background:none;color:#fff;border:1px solid rgba(255,255,255,.6);font-weight:400}
-#live-log button{background:#fff;color:#2C5A8F;border:0;border-radius:5px;padding:6px 12px;font:inherit;font-weight:600;margin-top:4px}
-#live-log{margin:0;padding:8px 10px 8px 30px;background:rgba(0,0,0,.18);border-radius:5px;max-height:260px;overflow:auto;overflow-wrap:anywhere}
-#live-log li{margin:3px 0}
-#live-log .got{display:block;opacity:.8;font-size:13px}
-#live-log .end{list-style:none;margin-left:-18px;font-weight:600}
-#demo-said{background:rgba(255,255,255,.14);border-radius:5px;padding:7px 10px;overflow-wrap:anywhere}
-@media (max-width:680px){.demo-in{padding:12px 14px}}
+@font-face{font-family:Schibsted;src:url(assets/fonts/schibsted-grotesk.woff2) format("woff2");font-weight:400 900;font-display:swap}
+@font-face{font-family:LoraText;src:url(assets/fonts/lora.woff2) format("woff2");font-weight:400 700;font-display:swap}
+.demo-bar{background:#111C18 radial-gradient(90% 130% at 22% -30%,#26392F 0,rgba(38,57,47,0) 70%);color:#EDF1EC;font:16px/1.5 Schibsted,var(--sans)}
+.demo-in{max-width:960px;margin:0 auto;padding:18px 24px 26px;display:grid;gap:18px}
+.demo-top{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.demo-top a:first-child{display:flex;align-items:center;gap:10px;font:600 21px/1 LoraText,Georgia,serif;text-decoration:none}
+.demo-top svg{width:26px;height:26px;display:block}
+.demo-in p{margin:0;max-width:74ch;color:#C3CEC7}.demo-in .fine{font-size:13.5px;color:#9DABA3}
+.demo-in a{color:#fff;text-underline-offset:3px}
+.demo-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.demo-actions button,#live-log button{background:rgba(255,255,255,.1);color:#fff;border:0;border-radius:7px;padding:9px 15px;font:inherit;font-size:15px;font-weight:550;cursor:pointer}
+.demo-actions button:hover{background:rgba(255,255,255,.17)}
+.demo-actions button:disabled{opacity:.5;cursor:default}
+.demo-actions input{width:5.5em;font:inherit;padding:8px 10px;border:0;border-radius:7px;background:#FBFCFB;color:#14201C}
+.demo-more{border-top:1px solid rgba(255,255,255,.14);padding-top:16px}
+.demo-in :focus-visible{outline-color:#F2B546}
+#live{display:grid;gap:14px}
+#live label{color:#C3CEC7}
+#live label strong{display:block;font-size:clamp(29px,5vw,44px);font-weight:600;line-height:1.05;letter-spacing:-.032em;color:#fff;margin-bottom:8px;text-wrap:balance}
+#live textarea{font:inherit;font-size:18px;padding:14px 16px;border:0;border-radius:9px;width:100%;resize:vertical;background:#FBFCFB;color:#14201C}
+#live button[type=submit],#live-log button{background:#31AE6F;color:#0C1410;font-weight:650}
+#live button[type=submit]:hover:not(:disabled),#live-log button:hover{background:#48C586}
+#live .idea{background:none;color:#F3D9A4;border:1.5px dashed #B98326;font-weight:450;padding:7.5px 13px}
+#live .idea:hover{background:rgba(242,181,70,.12)}
+#live-log button{margin:8px 0 2px}
+#live-log{margin:0;padding:14px 18px 16px 40px;background:rgba(0,0,0,.3);border-radius:9px;max-height:430px;overflow:auto;overflow-wrap:anywhere}
+#live-log li{margin:7px 0}
+#live-log li::marker{color:#F2B546}
+#live-log .got{display:block;color:#9DABA3;font-size:14.5px}
+#live-log table{border-collapse:collapse;margin:5px 0 3px;font-size:14.5px;color:#C3CEC7}
+#live-log th{font-weight:450;color:#8B9992}
+#live-log th,#live-log td{text-align:left;padding:2px 20px 2px 0;vertical-align:top}
+#live-log .end{list-style:none;margin-left:-22px;font-weight:550}
+#demo-said{background:rgba(242,181,70,.13);border-radius:7px;padding:10px 14px;overflow-wrap:anywhere;color:#F6E3BC}
+.bar{background:#FBFCFB}
+@media (max-width:680px){.demo-in{padding:14px 18px 22px}#live-log th,#live-log td{padding-right:12px}}
 """
 
 BAR = """<div class="demo-bar" role="note"><div class="demo-in">
-<p><strong>Live demo.</strong> This is the real Rehearse, running in your browser, with a made-up shop. Below are the changes that a real AI agent asked for earlier. Or give one a task yourself:</p>
-<form class="demo-actions" id="demo-form"><label for="demo-amount">Play the agent yourself: refund Alan $</label><input id="demo-amount" type="number" min="0.01" max="100000" step="0.01" value="5" required><button id="demo-ask" disabled>Ask Rehearse</button></form>
+<div class="demo-top"><a href="./"><svg viewBox="0 0 64 64" aria-hidden="true">%s</svg>Rehearse</a><a href="./">About Rehearse</a></div>
+<p>This is the real Rehearse, running in your browser, with a made-up shop. Below are the changes that a real AI agent asked for earlier. Or give one a task yourself.</p>
+<div class="demo-actions demo-more"><form class="demo-actions" id="demo-form"><label for="demo-amount">Play the agent yourself: refund Alan $</label><input id="demo-amount" type="number" min="0.01" max="100000" step="0.01" value="5" required><button id="demo-ask" disabled>Ask Rehearse</button></form>
+<button id="demo-world" title="Someone lowers the price of order 1042 and edits notes.md while you review" disabled>Change the shop behind its back</button><button id="demo-reset">Start over</button></div>
 <p id="demo-said" role="status" hidden></p>
-<div class="demo-actions"><button id="demo-world" title="Someone lowers the price of order 1042 and edits notes.md while you review" disabled>Change the shop behind its back</button><button id="demo-reset">Start over</button><a href="./">About Rehearse</a></div>
 <p class="fine" id="demo-who">The changes below and the judge's opinion of them are by Claude, recorded on 24 December 2026. Rules come with Pro, the AI judge with Team.</p>
 </div></div>
-"""
+""" % re.search(r"<svg[^>]*>(.*)</svg>", read("docs", "assets", "mark.svg"), re.S).group(1)
 
 WORKER = """
 import {loadPyodide} from "%(cdn)spyodide.mjs";

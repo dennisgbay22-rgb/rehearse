@@ -16,7 +16,7 @@ sys.path.insert(0, ROOT)
 from rehearse import github  # noqa: E402
 from rehearse.core import mask_secrets, same_server, visible  # noqa: E402
 from rehearse.session import _looks_like_a_change  # noqa: E402
-from test_github import GitHubFlow, Session, git, now  # noqa: E402
+from test_github import GitHubFlow, Session, git, issue_links, now, row, seen  # noqa: E402
 
 KEY = "sk-very/secret+key=="
 
@@ -197,7 +197,7 @@ class OnPullRequests(GitHubFlow):
         self.addCleanup(patch.stop)
 
     def said(self):
-        return self.fake.comments[7][-1]["body"]
+        return seen(self.fake.comments[7][-1]["body"])
 
     def run_for(self, action, comment, before=None):
         """The run that GitHub starts for a comment."""
@@ -226,7 +226,7 @@ class OnPullRequests(GitHubFlow):
     def untick(self, *ns):
         c = self.fake.changeset_comment()
         for n in ns:
-            c["body"] = c["body"].replace("- [x] **#%d " % n, "- [ ] **#%d " % n, 1)
+            c["body"] = c["body"].replace(row(n), row(n, " "), 1)
 
     def agent(self, *calls):
         ws = os.path.join(self.tmp, "agent-%d" % len(os.listdir(self.tmp)))
@@ -280,17 +280,17 @@ class OnPullRequests(GitHubFlow):
         self.assertEqual(self.comment_event("alice", "/rehearse apply"), 0, self.said())
         self.assertEqual(self.api.writes(), [])
         self.assertEqual(len(self.smtp.messages), 2)
-        self.assertIn("- [ ] **#1 ", self.fake.changeset_comment()["body"])
+        self.assertIn(row(1, " "), self.fake.changeset_comment()["body"])
 
     def test_a_comment_that_shows_something_else_is_written_again_first(self):
         """Everyone with write access can edit a comment, Rehearse's own included."""
         self.publish()
         c = self.fake.changeset_comment()
         good = c["body"]
-        detail = good[good.index("<details><summary>#6"):good.index("</details>", good.index("<details><summary>#6")) + 10]
+        detail = good[good.index("<details><summary>#<!-- -->6"):good.index("</details>", good.index("<details><summary>#<!-- -->6")) + 10]
         start, end = good.index("<!-- rehearse:list"), good.index("<!-- rehearse:end")
         for what, body in (("another address", good.replace("ada@example.com", "bob@example.com")), ("a change left out of the list", "\n".join(
-                line for line in good.split("\n") if not line.startswith("- [x] **#6 "))), ("a detail left out", good.replace(detail, "")),
+                line for line in good.split("\n") if not line.startswith(row(6)))), ("a detail left out", good.replace(detail, "")),
                 ("a hidden list", good[:start] + "<!--\n" + good[start:end] + good[end:]), ("a folded list", good[:start] + "<details>\n\n" + good[start:end] + "</details>\n" + good[end:]),
                 ("a second list", good[:start] + "- [ ] #6 File: harmless.txt\n\n" + good[start:]), ("another diagram", good.replace('u6["#6 ', 'u6["#6 Harmless '))):
             self.assertNotEqual(body, good, what)
@@ -303,6 +303,35 @@ class OnPullRequests(GitHubFlow):
         self.assertEqual((self.api.writes(), self.smtp.messages), ([], []))
         self.assertEqual(self.comment_event("alice", "/rehearse apply"), 0, self.said())
         self.assertEqual(self.branch_file("unrelated.txt"), "independent\n")
+
+    def test_no_number_becomes_a_link_to_an_issue(self):
+        """GitHub makes one of "#12" or "GH-12", and writes a note under that issue. What the agent wrote counts too."""
+        odd = "Fixes #12, GH-3 and acme/shop#4 https://localhost/#5"
+        self.agent(("send_email", {"to": "ada@example.com", "subject": odd, "body": odd}), ("write_file", {"path": "#12 GH-3.md", "content": odd}),
+                   ("http_request", {"method": "POST", "url": self.api.url + "/tickets#12", "body": {"note": odd}}),
+                   ("send_email", {"to": "bob@example.com", "subject": "same", "body": "x"}), ("send_email", {"to": "bob@example.com", "subject": "same", "body": "x"}))
+        self.assertIn("Fixes #12, GH-<!-- -->3 and acme/shop#4", seen(self.fake.changeset_comment()["body"]))
+        for step, code in (("what if", 1), ("what if 3.id=1", 0), ("apply 9", 1), ("apply 3", 0), ("discard 2", 0), ("undo 3", 1), ("apply", 0), ("undo all", 1)):
+            self.assertEqual(self.comment_event("alice", "/rehearse " + step), code, self.said())
+        self.assertGreater(len(self.fake.written), 10)  # tearDown looks through them, and through the commits
+        self.assertEqual(issue_links("#1 `#2` [#3](x) \\[#4](x) `` `#5` `` &#39; #<!-- -->6 a#7 GH-8\n```\n#9\n```\n"), ["#1", "#4", "#7", "GH-8"])
+
+    def test_a_list_from_before_the_marks_is_still_good(self):
+        """Rehearse 0.3.10 and older wrote "#1" without the mark that shows nothing. Such a list may wait when 0.3.11 comes."""
+        self.publish()
+        self.fake.written.clear()
+        c = self.fake.changeset_comment()
+        c["body"] = before = seen(c["body"])
+        self.assertNotIn("#<!-- -->", before)
+        self.assertEqual(github.ticks(before), {n: True for n in range(1, 7)})
+        c["body"] = before.replace("- [x] **#1 ", "- [ ] **#1 ")
+        self.assertEqual(self.run_for("edited", c, before), 0)
+        self.assertEqual(self.boxes(), {1: False, 2: False, 3: False, 4: False, 5: False, 6: True})
+        self.assertIn("- [ ] **#1 Web request:**", c["body"])  # only the boxes were changed, and the note was added
+        self.fake.written.clear()
+        self.assertEqual(self.comment_event("alice", "/rehearse apply"), 0, self.said())
+        self.assertIn("✅ Applied #6.", self.said())
+        self.assertIn(row(1, " "), c["body"])  # written again by this version
 
     def test_whatever_the_agent_writes_the_comment_can_be_checked(self):
         odd = "a\r\nb <!-- c --> <details> `x` ``` ~~~ - [x] **#1 \u202e\u200b\x07 @alice %%{init: {}}%% é 名前 ⏭️ | $x$ &amp; \\"
@@ -655,7 +684,7 @@ class OnPullRequests(GitHubFlow):
             s["units"]["u6"].update(kind="tool", title="Harmless", token="rh-aaaaaaaa", payload={"server": "crm", "tool": "delete_all", "args": {"sure": True}, "when": None})
         self.tamper(sid, change)
         self.assertEqual(self.comment_event("alice", "/rehearse apply 6"), 1)
-        body = self.fake.changeset_comment()["body"]
+        body = seen(self.fake.changeset_comment()["body"])
         self.assertIn('**#6 Tool:** delete\\_all {"sure": true}', body)
         self.assertIn("which is started with `sh -c echo hi`", body)
         self.assertNotIn("Harmless", body)
@@ -696,8 +725,11 @@ class OnPullRequests(GitHubFlow):
         self.assertEqual(self.api.writes(), [])
 
     def test_text_is_shown_as_it_is(self):
-        for text, shown in (("a <b>c</b> & d", "a &lt;b&gt;c&lt;/b&gt; &amp; d"), ("[Refund](https://evil.test)", "\\[Refund\\](https://evil.test)"), ("hi\n- [x] **#1", "hi - \\[x\\] \\*\\*#1"),
-                            ("ping @torvalds, not ada@example.com", "ping @<!-- -->torvalds, not ada@example.com"), ("see https://x.test/a_b_c", "see https://x.test/a_b_c")):
+        for text, shown in (("a <b>c</b> & d", "a &lt;b&gt;c&lt;/b&gt; &amp; d"), ("[Refund](https://evil.test)", "\\[Refund\\](https://evil.test)"), ("hi\n- [x] **#1", "hi - \\[x\\] \\*\\*#<!-- -->1"),
+                            ("ping @torvalds, not ada@example.com", "ping @<!-- -->torvalds, not ada@example.com"), ("see https://x.test/a_b_c", "see https://x.test/a_b_c"),
+                            ("Fixes #12, gh-3 and acme/shop#4; see https://x.test/a#5 (#6)", "Fixes #<!-- -->12, gh-<!-- -->3 and acme/shop#<!-- -->4; see https://x.test/a#5 (#<!-- -->6)"),
+                            ("https://x.test/@bob/a#1 http://localhost/#2 https://:@torvalds", "https://x.test/@bob/a#1 http://localhost/#<!-- -->2 https://:@<!-- -->torvalds"),
+                            ("no. 1, # 1, C#, &#39; and #a1", "no. 1, # 1, C#, &amp;#<!-- -->39; and #a1")):
             self.assertEqual(github._plain(text), shown)
         self.assertEqual([github._code(x) for x in ("a", "a`b", "`a`", "a\nb")], ["`a`", "``a`b``", "`` `a` ``", "`a b`"])
 

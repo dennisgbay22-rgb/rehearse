@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.11
+
+- **A change's number on a pull request is only a number.** Rehearse counts its changes #1, #2 and so on, and GitHub took these for the
+  issues and pull requests of your repository: it linked to them, and wrote a note under each that it had been mentioned. The commits in
+  which Rehearse records what was applied did the same, and so did a "#12" or "GH-12" in what an agent wrote. None of them links
+  anywhere now. Lists that are already waiting for approval stay as good as they were. Notes that GitHub has written before stay where they are.
+
 ## 0.3.10
 
 - **A badly written web address is refused at once.** An address such as `https://api.example.com: POST /refunds`, one with a space in it, or one

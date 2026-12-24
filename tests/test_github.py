@@ -32,10 +32,30 @@ def now():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def seen(text):
+    """A comment as people see it: the mark inside a change's number shows nothing."""
+    return text.replace("#<!-- -->", "#")
+
+
+def row(n, box="x"):
+    """How a change's line in the list begins, in the comment's own text."""
+    return "- [%s] **#<!-- -->%d " % (box, n)
+
+
+def issue_links(body):
+    """What GitHub would turn into a link to an issue in this text. It would write a note under that issue, too. Code, links and
+    the texts of links are left alone, and so is a number with a mark in between."""
+    text = github.FENCED_RE.sub("", body)
+    text = re.sub(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)", "", text, flags=re.S)
+    text = re.sub(r"(?<!\\)\[[^\]\n]*\]\([^)\s]*\)|https?://\S+", "", text)
+    return re.findall(r"#\d+|\bgh-\d+", re.sub(r"&#\d+;", "", text), re.I)
+
+
 class FakeGitHub:
     def __init__(self):
         self.private = False
         self.pulls, self.comments, self.reviews = {}, {}, {}
+        self.written = []  # every text that Rehearse gave it to show
         self.perms = {"alice": "write", "bob": "write", "mallory": "read"}
         self.statuses, self.reactions, self.files = [], [], {}
         self.teams = {}  # {team: {person: state}}
@@ -138,6 +158,7 @@ class FakeGitHub:
                              "user": {"login": fake.me, "type": "Bot" if fake.me.endswith("[bot]") else "User"},
                              "html_url": "https://github.com/%s/pull/%s#c%d" % (REPO, p[5], fake.next_id)}
                         fake.comments.setdefault(int(p[5]), []).append(c)
+                        fake.written.append(body["body"])
                         return self._send(201, c)
                     if len(p) == 8 and p[7] == "reactions":
                         fake.reactions.append((int(p[6]), body["content"]))
@@ -165,6 +186,7 @@ class FakeGitHub:
                         for c in cs:
                             if c["id"] == int(p[6]):
                                 c["body"] = body["body"]
+                                fake.written.append(body["body"])
                                 return self._send(200, c)
                 return self._send(404, {})
 
@@ -202,7 +224,7 @@ class GitHubFlow(unittest.TestCase):
         self.addCleanup(self.env_patch.stop)
         for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB"):  # the run of these tests isn't the run in them
             os.environ.pop(k, None)
-        self.tmp = tempfile.mkdtemp(prefix="rehearse-gh-")
+        self.tmp = tempfile.mkdtemp(prefix="rehearse-gh-12-")  # GitHub would link that, too, where a message names a folder
         self.fake, self.api, self.smtp = FakeGitHub(), FakeAPI(), FakeSMTP()
         self.remote = os.path.join(self.tmp, "remote.git")
         git(self.tmp, "init", "-q", "--bare", "-b", "main", self.remote)
@@ -233,7 +255,10 @@ class GitHubFlow(unittest.TestCase):
         self.fake.close()
         self.api.close()
         self.smtp.close()
+        said = re.findall(r"#\d+", git(self.remote, "log", "--all", "--format=%B"))
         shutil.rmtree(self.tmp, ignore_errors=True)
+        self.assertEqual((sorted({x for text in self.fake.written for x in issue_links(text)}), sorted(set(said))), ([], []),
+                         "GitHub would link these to issues of the repository, in comments and in commits")
 
     def env(self, workspace, event_name, event, **extra):
         path = os.path.join(self.tmp, "event-%s.json" % uuid.uuid4().hex)  # two runs can start within one tick of the clock
@@ -327,8 +352,7 @@ class GitHubFlow(unittest.TestCase):
 
     def test_publish_then_apply_from_a_comment(self):
         sid = self.publish()
-        comment = self.fake.changeset_comment()
-        body = comment["body"]
+        body = seen(self.fake.changeset_comment()["body"])
         self.assertIn("### Rehearse: the agent wants to make 6 changes", body)
         self.assertIn("```mermaid", body)
         self.assertIn("- [x] **#1 Web request:** POST", body)
@@ -353,12 +377,12 @@ class GitHubFlow(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT status, note FROM orders").fetchall(),
                          [("refunded", "http://example.test/t/500")])
         conn.close()
-        body = self.fake.changeset_comment()["body"]
+        body = seen(self.fake.changeset_comment()["body"])
         self.assertIn("### Rehearse: done", body)
         self.assertIn("✅ **#1 Web request:**", body)
         self.assertIn("⏭️ **#5 Email:**", body)
         self.assertIn("Applied by @alice", body)
-        replies = [c["body"] for c in self.fake.comments[7] if c["user"]["type"] == "Bot" and not github.read_marker(c["body"])]
+        replies = [seen(c["body"]) for c in self.fake.comments[7] if c["user"]["type"] == "Bot" and not github.read_marker(c["body"])]
         self.assertIn("✅ Applied #1, #2, #3, #4, #6.", replies[-1])
         self.assertIn("⏭️ Skipped #5", replies[-1])
         self.assertEqual(self.fake.statuses[-1]["state"], "success")
@@ -475,18 +499,18 @@ class GitHubFlow(unittest.TestCase):
         self.publish()
         c = self.fake.changeset_comment()
         before = c["body"]
-        c["body"] = before.replace("- [x] **#1 ", "- [ ] **#1 ")
+        c["body"] = before.replace(row(1), row(1, " "))
         ev = {"action": "edited", "issue": {"number": 7, "pull_request": {"url": "x"}}, "comment": c,
               "changes": {"body": {"from": before}}, "sender": {"login": "alice", "type": "User"}}
         self.assertEqual(github.run(github.Context(self.env(self.tmp, "issue_comment", ev))), 0)
         body = self.fake.changeset_comment()["body"]
         self.assertEqual({k: v for k, v in github.ticks(body).items()},
                          {1: False, 2: False, 3: False, 4: False, 5: False, 6: True})
-        self.assertIn("Unticking #1 also unticked #2, #3, #4, #5, which use its result.", body)
+        self.assertIn("Unticking #1 also unticked #2, #3, #4, #5, which use its result.", seen(body))
         self.assertEqual(self.comment_event("alice", "/rehearse apply"), 0)
         self.assertEqual(self.api.writes(), [])
         self.assertEqual(self.branch_file("unrelated.txt"), "independent\n")
-        self.assertIn("- [ ] **#1 ", self.fake.changeset_comment()["body"])
+        self.assertIn(row(1, " "), self.fake.changeset_comment()["body"])
 
     def test_who_may_apply(self):
         self.publish()
@@ -551,13 +575,13 @@ class GitHubFlow(unittest.TestCase):
         self.publish()
         self.fake.trouble = [["PATCH", "comments", "before", 100]]
         self.assertEqual(self.comment_event("alice", "/rehearse apply"), 0)
-        said = self.fake.comments[7][-1]["body"]
+        said = seen(self.fake.comments[7][-1]["body"])
         self.assertRegex(said, r"✅ Applied #1, [\s\S]*The list above isn't up to date: GitHub didn't take it \(PATCH .*: HTTP 502\)")
         self.assertNotIn("Unicorn", said)
         self.assertEqual(self.comment_event("alice", "/rehearse undo 1"), 1)  # not while the list shows something else than what there is
         self.assertIn("comment `/rehearse check` to see where things are", self.fake.comments[7][-1]["body"])
         self.fake.trouble = []
-        self.assertIn("- [x] **#1 ", self.fake.changeset_comment()["body"])
+        self.assertIn(row(1), self.fake.changeset_comment()["body"])
         self.assertEqual(self.comment_event("alice", "/rehearse check"), 0)
         self.assertIn("### Rehearse: done", self.fake.changeset_comment()["body"])
         self.assertEqual(self.tickets(), 1)

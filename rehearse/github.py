@@ -68,16 +68,20 @@ VALIDATE_URL = "https://api.polar.sh/v1/customer-portal/license-keys/validate"
 BOT_NAME = "github-actions[bot]"
 BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
 MARK_RE = re.compile(r"<!-- rehearse:changeset ([A-Za-z0-9+/=]+) -->")
-TICK_RE = re.compile(r"^- \[( |x|X)\] \*\*#(\d+)\b", re.M)
+TICK_RE = re.compile(r"^- \[( |x|X)\] \*\*#(?:<!-- -->)?(\d+)\b", re.M)
 FENCED_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}\1[`~]*[ \t]*$|\Z)", re.M | re.S)
 CMD_RE = re.compile(r"^[ \t]*/rehearse\b([^\n]*)", re.M | re.I)
 REPLY = "<!-- rehearse:reply -->"
 LIST_START, LIST_END = "<!-- rehearse:list %s -->", "<!-- rehearse:end %s -->"
+# This shows nothing. After an @ it keeps GitHub from calling someone. After a # it keeps GitHub from taking a change's number for an
+# issue's: it would link to that issue of the repository, and write a note under it.
+QUIET = "<!-- -->"
+QUIET_RE = re.compile(r"(https?://[\w-]+(?:\.[\w-]+)+(?:[^\s@]|(?<=[\w.+/-])@)*)|(?<![\w.+/-])@(?=\w)|#(?=\d)|\bGH-(?=\d)", re.I)
 EMOJI = {STAGED: "⏳", CONFLICT: "⛔", FAILED: "⛔", UNKNOWN: "❓", APPLIED: "✅", SKIPPED: "⏭️", APPLYING: "🔄"}
 PROGRESS = ("applying_hash", "old", "old_mode", "old_blob")  # what approving adds to a change's payload
 KIND = {"file": "File", "db": "Database", "web": "Web request", "email": "Email", "tool": "Tool"}
 MAX_COMMENT = 60000  # GitHub takes 65,536 characters
-WIDTHS = (90, 40, 20)  # how much of each title the list shows: less in a long one, so that it fits in a comment
+WIDTHS = (90, 40, 20, 12)  # how much of each title the list shows: less in a long one, so that it fits in a comment
 MAX_PAGE = 250000  # GitHub shows a Markdown file up to about twice this size
 GITHUB_MAX = 95 * 1048576  # GitHub refuses files over 100 MB
 LOOK_AGAIN = 5  # seconds between two looks while another run is working on the same changeset
@@ -263,7 +267,7 @@ class Context:
         self.run_url = "%s/%s/actions/runs/%s" % (self.server, self.repo, run_id) if run_id else None
 
     def say(self, msg=""):
-        print("rehearse: " + msg if msg else "", flush=True)
+        print("rehearse: " + msg.replace(QUIET, "") if msg else "", flush=True)
 
     def summary(self, text):
         path = self.env.get("GITHUB_STEP_SUMMARY")
@@ -495,7 +499,7 @@ def export(session_dir, root, tracked=None):
         if u["kind"] == "web" and u["status"] in PENDING:
             for k, v in (u["payload"].get("headers") or {}).items():
                 if k.lower() in SECRET_HEADERS and not SECRET_RE.search(str(v)):
-                    raise Refusal("Change #%d has a credential typed straight into its %s header, and Rehearse "
+                    raise Refusal("Change %s has a credential typed straight into its %s header, and Rehearse "
                                   "won't commit credentials to the repository. Give the agent the secret with "
                                   "`secrets:` in the workflow, and have it write ${secret:NAME} instead."
                                   % (u["n"], k))
@@ -543,7 +547,7 @@ def _carry_over(state, dest, root):
         if new is None or old["status"] in (STAGED, CONFLICT, FAILED):
             continue
         if _says(new) != _says(old):
-            raise Refusal("Change #%d was already dealt with on the pull request (%s), and the agent has changed it since, "
+            raise Refusal("Change %s was already dealt with on the pull request (%s), and the agent has changed it since, "
                           "so this can't be published as the same changeset. Start the agent with `--new`." % (
                               old["n"], old["status"]))
         state["units"][uid] = old
@@ -694,7 +698,7 @@ class PRSession(Session):
             if not lost:
                 raise
             again = [u for u in lost if not u.get("undone")]
-            raise GitHubError("%s This could not be recorded in the branch (%s).%s" % (" ".join("#%d %s." % (u["n"], (
+            raise GitHubError("%s This could not be recorded in the branch (%s).%s" % (" ".join("%s %s." % (_no(u["n"]), (
                 "was undone" if u.get("undone") else "may or may not have been done" if u["status"] == UNKNOWN else
                 "was done (%s)" % _result_line(u) if _result_line(u) else "was done")) for u in lost),
                 "another run changed it at the same moment" if isinstance(e, Elsewhere) else _plain(e),
@@ -737,11 +741,21 @@ def _spans(ns):
     return out
 
 
+def _no(n):
+    """A change's number in a comment. People see "#1", and GitHub sees nothing to link to."""
+    return "#%s%d" % (QUIET, n)
+
+
 def _names(ns):
     """Change numbers as people read them: "#1, #2, #5", in this order, or "#1 to #60, #62" when there are many."""
     if len(ns) <= 12:
-        return ", ".join("#%d" % n for n in ns)
-    return ", ".join("#%d" % a if a == b else "#%d%s #%d" % (a, "," if b == a + 1 else " to", b) for a, b in _spans(ns))
+        return ", ".join(_no(n) for n in ns)
+    return ", ".join(_no(a) if a == b else "%s%s %s" % (_no(a), "," if b == a + 1 else " to", _no(b)) for a, b in _spans(ns))
+
+
+def _in_commit(ns):
+    """The same for a commit's message, where nothing can be hidden: "changes 1, 2, 5"."""
+    return "%s %s" % ("change" if len(ns) == 1 else "changes", _names(ns).replace("#" + QUIET, "")) if ns else "nothing"
 
 
 def _packed(ns):
@@ -822,6 +836,11 @@ def _short(v, n=120):
     return t if len(t) <= n else t[:n] + "…"
 
 
+def _quiet(text):
+    """Text in which GitHub finds nobody to notify and no issue to link to. A web address in it stays as it is."""
+    return QUIET_RE.sub(lambda m: m.group(0) if m.group(1) else m.group(0) + QUIET, text)
+
+
 def _plain(text):
     """Text from the agent or a service, shown exactly as it is: nothing in it formats, links, hides or notifies."""
     words = []
@@ -829,7 +848,7 @@ def _plain(text):
         w = w.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         if not w.startswith(("http://", "https://")):
             w = re.sub(r"([\\`*_~\[\]|])", r"\\\1", w)
-        words.append(re.sub(r"(?<![\w.+/-])@(?=\w)", "@<!-- -->", w))
+        words.append(_quiet(w))
     return " ".join(words)
 
 
@@ -994,28 +1013,30 @@ def _pieces(session, ticked):
         rows, finished = [], []
         for u in pend:
             uses = [by_id[d]["n"] for d in u["deps"] if d in by_id]
-            rows.append("- [%s] **#%d %s:** %s %s%s" % (
-                "x" if ticked.get(u["n"], True) else " ", u["n"], KIND.get(u["kind"], u["kind"]),
+            rows.append("- [%s] **%s %s:** %s %s%s" % (
+                "x" if ticked.get(u["n"], True) else " ", _no(u["n"]), KIND.get(u["kind"], u["kind"]),
                 _plain(_title(u, width)), EMOJI.get(u["status"], ""), " (uses %s)" % _names(uses) if uses else ""))
         for u in done:
-            line = "- %s **#%d %s:** %s" % (EMOJI.get(u["status"], ""), u["n"], KIND.get(u["kind"], u["kind"]),
+            line = "- %s **%s %s:** %s" % (EMOJI.get(u["status"], ""), _no(u["n"]), KIND.get(u["kind"], u["kind"]),
                                            _plain(_title(u, width)))
             if (u.get("undo") or {}).get("undone"):
-                line = "- ↩️ **#%d %s:** ~~%s~~ undone" % (u["n"], KIND.get(u["kind"], u["kind"]), _plain(_title(u, width)))
+                line = "- ↩️ **%s %s:** ~~%s~~ undone" % (_no(u["n"]), KIND.get(u["kind"], u["kind"]), _plain(_title(u, width)))
             res = _result_line(u, *{90: (80, 3), 40: (40, 1)}.get(width, (0, 0)))
             finished.append(line + (" → " + res if res else ""))
         return visible("\n".join(rows)), visible("\n".join(finished))
 
     def full(u):
-        return visible("<details><summary>#%d %s</summary>\n\n%s\n\n</details>" % (
-            u["n"], re.sub(r"(?<![\w.+/-])@(?=\w)", "@<!-- -->", html.escape(_short(u["title"], 100), quote=False)),
+        return visible("<details><summary>%s %s</summary>\n\n%s\n\n</details>" % (
+            _no(u["n"]), _quiet(html.escape(_short(u["title"], 100), quote=False)),
             _details(u, ch["resolved"], session.upstream_cmds)))
     return ch, visible(_graph(units)), lists, {u["n"]: full(u) for u in pend}, {u["n"]: full(u) for u in done}
 
 
 def _bare(text):
-    """A comment's lines without their boxes and spaces, which can change without changing what it says."""
+    """A comment's lines without their boxes and spaces, which can change without changing what it says. Rehearse 0.3.10 and older
+    wrote numbers without the mark in them that shows nothing, and their lists are as good as they were."""
     text = re.sub(r"^- \[[ xX]\] (?=\*\*#)", "- ", text.replace("\r\n", "\n").replace("\r", "\n"), flags=re.M)
+    text = re.sub(r"(#|\bGH-)%s(?=\d)" % QUIET, r"\1", text, flags=re.I)
     return "\n".join(x for x in ("".join(line.split()) for line in text.split("\n")) if x)
 
 
@@ -1183,7 +1204,7 @@ def render(session, ticked, info):
             parts.append("✅ Checked: nothing the agent read or changed has moved since the rehearsal.")
         if setup:
             parts.append("\n".join(["> [!NOTE]\n> **Before these can be applied:**"] + _more(
-                ["> - #%d: %s" % (by_id[uid]["n"], _plain(p["message"])) for uid, p in setup.items() if uid in by_id])))
+                ["> - %s: %s" % (_no(by_id[uid]["n"]), _plain(p["message"])) for uid, p in setup.items() if uid in by_id])))
         if drift or problems:
             lines = ["> [!WARNING]\n> **Something changed since the rehearsal.** Nothing will be applied until you "
                      "look. Comment `/rehearse apply anyway` to apply regardless."]
@@ -1194,7 +1215,7 @@ def render(session, ticked, info):
                         "something else" if x is None else "“%s”" % _plain(_short(x, 60)) for x in (then, now)))
                     for path, then, now in (d.get("diffs") or [])[:3]))
             lines += _more(moved, "more that the agent read")
-            lines += _more([">\n> - #%d: %s" % (by_id[uid]["n"], _plain(p["message"])) for uid, p in problems.items() if uid in by_id],
+            lines += _more([">\n> - %s: %s" % (_no(by_id[uid]["n"]), _plain(p["message"])) for uid, p in problems.items() if uid in by_id],
                            "more changes")
             parts.append("\n".join(lines))
         if checks.get("outside"):
@@ -1267,7 +1288,7 @@ def retick(body, ticked, note=None):
     """Change only the boxes (and the note) of a changeset comment."""
     def box(m):
         n = int(m.group(2))
-        return "- [%s] **#%d" % ("x" if ticked.get(n, m.group(1).lower() == "x") else " ", n)
+        return "- [%s]%s" % ("x" if ticked.get(n, m.group(1).lower() == "x") else " ", m.group(0)[5:])
     start, end = _list_in(body)
     body = body[:start] + TICK_RE.sub(box, body[start:end]) + body[end:]
     body = re.sub(r"\n\n> (Unticking|Ticking|Also)[^\n]*", "", body)
@@ -1814,10 +1835,10 @@ def sync(ctx, n, comment, before):
         if also:
             names = _names(sorted(also))
             if now[k]:
-                notes.append("Ticking #%d also ticked %s, which it uses." % (k, names))
+                notes.append("Ticking %s also ticked %s, which it uses." % (_no(k), names))
             else:
-                notes.append("Unticking #%d also unticked %s, which use%s its result." % (
-                    k, names, "" if len(also) > 1 else "s"))
+                notes.append("Unticking %s also unticked %s, which use%s its result." % (
+                    _no(k), names, "" if len(also) > 1 else "s"))
     body = retick(comment["body"], now, " ".join(notes) or None)
     if body != comment["body"]:
         ctx.gh.edit(comment["id"], body)
@@ -1863,20 +1884,20 @@ def command(ctx, n, cmd, actor, comment_id):
         return 1
     except GitHubError as e:
         ctx.say(str(e))
-        return _stopped(ctx, n, str(e) + (". That is a problem on GitHub's side. What had happened by then is on record in the branch: comment "
+        return _stopped(ctx, n, _quiet(str(e)) + (". That is a problem on GitHub's side. What had happened by then is on record in the branch: comment "
                                           "`/rehearse check` to see where things are." if isinstance(e, Unwell) else ""), comment_id)
     except Refusal as e:
-        events.emit("github.refused", repository=ctx.repo, pull_request=n, command=verb, reason=str(e)[:300],
+        events.emit("github.refused", repository=ctx.repo, pull_request=n, command=verb, reason=str(e).replace(QUIET, "")[:300],
                     actor=who)
         _reply(ctx, n, str(e), comment_id, "confused")
         return 1
     except SystemExit as e:  # what stops Rehearse on a computer too, such as a database that no plugin here knows
         why = re.sub(r"\Arehearse: ", "", str(e))
         ctx.say(why)
-        return _stopped(ctx, n, _plain(why)[:500], comment_id)
+        return _stopped(ctx, n, _plain(why[:500]), comment_id)
     except Exception as e:  # noqa: BLE001 - such as a changeset that was broken in the branch: a person has to know
         traceback.print_exc()
-        return _stopped(ctx, n, _plain("%s: %s" % (type(e).__name__, e))[:500], comment_id)
+        return _stopped(ctx, n, _plain(("%s: %s" % (type(e).__name__, e))[:500]), comment_id)
     finally:
         if ctx.pushed and ctx.gh.checked != ctx.pushed:  # the check belongs to one commit, and a discard or an undo adds another
             try:
@@ -2034,7 +2055,7 @@ def _command(ctx, n, cmd, actor, comment_id):
     if verb == "what if":
         assume = _pretend(cmd["text"])
         if not assume:
-            used = ["#%d: %s" % (session.units[i]["n"], ", ".join("`%s`" % (f["field"] or "id") for f in fields))
+            used = ["%s: %s" % (_no(session.units[i]["n"]), ", ".join("`%s`" % (f["field"] or "id") for f in fields))
                     for i, fields in session.fields_used().items()]
             raise Refusal("Say what a result would be, such as `/rehearse what if 1.total=50`. " + (
                 "Results that later changes use: " + "; ".join(used) if used else "No change here uses another's result."))
@@ -2060,11 +2081,11 @@ def _command(ctx, n, cmd, actor, comment_id):
         if not nums:
             raise Refusal("Say which changes to discard, such as `/rehearse discard 2`, or `/rehearse discard all`.")
         out = session.discard([by_n[k]["id"] for k in nums if k in by_n])
-        discarded = _names([session.units[i]["n"] for i in out["discarded"]])
-        session.record("Rehearse: discarded %s" % discarded)
+        gone = [session.units[i]["n"] for i in out["discarded"]]
+        session.record("Rehearse: discarded " + _in_commit(gone))
         late = show_what_happened()
         if late:
-            _reply(ctx, n, "Discarded %s. %s" % (discarded, late[0]), comment_id, "+1")
+            _reply(ctx, n, "Discarded %s. %s" % (_names(gone), late[0]), comment_id, "+1")
         elif comment_id:
             ctx.gh.react(comment_id, "+1")
         return 0
@@ -2082,12 +2103,12 @@ def _command(ctx, n, cmd, actor, comment_id):
         session.live = False
         session.state.pop("round", None)
         session.save()
-        undid = _names([session.units[i]["n"] for i in out["undone"]])
-        session.record("Rehearse: undid %s (by %s)" % (undid or "nothing", actor))
+        undid = [session.units[i]["n"] for i in out["undone"]]
+        session.record("Rehearse: undid %s (by %s)" % (_in_commit(undid), actor))
         late = show_what_happened()
-        said, left = ["↩️ Undid %s." % undid] if undid else [], {}
+        said, left = ["↩️ Undid %s." % _names(undid)] if undid else [], {}
         if out["stopped"]:
-            said.append("⛔ #%d can't be undone here: %s." % (out["stopped"]["n"], _plain(out["stopped"]["error"].rstrip("."))))
+            said.append("⛔ %s can't be undone here: %s." % (_no(out["stopped"]["n"]), _plain(out["stopped"]["error"].rstrip("."))))
         for x in out.get("left") or []:
             left.setdefault(x["why"].rstrip("."), []).append(x["n"])
         said += ["%s %s as %s: %s." % (_names(sorted(ns)), *(("stays", "it is") if len(ns) == 1 else ("stay", "they are")), _plain(why))
@@ -2106,13 +2127,13 @@ def _command(ctx, n, cmd, actor, comment_id):
     else:  # the ticked ones; what uses an unticked change waits with it, and a change that isn't in the list isn't approved
         ids = {u["id"] for k, u in pending.items() if current.get(k)}
         held = _held_back(session, ids)
-    waiting = "".join("\n" + x for x in _more(["- #%d waits: it uses %s, which %s ticked." % (
-        k, _names(v), "isn't" if len(v) == 1 else "aren't") for k, v in sorted(held.items())], "more that wait with them", 20))
+    waiting = "".join("\n" + x for x in _more(["- %s waits: it uses %s, which %s ticked." % (
+        _no(k), _names(v), "isn't" if len(v) == 1 else "aren't") for k, v in sorted(held.items())], "more that wait with them", 20))
     if policy:
         chosen = sorted((session.units[i] for i in ids), key=lambda u: u["n"])
         g = session._governance()
         verdicts = {u["id"]: session._judged(u, g) for u in chosen}
-        blocked = ["- #%d: %s." % (u["n"], _plain(verdicts[u["id"]].why())) for u in chosen if verdicts[u["id"]].blocked]
+        blocked = ["- %s: %s." % (_no(u["n"]), _plain(verdicts[u["id"]].why())) for u in chosen if verdicts[u["id"]].blocked]
         if blocked and verb == "apply":
             raise Refusal("Nothing was applied. Untick these, or have the agent do them another way:\n\n" + "\n".join(_more(blocked, "more", 20)))
         need = approvals_needed(policy, chosen)  # also for what a rule allows: it is here because that rule didn't do it
@@ -2145,8 +2166,8 @@ def _command(ctx, n, cmd, actor, comment_id):
                 return 0
             if owners:
                 raise Refusal("These files need approval from one of their code owners first. They can comment "
-                              "`/rehearse approve`.\n\n" + "\n".join(_more(["- #%d %s: %s" % (
-                                  u["n"], _code(u["payload"]["path"]), who.named(names)) for u, names in owners], "more files", 20)))
+                              "`/rehearse approve`.\n\n" + "\n".join(_more(["- %s %s: %s" % (
+                                  _no(u["n"]), _code(u["payload"]["path"]), who.named(names)) for u, names in owners], "more files", 20)))
             if lacking and len(have) >= need:
                 raise Refusal("The rules ask for more first. The people they name can comment `/rehearse approve`.\n\n" + "\n".join(_more(lacking, "more", 20)))
             raise Refusal("This needs %d approval%s under the repository's policy, and has %d%s. Others can comment "
@@ -2165,7 +2186,7 @@ def _command(ctx, n, cmd, actor, comment_id):
             session.save()
         except GitHubError as e:
             raise Refusal("The merge is in, but nothing was applied: Rehearse can't write to `%s` (%s). Let the workflow "
-                          "bypass that branch's rules, or approve before merging instead." % (ref, str(e)[:200]))
+                          "bypass that branch's rules, or approve before merging instead." % (ref, _quiet(str(e)[:200])))
     report = session.apply(sorted(ids))
     if (report["problems"] or {}).get("rules"):  # nor around these
         show()
@@ -2186,11 +2207,11 @@ def _command(ctx, n, cmd, actor, comment_id):
     receipt = []
     for u in sorted(session.units.values(), key=lambda u: u["n"]):
         if u["id"] in ids or u["id"] in report["applied"]:
-            receipt.append("%s #%d %s: %s" % (EMOJI.get(u["status"], ""), u["n"], _plain(_short(session._title(u), 200)), u["status"]))
+            receipt.append("%s %s %s: %s" % (EMOJI.get(u["status"], ""), _no(u["n"]), _plain(_short(session._title(u), 200)), u["status"]))
     receipt.append("Applied by @%s on %s%s." % (actor or "a merge", _now().replace("T", " ").replace("Z", " UTC"),
                                                 (" ([run](%s))" % ctx.run_url) if ctx.run_url else ""))
     really = [i for i in report["applied"] if session.units[i]["status"] == APPLIED]  # without those whose condition didn't hold
-    session.record("Rehearse: applied %s (by %s)" % (names(really) or "nothing", actor or "merge"))
+    session.record("Rehearse: applied %s (by %s)" % (_in_commit([session.units[i]["n"] for i in really]), actor or "merge"))
     late = show_what_happened(receipt=receipt, checks=report["problems"])
     sha_ = head_sha(ctx)
     if report["problems"]:
@@ -2215,7 +2236,7 @@ def _command(ctx, n, cmd, actor, comment_id):
                                            "its condition did not hold." if len(skipped) == 1 else
                                            "their conditions did not hold."))
     if report["stopped"]:
-        lines.append("⛔ Stopped at #%d: %s" % (report["stopped"]["n"], _plain(report["stopped"]["error"])))
+        lines.append("⛔ Stopped at %s: %s" % (_no(report["stopped"]["n"]), _plain(report["stopped"]["error"])))
         if report["not_applied"]:
             lines.append("Not applied: %s." % names(report["not_applied"]))
         back = [session.units[i]["n"] for i in (session.partway() or {}).get("ids", [])
@@ -2242,7 +2263,7 @@ def _opinion(found):
     if found.get("problem"):
         return "Your AI judge couldn't say anything: %s" % _plain(found["problem"])
     says = {"reject": "leave it out", "look": "look closely", "fine": "looks fine"}
-    lines = ["- #%d: **%s**%s" % (k, says[x["say"]], ". " + _plain(x["why"]) if x["why"] else "") for k, x in sorted(
+    lines = ["- %s: **%s**%s" % (_no(k), says[x["say"]], ". " + _plain(x["why"]) if x["why"] else "") for k, x in sorted(
         found["changes"].items(), key=lambda kv: (("reject", "look", "fine").index(kv[1]["say"]), kv[0]))]
     return "**A second opinion from your AI judge.** It decides nothing and can be wrong: it read what the agent wrote, which can sway it.\n\n" + \
         "\n".join(([_plain(found["summary"]) + "\n"] if found["summary"] else []) + _more(lines, "more", 40))
@@ -2303,9 +2324,9 @@ def _tend(ctx, n, session, who, info, marker, show, since):
                 done.append((u, u.get("by_rule")))
                 again = True  # its result may be what another change was waiting for
     if done:
-        session.record("Rehearse: applied %s, as the rules allow" % _names([u["n"] for u, _ in done]))
+        session.record("Rehearse: applied %s, as the rules allow" % _in_commit([u["n"] for u, _ in done]))
         show()
-        _reply(ctx, n, "\n".join("%s #%d %s" % (EMOJI.get(u["status"], ""), u["n"], "happened: \"%s\" allows it in advance." % _plain(rule) if rule else
+        _reply(ctx, n, "\n".join("%s %s %s" % (EMOJI.get(u["status"], ""), _no(u["n"]), "happened: \"%s\" allows it in advance." % _plain(rule) if rule else
                                                 "was allowed in advance, but waits for a person: %s" % _plain(_short(u.get("error") or "something changed since the rehearsal", 300)))
                                  for u, rule in done))
     left = waiting()
@@ -2468,7 +2489,7 @@ def main(mode, env=None):
         return run(ctx)
     except (GitHubError, Refusal) as e:
         ctx.say(str(e))
-        ctx.summary("Rehearse: %s" % e)
+        ctx.summary("Rehearse: %s" % _quiet(str(e)))
         return 1
     finally:
         if tell:

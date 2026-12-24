@@ -13,7 +13,7 @@ from unittest import mock
 from helpers import ROOT  # noqa: F401 - puts Rehearse on the path
 from rehearse import github
 from rehearse.session import Session
-from test_github import GitHubFlow, git
+from test_github import GitHubFlow, git, seen
 
 
 class RulesFlow(GitHubFlow):
@@ -48,7 +48,7 @@ class RulesFlow(GitHubFlow):
         return mock.patch.object(github.time, "time", lambda: real() + seconds)
 
     def last(self):
-        return self.fake.comments[7][-1]["body"]
+        return seen(self.fake.comments[7][-1]["body"])
 
     ALLOW = {"name": "Small", "on": "web", "do": "allow", "most": "2/day", "when": "host == '127.0.0.1' and path == '/tickets' and 0 < args.amount <= 50"}
     BIG = {"name": "Big", "on": "web", "do": "ask", "approvers": ["carol"], "when": "args.amount > 500"}
@@ -56,7 +56,7 @@ class RulesFlow(GitHubFlow):
     def test_finance_for_large_amounts(self):
         self.policy(rules=[self.BIG])
         self.staged(self.ticket(40), self.ticket(900))
-        self.assertIn('**Rules:**\n\n- #2: The rule "Big" asks for an approval from carol.', self.fake.changeset_comment()["body"])
+        self.assertIn('**Rules:**\n\n- #2: The rule "Big" asks for an approval from carol.', seen(self.fake.changeset_comment()["body"]))
         self.assertEqual(self.comment_event("alice", "/rehearse apply"), 1)
         self.assertIn('#2: the rule "Big" asks for 1 approval from @carol, and has 0', self.last())
         self.assertEqual(self.api.tickets, {})
@@ -122,7 +122,7 @@ class RulesFlow(GitHubFlow):
         self.assertEqual(len(self.api.tickets), 2)  # its two of the day
         self.assertIn('✅ #1 happened: "Small" allows it in advance.', self.last())
         self.assertIn("2 changes are waiting", self.fake.statuses[-1]["description"])
-        self.assertIn('#4: The rule "Small" would allow this, within its limits (2 a day).', self.fake.changeset_comment()["body"])  # why it still waits
+        self.assertIn('#4: The rule "Small" would allow this, within its limits (2 a day).', seen(self.fake.changeset_comment()["body"]))  # why it still waits
         for _ in range(2):
             self.clock()
         self.assertEqual(len(self.api.tickets), 2)
@@ -204,7 +204,7 @@ class RulesFlow(GitHubFlow):
         self.staged(self.ticket(900), self.ticket(40))
         for _ in range(3):
             self.clock()
-        said = [c["body"] for c in self.fake.comments[7] if "second opinion" in c["body"]]
+        said = [seen(c["body"]) for c in self.fake.comments[7] if "second opinion" in c["body"]]
         self.assertEqual(len(said), 1)
         self.assertIn("#1: **look closely**", said[0])
         self.assertIn("#2: **looks fine**", said[0])

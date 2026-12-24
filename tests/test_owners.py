@@ -12,7 +12,7 @@ sys.path.insert(0, ROOT)
 
 from rehearse import github  # noqa: E402
 from rehearse.owners import owners_of, parse, read_codeowners  # noqa: E402
-from test_github import GitHubFlow, git  # noqa: E402
+from test_github import GitHubFlow, git, row, seen  # noqa: E402
 
 FILE = """
 # Lines starting with '#' are comments.
@@ -65,7 +65,7 @@ class OnPullRequests(GitHubFlow):
             self.fake.files[("main", ".github/CODEOWNERS")] = owners
 
     def said(self):
-        return self.fake.comments[7][-1]["body"]
+        return seen(self.fake.comments[7][-1]["body"])
 
     def with_token(self, login, body, **extra):
         c = self.fake.user_comment(7, login, body)
@@ -107,7 +107,7 @@ class OnPullRequests(GitHubFlow):
         self.assertEqual(self.comment_event("mallory", "/rehearse approve"), 1)
         self.assertEqual(self.comment_event("alice", "/rehearse apply"), 1)
         self.assertIn("- #3 `notes.txt`: @carol\n- #6 `unrelated.txt`: @dave", self.said())
-        self.assertIn("**#3** still needs one of its code owners: @carol.", self.fake.changeset_comment()["body"])
+        self.assertIn("**#3** still needs one of its code owners: @carol.", seen(self.fake.changeset_comment()["body"]))
         self.assertEqual((self.fake.statuses[-1]["state"], self.fake.statuses[-1]["description"]), ("pending", "Rehearse: 1 of 1 approvals, and code owners"))
         self.assertEqual(self.comment_event("carol", "/rehearse approve"), 0, self.said())
         self.assertEqual(self.comment_event("alice", "/rehearse apply 3"), 0, self.said())  # with what it uses
@@ -151,9 +151,9 @@ class OnPullRequests(GitHubFlow):
         self.policy("*.txt @carol\n", approvers=["alice"], code_owners=True)
         self.publish()
         c = self.fake.changeset_comment()
-        c["body"] = c["body"].replace("- [x] **#6 ", "- [ ] **#6 ")
+        c["body"] = c["body"].replace(row(6), row(6, " "))
         self.assertEqual(self.comment_event("carol", "/rehearse approve"), 0, self.said())
-        c["body"] = c["body"].replace("- [ ] **#6 ", "- [x] **#6 ")
+        c["body"] = c["body"].replace(row(6, " "), row(6))
         self.assertEqual(self.comment_event("alice", "/rehearse apply"), 1)
         self.assertIn("- #6 `unrelated.txt`: @carol", self.said())
         self.assertNotIn("#3", self.said())

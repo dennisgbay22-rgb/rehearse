@@ -1,0 +1,180 @@
+{
+ "version": 1,
+ "session": "20261224-085354-f7f5",
+ "started": "2026-12-24T08:53:54+0000",
+ "workspace": ".",
+ "sqlite": null,
+ "database": null,
+ "upstreams": {},
+ "budget": {},
+ "shared_budget": [],
+ "seq": 7,
+ "units": {
+  "u1": {
+   "id": "u1",
+   "n": 1,
+   "kind": "web",
+   "title": "POST http://127.0.0.1:8799/trial/refunds",
+   "status": "staged",
+   "payload": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8799/trial/refunds",
+    "headers": {},
+    "body": {
+     "amount": 40,
+     "order": "A-1"
+    },
+    "when": null
+   },
+   "token": "rh-7ht3hntj",
+   "result": null,
+   "error": null,
+   "created": 1798102434.4509335,
+   "updated": 1798102434.4509335
+  },
+  "u2": {
+   "id": "u2",
+   "n": 2,
+   "kind": "web",
+   "title": "POST http://127.0.0.1:8799/trial/refunds",
+   "status": "staged",
+   "payload": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8799/trial/refunds",
+    "headers": {},
+    "body": {
+     "amount": 30,
+     "order": "A-2"
+    },
+    "when": null
+   },
+   "token": "rh-lkthr724",
+   "result": null,
+   "error": null,
+   "created": 1798102434.4656205,
+   "updated": 1798102434.4656205
+  },
+  "u3": {
+   "id": "u3",
+   "n": 3,
+   "kind": "web",
+   "title": "POST http://127.0.0.1:8799/trial/refunds",
+   "status": "staged",
+   "payload": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8799/trial/refunds",
+    "headers": {},
+    "body": {
+     "amount": 20,
+     "order": "A-3"
+    },
+    "when": null
+   },
+   "token": "rh-gl54rwoe",
+   "result": null,
+   "error": null,
+   "created": 1798102434.4668264,
+   "updated": 1798102434.4668264
+  },
+  "u4": {
+   "id": "u4",
+   "n": 4,
+   "kind": "web",
+   "title": "POST http://127.0.0.1:8799/trial/refunds",
+   "status": "staged",
+   "payload": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8799/trial/refunds",
+    "headers": {},
+    "body": {
+     "amount": 900,
+     "order": "A-4"
+    },
+    "when": null
+   },
+   "token": "rh-cdzfkpf5",
+   "result": null,
+   "error": null,
+   "created": 1798102434.4678826,
+   "updated": 1798102434.4678826
+  },
+  "u5": {
+   "id": "u5",
+   "n": 5,
+   "kind": "web",
+   "title": "POST http://127.0.0.1:8799/trial/notes",
+   "status": "staged",
+   "payload": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8799/trial/notes",
+    "headers": {},
+    "body": {
+     "refund": "rh-7ht3hntj.id",
+     "text": "Refunded"
+    },
+    "when": null
+   },
+   "token": "rh-mywxdc3u",
+   "result": null,
+   "error": null,
+   "created": 1798102434.468939,
+   "updated": 1798102434.468939
+  },
+  "u6": {
+   "id": "u6",
+   "n": 6,
+   "kind": "web",
+   "title": "DELETE http://127.0.0.1:8799/trial/orders/A-5",
+   "status": "staged",
+   "payload": {
+    "method": "DELETE",
+    "url": "http://127.0.0.1:8799/trial/orders/A-5",
+    "headers": {},
+    "body": null,
+    "when": null
+   },
+   "token": "rh-o2mf7hnq",
+   "result": null,
+   "error": null,
+   "created": 1798102434.4699078,
+   "updated": 1798102434.4699078
+  },
+  "u7": {
+   "id": "u7",
+   "n": 7,
+   "kind": "file",
+   "title": "trial/report.txt",
+   "status": "staged",
+   "payload": {
+    "path": "trial/report.txt",
+    "base": null,
+    "final_blob": "fe80800a747f847cc25c9bddc711491e15410f4907b94b56ce6f6de9170898c2",
+    "writes": 1,
+    "base_blob": null
+   },
+   "token": null,
+   "result": null,
+   "error": null,
+   "created": 1798102434.4708836,
+   "updated": 1798102434.4717002
+  }
+ },
+ "tokens": {
+  "rh-7ht3hntj": "u1",
+  "rh-lkthr724": "u2",
+  "rh-gl54rwoe": "u3",
+  "rh-cdzfkpf5": "u4",
+  "rh-mywxdc3u": "u5",
+  "rh-o2mf7hnq": "u6"
+ },
+ "reads": [],
+ "sql": {
+  "unit": null,
+  "shadow": false,
+  "base": null,
+  "pending": []
+ },
+ "run": "51549820072.1.agent",
+ "requests": [],
+ "sealed": "8c019e75415937c8208b513aa97298e0"
+}

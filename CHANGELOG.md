@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.8
+
+Everything that the plans promise was checked again on the released version, installed as a customer does. This is what that turned up.
+
+- **A server that breaks down hasn't said no.** After an answer such as HTTP 500 or 504, a change was shown as "did not happen",
+  although the service may have done it. It says "may or may not have happened" now, and what to know before you retry. A clear
+  refusal, such as HTTP 403, is still a failure.
+- **With a signed Enterprise licence, Rehearse connects to nothing by itself,** as its guide says. It still looked for a newer
+  release once a day. `REHEARSE_UPDATE_CHECK=1` turns that back on.
+- **Alerts on GitHub.** On a private repository, the step that publishes needs your licence key to say that changes are waiting. It
+  says so now, where it told people with a Team plan to start a trial. The README shows how to set it up.
+- When a changeset needs something that the approval workflow doesn't have, such as a plugin for its database, the workflow says so
+  on the pull request. It stopped without a word before.
+- The README has the engineering behind Rehearse, with the tests for each part, and every paid feature has a heading of its own.
+  The thank-you page says how to use your key on a computer, and where to find what your plan has.
+
 ## 0.3.7
 
 **Postgres comes with every paid plan now**, and is free on public repositories. It was part of Rehearse Enterprise. Start Rehearse with

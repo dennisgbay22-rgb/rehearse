@@ -1,4 +1,6 @@
 """Alerts in Slack, Microsoft Teams or a webhook: what is said, when, and that they never get in the way."""
+import contextlib
+import io
 import json
 import os
 import sys
@@ -12,7 +14,7 @@ from helpers import ROOT, RehearseCase
 
 sys.path.insert(0, ROOT)
 
-from rehearse import alerts, events  # noqa: E402
+from rehearse import alerts, events, github  # noqa: E402
 from rehearse.core import NoLookupHTTPServer  # noqa: E402
 from test_github import GitHubFlow  # noqa: E402
 
@@ -195,6 +197,18 @@ class OnGitHub(GitHubFlow):
         self.fake.files[("main", ".github/rehearse.json")] = json.dumps({"budgets": {"email": "0/day"}})
         self.assertEqual(self.comment_event("alice", "/rehearse apply"), 1)
         self.assertEqual(self.hooks.plain()[-1]["title"], "Rehearse: Nothing was applied: the budget is used up")
+
+    def test_on_a_private_repository_the_step_that_posts_needs_the_key_too(self):
+        self.fake.private = True
+        self.fake.licences["team-key"] = {github.BENEFITS["team"]}
+        for key, alerted in (("", 0), ("team-key", 1)):
+            ws, s = self.work()
+            env = self.env(ws, "pull_request", {"pull_request": {"number": 7}}, REHEARSE_SESSION=s.dir, REHEARSE_LICENSE_KEY=key)
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+                self.assertEqual(github.main("publish", env), 0)
+            self.assertEqual(len(self.hooks.plain()), alerted)
+            self.assertEqual("give this step your key too, in `license-key`" in said.getvalue(), not key, said.getvalue())
 
 
 for name in [n for n in dir(GitHubFlow) if n.startswith("test_")]:

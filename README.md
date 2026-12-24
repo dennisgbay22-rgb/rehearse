@@ -41,6 +41,33 @@ moved underneath, then does exactly that, **once, in the right order**. Reject i
 | Checks nothing moved before applying | ❌ | ❌ | ✅ replays and compares |
 | Setup | per tool | containers or VMs | ✅ one command |
 
+## More than an approval button
+
+Holding a change back is the easy part. The work is in making sure that what you approved is still right when it happens, that it
+happens once, and that nothing else does. These are the decisions behind that. Each one has tests that hold Rehearse to it, and
+they run on every push.
+
+- **Approval doesn't trust the rehearsal.** Everything the agent read is read again at that moment. Web pages and tools are read
+  twice, so that a clock isn't mistaken for a change. If anything really moved, nothing happens and you see what it was.
+  <sub>[`TheWorldMovedMeanwhile`](tests/test_rehearse.py)</sub>
+- **The database is replayed inside one transaction.** Every answer is compared with the one the agent worked from: the rows it read
+  and the rows it changed. One difference, and nothing is committed.
+  <sub>[`TheWorldMovedMeanwhile`](tests/test_rehearse.py), [`test_postgres.py`](tests/test_postgres.py)</sub>
+- **Every file must still be the version the agent started from,** or it isn't touched. Nobody's work is written over.
+  <sub>[`TheWorldMovedMeanwhile`](tests/test_rehearse.py)</sub>
+- **"It failed" and "it may have happened" are different answers.** When a connection breaks after a request went out, you're told
+  that it may have happened, not that it failed. A retry carries the same `Idempotency-Key`, so a service that honours it won't do it
+  twice. Postgres is asked whether the commit went through.
+  <sub>[`FailedOrUnknown`, `CrashRecovery`](tests/test_rehearse.py), [`CutOff`](tests/test_postgres.py)</sub>
+- **Every secret is bound to the hosts it may go to.** The agent never sees the value. It travels over HTTPS, it never follows a
+  redirect to another site, and it's masked in whatever comes back.
+  <sub>[`SecretsStayHome`, `OtherServersAndSecrets`](tests/test_security.py)</sub>
+- **The security tests attack it.** They try to get secrets out. And they try to get something applied that nobody approved, with an
+  unticked box, a stranger's comment, a change made after you looked, a branch that was tampered with, and two approvals at the same
+  moment. <sub>[`test_security.py`](tests/test_security.py)</sub>
+
+Every step is put on record before it happens and again afterwards, with who approved it.
+
 ## Try it in two minutes
 
 ```
@@ -57,7 +84,7 @@ and refund number. Nothing leaves your computer.
 To update later, run `pipx upgrade rehearse`. `@v0` is the tested release: the same version GitHub Action users
 get. Rehearse looks for a newer release at most once a day (one request to GitHub) and says so in one line on the
 review page and in the terminal. It never installs anything itself. `REHEARSE_NO_UPDATE_CHECK=1` turns the look
-off; it's off on CI.
+off; it's off on CI, and with a signed Enterprise licence.
 
 No Python handy? [The live demo](https://dennisgbay22-rgb.github.io/rehearse/demo.html) runs the same review page in
 your browser.
@@ -156,8 +183,8 @@ jobs:
           mode: publish
 ```
 
-The publish step needs none of your keys or secrets. The approval workflow has them, and it looks at everything again
-before anything happens. When the run has no pull request yet, Rehearse opens one. GitHub allows that only with **Allow
+The publish step needs none of your keys or secrets, unless you want [alerts](#alerts). The approval workflow has them, and it
+looks at everything again before anything happens. When the run has no pull request yet, Rehearse opens one. GitHub allows that only with **Allow
 GitHub Actions to create and approve pull requests** ticked, under Settings → Actions → General. Without it, the run
 gives you a link to open it yourself, and the changeset is posted there.
 
@@ -173,18 +200,30 @@ gives you a link to open it yourself, and the changeset is posted there.
 | `session` | For `publish`: which changeset to post | the latest waiting |
 | `enterprise-path` | Where your Rehearse Enterprise package is checked out | |
 
-**Approval policies** ([Team plan](#pricing) on private repositories) set how many people must approve each kind of
-change, and who may. They're read from the base branch, so a pull request can't loosen its own rules. If your
-default branch has rules too, both count, and the stricter one holds. An approval covers what was ticked when it was given:
+### Approval policies
+
+With the [Team plan](#pricing) and up on private repositories, and free on public ones. They set how many people must approve each
+kind of change, and who may. Put them in `.github/rehearse.json`. They're read from the base branch, so a pull request can't loosen
+its own rules. If your default branch has rules too, both count, and the stricter one holds. An approval covers what was ticked when
+it was given:
 
 ```json
 { "approvers": ["alice", "@acme/payments"], "required_approvals": 1, "required_approvals_for": {"db": 2, "web": 2},
   "code_owners": true, "budgets": {"email": "20/day", "web": "10/hour, 100/week"} }
 ```
 
-- **Teams.** `@acme/payments` in `approvers` means anyone in that GitHub team.
+- **Teams.** `@acme/payments` in `approvers` means anyone in that GitHub team. Give the approval workflow an `org-token` that may
+  read who is in it; the run's own token can't.
 - **Code owners.** With `"code_owners": true`, every file change also needs one of the owners your `CODEOWNERS` file
   names for it. An owner's approval counts for their own files and for nothing else.
+
+`budgets` limits what every agent in the repository may really do together, and comes with the Pro plan and up (it needs no
+approvers). The count is kept in the repository itself, in the git ref `refs/rehearse/budgets`.
+
+### A check before merging, and applying on merge
+
+With the [Pro plan](#pricing) and up on private repositories, and free on public ones.
+
 - **A required check.** The workflow above reports a check named `rehearse` on every pull request: green when no
   agent's changes are waiting, yellow while they are. Require it under **Settings → Rules → Require status checks
   to pass**, and nothing merges before someone has decided.
@@ -194,9 +233,6 @@ default branch has rules too, both count, and the stricter one holds. An approva
 - **Apply on merge.** With `apply-on: comment,merge`, merging the pull request applies its ticked changes, if the
   person who merged may approve them. The record then goes to the branch it was merged into; if the workflow may not
   write there, nothing is applied.
-
-`budgets` limits what every agent in the repository may really do together, and comes with every paid plan (it needs
-no approvers). The count is kept in the repository itself, in the git ref `refs/rehearse/budgets`.
 
 **See it live:** [pull request #1](https://github.com/dennisgbay22-rgb/rehearse/pull/1) on this repository, where a
 scripted support agent's changeset was posted by the same Action.
@@ -249,7 +285,7 @@ result.
 If anything really changed, nothing happens and you see exactly what moved. You can still apply anyway. Approval
 replays the recorded actions; it doesn't run the agent again, and the agent is never fooled about what is real.
 
-**5. A way back** ([Team plan](#pricing), and free on public repositories). A change that happened can often be taken
+<a name="undo"></a>**5. A way back** ([Team plan](#pricing) and up, and free on public repositories). A change that happened can often be taken
 back, and you see which before you approve:
 
 - Rehearse knows how to undo the usual actions on Stripe, Slack, GitHub, Notion, HubSpot, Asana,
@@ -278,8 +314,9 @@ insist, and you see the warning.
 - **Typed tools take placeholders.** Other servers' tools accept a placeholder wherever their schema would refuse one
   (an integer, an enum, a pattern). The real values are checked against the tool's own schema before it's called.
 - **Crashes leave a record.** Each change is marked as underway before its irreversible step. After a crash, files
-  are settled automatically, and anything else is reported as "may or may not have happened", never guessed. A retried
-  web request sends the same `Idempotency-Key`, and a retried email the same `Message-ID`.
+  are settled automatically, Postgres is asked, and anything else is reported as "may or may not have happened", never guessed. So is
+  a request that a server answered with an error of its own (HTTP 500 and the like). A retried web request sends the same
+  `Idempotency-Key`, and a retried email the same `Message-ID`.
 - **The review page is yours alone.** It listens only on `127.0.0.1`, on a random port, and answers only to a random key
   in its address. The agent can't reach it through Rehearse's tools, and other web pages can't trigger it.
 
@@ -294,7 +331,10 @@ insist, and you see the warning.
 | **Email**: `send_email` | Staged | Sent through your mail server with a fixed `Message-ID`, or saved as `.eml` files |
 | **Other servers' tools** | Read tools run for real; the rest are staged | Called in order, after checking the real values fit the tool's schema |
 
-**Postgres** ([Pro plan](#pricing) and up). Your own server or a hosted one, with nothing else to install:
+### Postgres
+
+With the [Pro plan](#pricing) and up, and free on public repositories. Your own server or a hosted one, with nothing else to
+install:
 
 ```
 rehearse serve --workspace . --database "postgres://agent@db.example.com/shop?sslmode=verify-full&sslrootcert=system"
@@ -306,18 +346,37 @@ only the rights that the task needs. On GitHub, give the approval workflow the s
 licence key in its `env` too, as `REHEARSE_LICENSE_KEY`. If the connection breaks at the very moment Postgres commits, Rehearse asks
 the database whether that happened, so nothing is done twice.
 
-**Budgets.** `--budget email=5 --budget web=20` caps how many changes of each kind can wait for review at once
+### Budgets
+
+`--budget email=5 --budget web=20` caps how many changes of each kind can wait for review at once
 (`files`, `sql`, `web`, `email`, `tools`).
 
-**Budgets across agents** ([Pro plan](#pricing)). Add a period, and the budget limits what really happens, counted over every agent
-together. `rehearse budget email=20/day web=100/week` covers every agent on the computer. On GitHub,
+**Across agents**, with the [Pro plan](#pricing) and up: add a period, and the budget limits what really happens, counted over every
+agent together. `rehearse budget email=20/day web=100/week` covers every agent on the computer. On GitHub,
 `"budgets": {"email": "20/day"}` in `.github/rehearse.json` covers every pull request in the repository. Approving more
 than is left applies nothing, and says when there's room again. Two approvals at the same moment can't both take the
 last place, and what didn't happen after all (a condition that didn't hold, a refusal) isn't counted.
 
-**Alerts** ([Team plan](#pricing)). Hear about it when a changeset needs you, when something changed since the rehearsal, or when the agent asks
-for a real result now. Set `REHEARSE_SLACK_WEBHOOK`, `REHEARSE_TEAMS_WEBHOOK` or `REHEARSE_ALERT_WEBHOOK` where Rehearse
-runs. `REHEARSE_ALERT_DETAIL=counts` leaves out what the changes are.
+### Alerts
+
+With the [Team plan](#pricing) and up. Hear about it when a changeset needs you, when something changed since the rehearsal, when a
+change fails, or when the agent asks for a real result now. Set `REHEARSE_SLACK_WEBHOOK` (an incoming webhook),
+`REHEARSE_TEAMS_WEBHOOK` (a Workflows webhook) or `REHEARSE_ALERT_WEBHOOK` (any address that takes JSON) in the environment where
+Rehearse runs. `REHEARSE_ALERT_DETAIL=counts` leaves out what the changes are.
+
+On GitHub, set them in the `env` of both Rehearse steps. The one that publishes says when changes are waiting, and the approval
+workflow says when something was stopped or failed. On a private repository, the publish step needs your key for this too:
+
+```yaml
+      - uses: dennisgbay22-rgb/rehearse@v0
+        with:
+          mode: publish
+          license-key: ${{ secrets.REHEARSE_LICENSE_KEY }}
+        env:
+          REHEARSE_SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
+```
+
+### Files and email
 
 **Files of any kind and size.** Pictures, PDFs, archives and big texts are copied aside when they are staged, compared by
 their SHA-256, and put in place byte for byte. The review page shows pictures before and after. Up to 100 MB each, or
@@ -352,7 +411,7 @@ For companies that run agents against production: everything above, plus
   hashes so a missing or edited record shows, to Splunk, Datadog, Elastic, any syslog collector (JSON or CEF) or a
   webhook.
 - **Runs entirely inside your network**: proxies, your own certificate authority, GitHub Enterprise Server, a
-  container image, and signed licences that work with no internet access at all.
+  Dockerfile for your own image, and signed licences that work with no internet access at all.
 - **Your own isolation, not another sandbox.** Run your agents in the container, virtual machine or runner that your
   security team already trusts. That decides what they can reach. With Rehearse, your people decide what they may
   change, and there is a record of who said yes.
@@ -386,10 +445,17 @@ unless you cancel first.
 | Support | | | Priority | Custom terms |
 | | [Install](#try-it-in-two-minutes) | [**Start the free trial**](https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4) | [**Start the free trial**](https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj) | [**Start the free trial**](https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE) or [write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) |
 
-After checkout, your licence key is in your customer portal (Polar emails you the link). For GitHub, add it to the
-repository as the secret `REHEARSE_LICENSE_KEY`. On a computer, run `rehearse key` with it. Keys are checked directly with
-Polar, and if Polar can't be reached, your work isn't blocked. Enterprise customers can use a signed licence instead of a key: put it in the step's `env` as
-`REHEARSE_LICENSE`, and the package's folder in `enterprise-path`.
+After checkout, your licence key is in [your customer portal](https://polar.sh/rehearse/portal) (Polar emails you the link).
+
+- **On GitHub**, add it to the repository as the secret `REHEARSE_LICENSE_KEY`.
+- **On a computer**, run `rehearse key` followed by your key. `rehearse key` alone shows what your plan has.
+
+Keys are checked directly with Polar, and if Polar can't be reached, your work isn't blocked. Enterprise customers can ask for a
+signed licence instead, which is never checked over the network. On GitHub, put it in the step's `env` as `REHEARSE_LICENSE`, and the
+package's folder in `enterprise-path`.
+
+**Questions about your plan, or something that doesn't work?** Write to [dennisgbay22@gmail.com](mailto:dennisgbay22@gmail.com).
+Team and Enterprise customers are answered first.
 
 ## Limits of this version
 
@@ -412,7 +478,8 @@ Polar, and if Polar can't be reached, your work isn't blocked. Enterprise custom
 - **Tested on every push:** Linux with Python 3.9 to 3.14 and Windows with Python 3.9 and 3.13, each from the
   source and again from the installed package. Also on every push: the review page in Chrome's, Firefox's and Safari's engines, real
   encrypted web services, every test inside folders named like "Dennis Brown ü 名前 (José)", and a fresh install
-  with the command above, used the way an agent app uses it, demo included. Macs, Apple silicon and Intel, run
+  with the command above, used the way an agent app uses it, demo included. And Postgres 14 to 18, directly and through a
+  connection pooler. Macs, Apple silicon and Intel, run
   the same with Python 3.13; GitHub is often short of Mac runners, so their results can come later.
 
 ## Tests

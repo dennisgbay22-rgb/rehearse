@@ -2,7 +2,8 @@
 
 The look is one request to GitHub for the latest release, made in the background so it never slows anything down. A
 failure (no internet, a proxy that refuses it) is silent and waits a day like a success. Off with
-REHEARSE_NO_UPDATE_CHECK=1, and off on CI and in GitHub Actions unless REHEARSE_UPDATE_CHECK=1.
+REHEARSE_NO_UPDATE_CHECK=1, and off on CI, in GitHub Actions and with a signed Rehearse Enterprise licence, which is for
+networks where nothing may connect to the outside by itself, unless REHEARSE_UPDATE_CHECK=1.
 """
 from __future__ import annotations
 
@@ -22,13 +23,14 @@ _YES = ("1", "true", "yes", "on")
 _memo = {}
 
 
-def enabled(environ=None):
+def enabled(environ=None, home=None):
     env = os.environ if environ is None else environ
     if env.get("REHEARSE_NO_UPDATE_CHECK", "").strip().lower() in _YES:
         return False
     if env.get("REHEARSE_UPDATE_CHECK", "").strip().lower() in _YES:
         return True
-    return not (env.get("CI") or env.get("GITHUB_ACTIONS"))
+    signed = env.get("REHEARSE_LICENSE") or env.get("REHEARSE_LICENSE_FILE") or home and os.path.exists(os.path.join(home, "licence.txt"))
+    return not (env.get("CI") or env.get("GITHUB_ACTIONS") or signed)
 
 
 def version_tuple(text):
@@ -52,7 +54,7 @@ def _read(home):
 def check(home, timeout=5):
     """Ask GitHub for the latest release, unless that was done in the last day. Never raises."""
     try:
-        if not enabled():
+        if not enabled(home=home):
             return None
         last = _read(home) or {}
         if time.time() - float(last.get("checked") or 0) < DAY:
@@ -79,7 +81,7 @@ def check(home, timeout=5):
 
 def start(home):
     """Look in the background, if it's due."""
-    if enabled():
+    if enabled(home=home):
         threading.Thread(target=check, args=(home,), daemon=True, name="rehearse-update-check").start()
 
 
@@ -97,7 +99,7 @@ def notice(home):
     if seen and now - seen[0] < 60:
         return seen[1]
     out = None
-    if enabled():
+    if enabled(home=home):
         last = _read(home) or {}
         latest = last.get("version")
         if latest and version_tuple(latest) > version_tuple(__version__):

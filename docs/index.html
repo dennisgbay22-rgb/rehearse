@@ -130,7 +130,7 @@ footer a{color:var(--muted)}
 
   <section>
     <h2>Four ideas, no magic</h2>
-    <p class="intro">Every piece is plain engineering you can read: pure Python with no dependencies, about nine thousand lines, and an end-to-end test suite.</p>
+    <p class="intro">Every piece is plain engineering you can read: pure Python with no dependencies, about ten thousand lines, and an end-to-end test suite.</p>
     <div class="ideas">
       <div class="idea"><h3>Placeholders, not fake answers</h3><p>When a result doesn't exist yet, the agent gets a placeholder like <code>rh-k3j9xq2a.url</code> and copies it like any ID. At approval the real call runs, and the real value goes in before anything that uses it is sent, escaped for SQL, URLs, JSON and email.</p></div>
       <div class="idea"><h3>The placeholders are the dependency map</h3><p>A change depends on another exactly when it contains that change's placeholder. Untick the ticket and the email that links to it unticks too. No analysis, just a text search.</p></div>
@@ -148,6 +148,8 @@ footer a{color:var(--muted)}
           <li><strong>Files changed around it show up.</strong> Rehearse notes every file in the workspace when a session starts. Any that was changed outside it is shown at review.</li>
           <li><strong>Typed tools still work.</strong> Placeholders fit integer, enum and pattern fields; the real values are checked against the tool's own schema before the call.</li>
           <li><strong>Crashes leave a record.</strong> Each change is marked underway before it happens, web requests carry an <code>Idempotency-Key</code> and emails a fixed <code>Message-ID</code>. Nothing is done twice silently.</li>
+          <li><strong>"It failed" and "it may have happened" are different answers.</strong> If a connection breaks after a request went out, you're told so. A retry carries the same <code>Idempotency-Key</code>, and Postgres is asked whether the commit went through.</li>
+          <li><strong>The security tests attack it.</strong> On every push they try to get secrets out, and to get something applied that nobody approved. <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/tests/test_security.py">Read them</a>.</li>
         </ul>
       </div>
       <div>
@@ -201,7 +203,7 @@ jobs:
 
   <section id="pricing">
     <h2>Free to try. Priced for teams.</h2>
-    <p class="intro">The local tool is free for personal use, and everything on public repositories is free. Companies need a plan. Every paid plan starts with a 7-day free trial.</p>
+    <p class="intro">The local tool is free for personal use, and everything on public repositories is free. Companies need a plan. Every paid plan starts with a 7-day free trial. You're paying for <a href="https://github.com/dennisgbay22-rgb/rehearse#more-than-an-approval-button">more than an approval button</a>.</p>
     <div class="plans">
       <div class="plan">
         <h3>Free</h3>

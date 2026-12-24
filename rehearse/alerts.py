@@ -82,9 +82,9 @@ class Alerts:
     """Listens to Rehearse's notices and tells people when they're needed."""
 
     def __init__(self, to, where, link=None, how="Run `rehearse review` on that computer.", waiting=None, quiet=None,
-                 detail=None, plan=None, log=None):
+                 detail=None, plan=None, log=None, or_else=""):
         self.to, self.where, self.link, self.how = to, where, link, how
-        self.plan, self.log = plan, log  # () -> the plan this runs on, asked when there is a first alert to send
+        self.plan, self.log, self.or_else = plan, log, or_else  # () -> the plan, asked when there is a first alert to send
         self.waiting = waiting  # () -> the changes waiting now, for the alert after a quiet minute
         self.quiet = float(quiet if quiet is not None else os.environ.get("REHEARSE_ALERT_AFTER") or 60)
         self.titles = (detail or os.environ.get("REHEARSE_ALERT_DETAIL") or "titles") != "counts"
@@ -166,7 +166,7 @@ class Alerts:
                     if not plans.includes(self.plan(), "alerts"):
                         self.to = []
                         if self.log:
-                            self.log("no alerts are sent. " + plans.missing("alerts", bool(self.link)))
+                            self.log("no alerts are sent. " + plans.missing("alerts", bool(self.link)) + self.or_else)
                     self.plan = None
                 for kind, url in self.to if a else ():
                     self._send(url, SHAPES[kind](a))

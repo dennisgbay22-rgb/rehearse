@@ -868,9 +868,13 @@ class Applying:
             except ValueError:
                 parsed = None
         if status >= 400 and status not in (u["payload"].get("accept_status") or []):
-            if status < 500 and status not in (408, 409, 425):  # those, and server errors, may still have done it
+            said = "HTTP %d: %s" % (status, text.strip()[:500])
+            if status == 408 or status >= 500 and status not in (501, 505):
+                raise Unknown("%s\nA server that breaks down like this may or may not have done it. %s" % (
+                    said, services.about_repeating(sent["url"])))
+            if status not in (409, 425):  # those can be about an earlier try that is still under way
                 u["refused"] = u.get("refused", 0) + 1
-            raise Failed("HTTP %d: %s" % (status, text.strip()[:500]))
+            raise Failed(said)
         no = services.refused(sent["url"], parsed)  # some services say no with HTTP 200
         if no:
             u["refused"] = u.get("refused", 0) + 1

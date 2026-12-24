@@ -35,6 +35,7 @@ class FakeAPI:
         self.tickets, self.by_key, self.requests = {}, {}, []
         self.balance, self.price = 100, 12
         self.card = 200  # what /pay answers a new key with
+        self.cut = 0  # how many tickets are made without an answer
         self.lock = threading.Lock()
         api = self
 
@@ -90,6 +91,15 @@ class FakeAPI:
                 self._record(body)
                 if self.path == "/fail":
                     return self._send(500, {"error": "the service is down"})
+                if self.path.startswith("/say/"):
+                    return self._send(int(self.path[5:]), {"error": "no"})
+                if self.path == "/tickets" and api.cut:  # it does what it is asked, and then the line goes dead
+                    api.cut -= 1
+                    with api.lock:
+                        t = {"id": 500 + len(api.tickets), "url": "http://example.test/t/x", "title": (body or {}).get("title")}
+                        api.tickets[str(t["id"])] = api.by_key[self.headers.get("Idempotency-Key")] = t
+                    self.close_connection = True
+                    return self.connection.shutdown(2)
                 if self.path == "/pay":  # as Stripe does it: a repeated key gets the first answer again
                     key = self.headers.get("Idempotency-Key")
                     with api.lock:
@@ -137,6 +147,7 @@ class FakeSMTP:
     def __init__(self):
         self.messages = []
         self.reject = None  # a reply such as "554 refused" to give to DATA instead of taking the message
+        self.cut = 0  # how many messages are taken without an answer
         box = self
 
         class Handler(socketserver.StreamRequestHandler):
@@ -171,6 +182,9 @@ class FakeSMTP:
                             lines.append(d)
                         mail["data"] = "".join(lines)
                         box.messages.append(dict(mail))
+                        if box.cut:
+                            box.cut -= 1
+                            return
                         mail = {"from": None, "to": [], "data": ""}
                         say("250 queued")
                     elif up == "QUIT":

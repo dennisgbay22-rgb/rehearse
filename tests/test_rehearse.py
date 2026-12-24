@@ -2,10 +2,13 @@
 database, a folder and another MCP server."""
 import json
 import os
+import shutil
 import sqlite3
 import sys
+import tempfile
 import time
 import unittest
+from unittest import mock
 
 from helpers import ROOT, RehearseCase
 
@@ -240,14 +243,54 @@ class TheWorldMovedMeanwhile(RehearseCase):
         self.assertIn("+line three", drift[0]["diff"])
 
 
+class FailedOrUnknown(RehearseCase):
+    """"It failed" and "it may have happened" are different answers, and each is only given when it is true."""
+
+    def status(self, n=1):
+        report = self.apply([n])
+        return report["stopped"]["status"] if report["stopped"] else "applied"
+
+    def test_a_clear_no_is_a_failure(self):
+        for n, code in enumerate((400, 402, 403, 404, 409, 422, 429, 501), 1):
+            self.ok("http_request", method="POST", url=self.api.url + "/say/%d" % code, body={})
+            self.assertEqual(self.status(n), "failed", code)
+        self.ok("http_request", method="POST", url="http://127.0.0.1:9/x", body={})  # nobody is there to take it
+        self.assertEqual(self.status(n + 1), "failed")
+        self.assertIn("could not be sent", self.unit(n + 1)["error"])
+
+    def test_a_server_that_breaks_down_may_have_done_it(self):
+        for n, code in enumerate((408, 500, 502, 503, 504), 1):
+            self.ok("http_request", method="POST", url=self.api.url + "/say/%d" % code, body={})
+            self.assertEqual(self.status(n), "unknown", code)
+            self.assertRegex(self.unit(n)["error"], r"HTTP %d: [\s\S]*may or may not have done it" % code)
+
+    def test_a_request_whose_answer_got_lost_is_not_done_twice(self):
+        self.api.cut = 1
+        self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={"title": "once"})
+        self.assertEqual(self.status(), "unknown")
+        self.assertIn("may or may not have happened", self.unit(1)["error"])
+        self.assertEqual(self.status(), "applied")  # the same Idempotency-Key, so the service gives the answer that got lost
+        self.assertEqual(len(self.api.tickets), 1)
+        self.assertEqual(self.unit(1)["result"]["title"], "once")
+
+    def test_an_email_whose_answer_got_lost_can_be_recognised(self):
+        self.smtp.cut = 1
+        self.ok("send_email", to="a@example.com", subject="hi", body="hello")
+        self.assertEqual(self.status(), "unknown")
+        self.assertIn("may or may not have been sent", self.unit(1)["error"])
+        self.assertEqual(self.status(), "applied")
+        ids = [next(x for x in m["data"].splitlines() if x.lower().startswith("message-id")) for m in self.smtp.messages]
+        self.assertEqual(ids, ids[:1] * 2)
+
+
 class Failures(RehearseCase):
     def test_it_stops_at_the_first_failure(self):
-        self.ok("http_request", method="POST", url=self.api.url + "/fail", body={})
+        self.ok("http_request", method="POST", url=self.api.url + "/say/403", body={})
         self.ok("send_email", to="a@example.com", subject="x", body="y")
         report = self.apply()
         self.assertEqual(report["applied"], [])
         self.assertEqual(report["stopped"]["status"], "failed")
-        self.assertIn("HTTP 500", report["stopped"]["error"])
+        self.assertIn("HTTP 403", report["stopped"]["error"])
         self.assertEqual(report["not_applied"], ["u2"])
         self.assertEqual(self.smtp.messages, [])
         self.assertEqual(self.unit(2)["status"], "staged")
@@ -509,6 +552,21 @@ class UpdateSettings(unittest.TestCase):
         self.assertFalse(updates.enabled({"GITHUB_ACTIONS": "true"}))
         self.assertTrue(updates.enabled({"CI": "true", "REHEARSE_UPDATE_CHECK": "1"}))
         self.assertFalse(updates.enabled({"REHEARSE_UPDATE_CHECK": "1", "REHEARSE_NO_UPDATE_CHECK": "yes"}))
+        for signed in ({"REHEARSE_LICENSE": "RHL1.x.y"}, {"REHEARSE_LICENSE_FILE": "/etc/rehearse.licence"}):
+            self.assertFalse(updates.enabled(signed))  # it promises no connection of Rehearse's own
+            self.assertTrue(updates.enabled(dict(signed, REHEARSE_UPDATE_CHECK="1")))
+        home = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, home, True)
+        self.assertTrue(updates.enabled({}, home))
+        with open(os.path.join(home, "licence.txt"), "w") as f:  # where `rehearse licence install` puts it
+            f.write("RHL1.x.y")
+        self.assertFalse(updates.enabled({}, home))
+        with mock.patch.dict(os.environ), mock.patch("rehearse.core.fetch") as asked:
+            for k in ("CI", "GITHUB_ACTIONS", "REHEARSE_NO_UPDATE_CHECK"):
+                os.environ.pop(k, None)
+            self.assertIsNone(updates.check(home))
+            self.assertIsNone(updates.notice(home))
+        asked.assert_not_called()
         self.assertGreater(updates.version_tuple("v0.3.10"), updates.version_tuple("0.3.9"))
         self.assertEqual(updates.version_tuple("1.2"), (1, 2, 0))
         self.assertEqual(updates.how_to_upgrade("/Users/ada/.local/pipx/venvs/rehearse"), "pipx upgrade rehearse")

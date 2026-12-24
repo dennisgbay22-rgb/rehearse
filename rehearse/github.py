@@ -2148,7 +2148,8 @@ def main(mode, env=None):
     if not ctx.repo or not ctx.token:
         print("rehearse github %s runs inside GitHub Actions (GITHUB_REPOSITORY and GITHUB_TOKEN are needed)" % mode)
         return 2
-    tell = alerts.start(where=ctx.repo, plan=lambda: licence(ctx, ctx.private)[0], log=ctx.say)
+    tell = alerts.start(where=ctx.repo, plan=lambda: licence(ctx, ctx.private)[0], log=ctx.say,
+                        or_else=" If you have it, give this step your key too, in `license-key`.")
     try:
         if mode == "publish":
             return publish(ctx)

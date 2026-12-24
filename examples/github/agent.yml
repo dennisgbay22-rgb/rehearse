@@ -35,3 +35,7 @@ jobs:
         uses: dennisgbay22-rgb/rehearse@v0
         with:
           mode: publish
+          # Only for alerts on a private repository (Team plan), to say when changes are waiting:
+          # license-key: ${{ secrets.REHEARSE_LICENSE_KEY }}
+        # env:
+        #   REHEARSE_SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}

@@ -1,6 +1,9 @@
 <!doctype html>
 <html lang="en">
 <head>
+<link rel="icon" type="image/svg+xml" href="assets/mark-on-light.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Rehearse: let AI agents do the work, and approve it before it's real</title>
@@ -24,7 +27,7 @@ a{color:var(--ref)}
 :focus-visible{outline:2px solid var(--ref);outline-offset:3px}
 .wrap{max-width:1060px;margin:0 auto;padding:0 28px}
 nav{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:22px 0;flex-wrap:wrap}
-.brand{font:600 21px/1 var(--serif);color:var(--ink);text-decoration:none;display:flex;align-items:center;gap:10px}
+.brand{font:600 22px/1 var(--serif);color:var(--ink);text-decoration:none;display:flex;align-items:center;gap:10px}
 .cue{width:11px;height:11px;border-radius:50%;background:var(--go);box-shadow:0 0 0 3px rgba(19,115,71,.16);display:inline-block}
 nav .links{display:flex;gap:20px;font-size:15px;flex-wrap:wrap}
 nav .links a{color:var(--ink);text-decoration:none}
@@ -90,7 +93,7 @@ footer a{color:var(--muted)}
 <body>
 <div class="wrap">
   <nav>
-    <a class="brand" href="./"><span class="cue" aria-hidden="true"></span>Rehearse</a>
+    <a class="brand" href="./"><img src="assets/mark-on-light.svg" width="26" height="26" alt="" aria-hidden="true">Rehearse</a>
     <div class="links">
       <a href="demo.html">Live demo</a>
       <a href="#github">GitHub</a>
@@ -127,7 +130,7 @@ footer a{color:var(--muted)}
 
   <section>
     <h2>Four ideas, no magic</h2>
-    <p class="intro">Every piece is plain engineering you can read: pure Python with no dependencies, about five thousand lines, and an end-to-end test suite.</p>
+    <p class="intro">Every piece is plain engineering you can read: pure Python with no dependencies, about ten thousand lines, and an end-to-end test suite.</p>
     <div class="ideas">
       <div class="idea"><h3>Placeholders, not fake answers</h3><p>When a result doesn't exist yet, the agent gets a placeholder like <code>rh-k3j9xq2a.url</code> and copies it like any ID. At approval the real call runs, and the real value goes in before anything that uses it is sent, escaped for SQL, URLs, JSON and email.</p></div>
       <div class="idea"><h3>The placeholders are the dependency map</h3><p>A change depends on another exactly when it contains that change's placeholder. Untick the ticket and the email that links to it unticks too. No analysis, just a text search.</p></div>
@@ -141,15 +144,17 @@ footer a{color:var(--muted)}
       <div>
         <h2>Safe by default, not by promise</h2>
         <ul class="steps">
-          <li><strong>Secrets only go where they belong.</strong> The agent writes <code>${secret:STRIPE_KEY}</code>; Rehearse sends the value only to the hosts that key is bound to. The agent never sees it, and it's never stored.</li>
-          <li><strong>Bypasses aren't silent.</strong> Rehearse notes every file in the workspace when a session starts. Anything changed around it is shown at review.</li>
+          <li><strong>Secrets only go where they belong.</strong> The agent writes <code>${secret:STRIPE_KEY}</code>; Rehearse sends the value only to the hosts that key is bound to, and never along a redirect to another site. The agent never sees it, and it's never stored.</li>
+          <li><strong>Files changed around it show up.</strong> Rehearse notes every file in the workspace when a session starts. Any that was changed outside it is shown at review.</li>
           <li><strong>Typed tools still work.</strong> Placeholders fit integer, enum and pattern fields; the real values are checked against the tool's own schema before the call.</li>
           <li><strong>Crashes leave a record.</strong> Each change is marked underway before it happens, web requests carry an <code>Idempotency-Key</code> and emails a fixed <code>Message-ID</code>. Nothing is done twice silently.</li>
+          <li><strong>"It failed" and "it may have happened" are different answers.</strong> If a connection breaks after a request went out, you're told so. A retry carries the same <code>Idempotency-Key</code>, and Postgres is asked whether the commit went through.</li>
+          <li><strong>The security tests attack it.</strong> On every push they try to get secrets out, and to get something applied that nobody approved. <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/tests/test_security.py">Read them</a>.</li>
         </ul>
       </div>
       <div>
         <pre><span class="c"># Claude Code: install, add, done</span>
-pipx install git+https://github.com/dennisgbay22-rgb/rehearse
+pipx install git+https://github.com/dennisgbay22-rgb/rehearse@v0
 rehearse setup claude-code
 
 <span class="c"># Claude Desktop or Cursor</span>
@@ -169,7 +174,7 @@ rehearse demo</pre>
         <h2>On GitHub, the pull request is the review</h2>
         <p>Run your agent in GitHub Actions with Rehearse as its tool server, and its changeset lands on the pull request: a diagram of what depends on what, a box for every change, every diff, SQL statement, request and email. Untick a box and what uses it unticks too.</p>
         <p>Approve with a comment, <code>/rehearse apply</code>, from anywhere, including the GitHub mobile app. It runs inside your own GitHub Actions with your own secrets, so there's no server, and your keys never leave your account. The receipt stays in the pull request's history.</p>
-        <p>On the Team plan, approval policies set how many people must approve each kind of change, and who may. Policies are read from the base branch, so a pull request can't loosen its own rules.</p>
+        <p>On the Team plan, approval policies set how many people must approve each kind of change, and who may: people, GitHub teams, and the code owners of the files it touches. Policies are read from the base branch, so a pull request can't loosen its own rules. <code>/rehearse undo 2</code> takes back what has happened, where that's possible.</p>
       </div>
       <div>
         <pre><span class="c"># .github/workflows/rehearse.yml</span>
@@ -177,6 +182,9 @@ rehearse demo</pre>
 on:
   issue_comment:
     types: [created, edited]
+concurrency:
+  group: rehearse-${{ github.event.issue.number }}
+  queue: max
 jobs:
   rehearse:
     runs-on: ubuntu-latest
@@ -195,15 +203,16 @@ jobs:
 
   <section id="pricing">
     <h2>Free to try. Priced for teams.</h2>
-    <p class="intro">Everything local is free for personal use, and everything on public repositories is free. Companies need a plan. Both plans start with a 7-day free trial.</p>
+    <p class="intro">The local tool is free for personal use, and everything on public repositories is free. Companies need a plan. Every paid plan starts with a 7-day free trial. You're paying for <a href="https://github.com/dennisgbay22-rgb/rehearse#more-than-an-approval-button">more than an approval button</a>.</p>
     <div class="plans">
       <div class="plan">
         <h3>Free</h3>
         <div class="price">$0</div>
         <ul>
-          <li>The full local tool and review page</li>
-          <li>Unlimited rehearsals</li>
-          <li>GitHub on public repositories</li>
+          <li>The local tool and review page, with unlimited rehearsals</li>
+          <li>Files of any kind, conditions, and "what if"</li>
+          <li>Requests checked against an API's own description</li>
+          <li>GitHub on public repositories, with every GitHub feature</li>
           <li>Personal and noncommercial use</li>
         </ul>
         <a class="btn quiet" href="https://github.com/dennisgbay22-rgb/rehearse#try-it-in-two-minutes">Install</a>
@@ -214,47 +223,56 @@ jobs:
         <ul>
           <li>Up to 5 people</li>
           <li>GitHub on private repositories</li>
-          <li>Approvals from the GitHub mobile app</li>
-          <li>Receipts in every pull request</li>
+          <li>Approvals from the GitHub mobile app, and receipts in every pull request</li>
+          <li>A check you can require before merging, and apply on merge</li>
+          <li>Postgres, your own server or a hosted one</li>
+          <li>Budgets across agents, such as 20 emails a day</li>
           <li>Commercial use of the local tool</li>
         </ul>
         <a class="btn go" href="https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4">Start the free trial</a>
       </div>
       <div class="plan featured">
         <h3>Team</h3>
-        <div class="price">$199<span> a month</span></div>
+        <div class="price">$299<span> a month</span></div>
         <ul>
           <li>Your whole company, any number of people and repositories</li>
           <li>Everything in Pro</li>
-          <li>Approval policies: how many approvers for each kind of change, and who</li>
-          <li>Budgets across agents</li>
+          <li>Approval policies: how many approvers for each kind of change, with your GitHub teams and code owners</li>
+          <li>Undo: take back what has happened</li>
+          <li>Alerts in Slack, Microsoft Teams or any webhook</li>
           <li>Priority support</li>
         </ul>
         <a class="btn go" href="https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj">Start the free trial</a>
       </div>
-      <div class="plan">
+      <div class="plan" id="enterprise">
         <h3>Enterprise</h3>
-        <div class="price">Let's talk</div>
+        <div class="price">From $1,500<span> a month</span></div>
         <ul>
-          <li>Self-hosted runners inside your network</li>
-          <li>Custom adapters for your systems</li>
+          <li>Everything in Team</li>
+          <li>Sign-in with your identity provider (SSO), team review over HTTPS</li>
+          <li>Audit trail for your SIEM: Splunk, Datadog, Elastic, syslog and CEF</li>
+          <li>Runs inside your network, with licences that work offline</li>
           <li>Support terms that fit your company</li>
         </ul>
-        <a class="btn quiet" href="mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise">Write to us</a>
+        <p class="small" style="margin:0 0 16px">The trial goes on to $1,500 a month unless you cancel within 7 days. For a call first, or other terms, <a href="mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise">write to us</a>.</p>
+        <a class="btn go" href="https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE">Start the free trial</a>
       </div>
     </div>
-    <p class="small" style="margin-top:16px">Prices in US dollars. Cancel any time from the customer portal; the trial is free if you cancel within 7 days.</p>
+    <p class="small" style="margin-top:16px">Prices in US dollars. A trial needs a card. It costs nothing if you cancel within 7 days, and otherwise the plan's price is charged when they end. Cancel any time from the customer portal.</p>
   </section>
 
   <section>
     <h2>Questions</h2>
     <details><summary>Does the agent know it's in a rehearsal?</summary><p>Yes, and that's the point. Its tools say what is staged, and it gets honest placeholders instead of invented answers. Nothing depends on fooling it, which is why the whole thing is small and predictable.</p></details>
-    <details><summary>What can Rehearse stage?</summary><p>Text files in a workspace, SQLite databases, web requests that change something (POST, PUT, PATCH, DELETE), email, and the write tools of any MCP server you put it in front of. Reads always happen for real.</p></details>
+    <details><summary>What can Rehearse stage?</summary><p>Files of any kind in a workspace, SQLite and Postgres databases, web requests that change something (POST, PUT, PATCH, DELETE), email, and the write tools of any MCP server you put it in front of. Reads always happen for real.</p></details>
     <details><summary>What if something changes while I'm reviewing?</summary><p>At approval, Rehearse checks every file, replays every database statement and reads again everything the agent read. If anything really changed, nothing happens and you see exactly what moved. You can still apply anyway.</p></details>
     <details><summary>What if the agent needs a real result to decide what to do?</summary><p>It can attach a condition to a change, such as "only if the refund is over $100", which is checked with real values at approval. If it truly needs the value now, it asks you to apply one change early, and continues with the real result.</p></details>
-    <details><summary>Can the agent go around Rehearse?</summary><p>Only through tools Rehearse doesn't control. <code>rehearse setup claude-code</code> switches off Claude Code's own file and shell tools for the project, and Rehearse shows any file changed outside it at review, so a bypass is never silent.</p></details>
+    <details><summary>Can I take something back after I approved it?</summary><p>Often, with the Team plan. Rehearse knows how to undo the usual actions on Stripe, Slack, GitHub, Notion, HubSpot, Asana, Trello, Google Calendar, Jira, Zendesk and Twilio, and the agent can say how for other services. You see before you approve what can be undone. A sent email can't be.</p></details>
+    <details><summary>Can the agent go around Rehearse?</summary><p>Only through tools Rehearse doesn't control. <code>rehearse setup claude-code</code> switches off Claude Code's own file and shell tools for the project, and Rehearse shows any file in the workspace that was changed outside it. It can't see what other tools do elsewhere, so give the agent no others.</p></details>
+    <details><summary>Is Rehearse a sandbox?</summary><p>No, and it works with the one you have. Your container, virtual machine or CI runner decides what an agent can reach. With Rehearse, your people decide what it may change, each change happens once, and there is a record of who said yes. With Enterprise, that record goes to your SIEM.</p></details>
     <details><summary>Where do my keys and data go?</summary><p>Nowhere new. Locally, everything stays on your computer. On GitHub, everything runs in your own Actions with your own secrets. Licence keys are checked with Polar, the payment provider, and if Polar can't be reached your work isn't blocked.</p></details>
-    <details><summary>Postgres?</summary><p>Not in this version; SQLite is. Postgres is next on the list.</p></details>
+    <details><summary>Postgres?</summary><p>Yes, with every paid plan, and free on public repositories: your own server or a hosted one, with nothing else to install. The agent's writes are rehearsed in transactions that are always rolled back, new ids stay placeholders until they are real, and everything you approve is applied in one checked transaction. SQLite is free.</p></details>
+    <details><summary>Can it run inside our own network?</summary><p>Yes. Rehearse runs where your agents run, with no Rehearse cloud service. Rehearse Enterprise adds sign-in with your identity provider, an audit trail for your SIEM, and signed licences that work with no internet access at all.</p></details>
   </section>
 
   <footer>

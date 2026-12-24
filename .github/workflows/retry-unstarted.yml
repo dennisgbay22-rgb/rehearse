@@ -1,0 +1,41 @@
+# GitHub sometimes cancels a Mac job after about 15 minutes in its queue without ever starting it ("The job was
+# not acquired by Runner of type hosted"). When that is the only reason a run didn't pass, ask again, up to three
+# more times. A job that started and failed is never retried, and neither is one a person cancelled.
+name: retry jobs GitHub never started
+on:
+  workflow_run:
+    workflows: ["tests on macOS"]
+    types: [completed]
+permissions:
+  actions: write
+  checks: read
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ask again for jobs that never got a machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '.jobs')
+          ran_and_failed=$(echo "$jobs" | jq '[.[] | select(.conclusion != "success" and .conclusion != "skipped"
+            and ((.steps | length) > 0 or (.runner_name // "") != ""))] | length')
+          never_started=0
+          for id in $(echo "$jobs" | jq -r '.[] | select(.conclusion == "cancelled" and (.steps | length) == 0
+              and (.runner_name // "") == "") | .id'); do
+            if gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message' | grep -c "not acquired" > /dev/null; then
+              never_started=$((never_started + 1))
+            else
+              echo "job $id was cancelled some other way: leaving the run alone"; exit 0
+            fi
+          done
+          echo "never started: $never_started, ran and failed: $ran_and_failed"
+          if [ "$ran_and_failed" = "0" ] && [ "$never_started" != "0" ]; then
+            gh api -X POST "repos/$REPO/actions/runs/$RUN/rerun-failed-jobs"
+            echo "asked again"
+          fi

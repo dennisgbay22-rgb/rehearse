@@ -2,7 +2,6 @@
 import asyncio
 import io
 import os
-import sys
 
 from PIL import Image
 from playwright.async_api import async_playwright

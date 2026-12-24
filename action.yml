@@ -1,5 +1,5 @@
-name: Rehearse for AI agents
-description: Review everything an AI agent wants to do on the pull request, then apply exactly what you approve, once.
+name: 'Rehearse: Approve AI Agent Changes'
+description: "Your AI agent's changes become one checklist on the pull request. Approve with /rehearse apply: real, in order, exactly once."
 author: Dennis Norman Brown
 branding:
   icon: check-square
@@ -22,11 +22,23 @@ inputs:
     required: false
     default: ""
   apply-on:
-    description: "When to apply: comment (/rehearse apply), or comment,review to apply on an approving review too."
+    description: "When to apply: comment (/rehearse apply). Add review to apply on an approving review too, or merge to apply once the pull request is merged."
     required: false
     default: comment
   session:
     description: For publish, the Rehearse session folder to post (default the latest with changes waiting).
+    required: false
+    default: ""
+  org-token:
+    description: "Only when approvers or CODEOWNERS name teams: a token that may read the organization's members (the run's own token can't)."
+    required: false
+    default: ""
+  database:
+    description: "A database URL for the sql tool, with its password, such as postgres://... from a secret."
+    required: false
+    default: ""
+  enterprise-path:
+    description: Folder holding the Rehearse Enterprise package (your checkout of it), for SSO, the audit trail and offline licences.
     required: false
     default: ""
 runs:
@@ -39,9 +51,14 @@ runs:
         REHEARSE_LICENSE_KEY: ${{ inputs.license-key }}
         REHEARSE_SECRETS: ${{ inputs.secrets }}
         REHEARSE_APPLY_ON: ${{ inputs.apply-on }}
+        REHEARSE_ORG_TOKEN: ${{ inputs.org-token }}
         REHEARSE_SESSION: ${{ inputs.session }}
         REHEARSE_MODE: ${{ inputs.mode }}
-        PYTHONPATH: ${{ github.action_path }}
+        REHEARSE_DATABASE: ${{ inputs.database }}
+        REHEARSE_ENTERPRISE_PATH: ${{ inputs.enterprise-path }}
+        ACTION_PATH: ${{ github.action_path }}
       run: |
         PY=python3; command -v python3 >/dev/null 2>&1 || PY=python
+        SEP=":"; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) SEP=";";; esac
+        export PYTHONPATH="$ACTION_PATH${REHEARSE_ENTERPRISE_PATH:+$SEP$REHEARSE_ENTERPRISE_PATH}"
         "$PY" -m rehearse github "$REHEARSE_MODE"

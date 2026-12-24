@@ -1,4 +1,5 @@
 """Local stand-ins for the outside world: a web API, a mail server, and a running Rehearse to drive over MCP."""
+import hashlib
 import json
 import os
 import shutil
@@ -10,13 +11,16 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+os.environ["REHEARSE_NO_UPDATE_CHECK"] = "1"  # tests never ask GitHub for releases; UpdateNotice uses a stand-in
 
+from rehearse.core import NoLookupHTTPServer  # noqa: E402
 from rehearse.mcpclient import MCPClient, result_text  # noqa: E402
 
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -27,8 +31,11 @@ class FakeAPI:
     rotating token line, and an endpoint that always fails."""
 
     def __init__(self):
+        self.release = "v9.9.9"
         self.tickets, self.by_key, self.requests = {}, {}, []
         self.balance, self.price = 100, 12
+        self.card = 200  # what /pay answers a new key with
+        self.cut = 0  # how many tickets are made without an answer
         self.lock = threading.Lock()
         api = self
 
@@ -43,6 +50,7 @@ class FakeAPI:
                 self.send_header("Content-Length", str(len(data)))
                 if location:
                     self.send_header("Location", location)
+                    self.send_header("X-Shop-Request-Id", "req_" + location.rsplit("/", 1)[1])
                 self.end_headers()
                 self.wfile.write(data)
 
@@ -56,6 +64,14 @@ class FakeAPI:
                 if self.path == "/status":
                     return self._send(200, {"balance": api.balance, "server_time": time.time(),
                                             "request_id": str(uuid.uuid4())})
+                if self.path == "/releases/latest":  # GitHub's answer about the newest release
+                    return self._send(200, {"tag_name": api.release,
+                                            "html_url": "https://github.com/dennisgbay22-rgb/rehearse/releases/tag/"
+                                                        + api.release})
+                if self.path == "/clock":  # a clock that ticks once a second, as many services' are
+                    return self._send(200, {"balance": api.balance, "now": int(time.time())})
+                if self.path.startswith("/away?to="):  # an open redirect
+                    return self._send(302, {}, location=urllib.parse.unquote(self.path.split("=", 1)[1]))
                 if self.path == "/echo":
                     return self._send(200, {"headers": dict(self.headers)})
                 if self.path == "/page":
@@ -75,6 +91,20 @@ class FakeAPI:
                 self._record(body)
                 if self.path == "/fail":
                     return self._send(500, {"error": "the service is down"})
+                if self.path.startswith("/say/"):
+                    return self._send(int(self.path[5:]), {"error": "no"})
+                if self.path == "/tickets" and api.cut:  # it does what it is asked, and then the line goes dead
+                    api.cut -= 1
+                    with api.lock:
+                        t = {"id": 500 + len(api.tickets), "url": "http://example.test/t/x", "title": (body or {}).get("title")}
+                        api.tickets[str(t["id"])] = api.by_key[self.headers.get("Idempotency-Key")] = t
+                    self.close_connection = True
+                    return self.connection.shutdown(2)
+                if self.path == "/pay":  # as Stripe does it: a repeated key gets the first answer again
+                    key = self.headers.get("Idempotency-Key")
+                    with api.lock:
+                        code = api.by_key.setdefault(key, api.card)
+                    return self._send(code, {"id": "ch_1"} if code == 200 else {"error": "card problem %d" % code})
                 if self.path == "/tickets":
                     key = self.headers.get("Idempotency-Key")
                     with api.lock:
@@ -88,7 +118,17 @@ class FakeAPI:
                     return self._send(201, t, location="/tickets/" + n)
                 return self._send(404, {"error": "not found"})
 
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+            def do_DELETE(self):
+                self._record()
+                n = self.path.rsplit("/", 1)[1]
+                if self.path.startswith("/tickets/") and n in api.tickets:
+                    if api.tickets[n].get("title") == "locked":
+                        return self._send(409, {"error": "this ticket is locked"})
+                    del api.tickets[n]
+                    return self._send(200, {"deleted": True})
+                return self._send(404, {"error": "no such ticket"})
+
+        self.httpd = NoLookupHTTPServer(("127.0.0.1", 0), Handler)
         self.httpd.daemon_threads = True
         self.url = "http://127.0.0.1:%d" % self.httpd.server_address[1]
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
@@ -106,6 +146,8 @@ class FakeSMTP:
 
     def __init__(self):
         self.messages = []
+        self.reject = None  # a reply such as "554 refused" to give to DATA instead of taking the message
+        self.cut = 0  # how many messages are taken without an answer
         box = self
 
         class Handler(socketserver.StreamRequestHandler):
@@ -128,6 +170,8 @@ class FakeSMTP:
                     elif up.startswith("RCPT TO"):
                         mail["to"].append(cmd.split(":", 1)[1].strip().strip("<>"))
                         say("250 ok")
+                    elif up == "DATA" and box.reject:
+                        say(box.reject)
                     elif up == "DATA":
                         say("354 go on")
                         lines = []
@@ -138,6 +182,9 @@ class FakeSMTP:
                             lines.append(d)
                         mail["data"] = "".join(lines)
                         box.messages.append(dict(mail))
+                        if box.cut:
+                            box.cut -= 1
+                            return
                         mail = {"from": None, "to": [], "data": ""}
                         say("250 queued")
                     elif up == "QUIT":
@@ -160,12 +207,13 @@ class RehearseCase(unittest.TestCase):
     """Each test gets a fresh world and a Rehearse running as a real MCP server in front of it."""
 
     budget = []
+    plan = "team"  # what this computer has, as if `rehearse key` had saved a key
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="rehearse-test-")
         self.ws = os.path.join(self.tmp, "ws")
         os.makedirs(self.ws)
-        with open(os.path.join(self.ws, "notes.txt"), "w") as f:
+        with open(os.path.join(self.ws, "notes.txt"), "w", newline="\n", encoding="utf-8") as f:
             f.write("line one\nline two\n")
         self.db = os.path.join(self.ws, "shop.db")
         conn = sqlite3.connect(self.db)
@@ -186,8 +234,20 @@ class RehearseCase(unittest.TestCase):
             "REHEARSE_SMTP_SECURITY": "none", "REHEARSE_SMTP_FROM": "Agent <agent@example.com>",
             "FAKE_UPSTREAM_LOG": self.uplog, "FAKE_UPSTREAM_STATE": os.path.join(self.tmp, "upstream.json")})
         self.env.pop("REHEARSE_EMAIL_DIR", None)
+        self.env.pop("PYTHONUNBUFFERED", None)  # behave as agent apps and CI do
+        self.env.update(self.more_env())
         self.client = None
+        if self.plan != "free":
+            os.makedirs(self.home, exist_ok=True)
+            with open(os.path.join(self.home, "key.json"), "w", encoding="utf-8") as f:
+                json.dump({"key": "TEST", "mark": hashlib.sha256(b"rehearse key TEST").hexdigest()[:16], "plan": self.plan, "checked": time.time()}, f)
+        for k in ("REHEARSE_LICENSE_KEY", "REHEARSE_LICENSE", "REHEARSE_LICENSE_FILE"):
+            self.env.pop(k, None)
         self.start()
+
+    def more_env(self):
+        """Extra environment for the Rehearse under test (the stand-in services exist by now)."""
+        return {}
 
     def start(self, extra=()):
         cmd = [sys.executable, "-m", "rehearse", "serve", "--workspace", self.ws, "--sqlite", self.db]
@@ -199,7 +259,7 @@ class RehearseCase(unittest.TestCase):
         self.client.start()
         for _ in range(100):
             try:
-                with open(os.path.join(self.home, "current.json")) as f:
+                with open(os.path.join(self.home, "current.json"), encoding="utf-8") as f:
                     self.info = json.load(f)
                 if self.info["pid"] == self.client.proc.pid:
                     return
@@ -270,7 +330,7 @@ class RehearseCase(unittest.TestCase):
 
     def upstream_calls(self, name=None):
         try:
-            with open(self.uplog) as f:
+            with open(self.uplog, encoding="utf-8") as f:
                 calls = [json.loads(x) for x in f]
         except OSError:
             return []

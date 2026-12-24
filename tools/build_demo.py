@@ -1,6 +1,6 @@
 """Build docs/demo.html: the real review page, running on recorded data in the browser (no server)."""
-import json
 import os
+import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 page = open(os.path.join(ROOT, "rehearse", "page.html"), encoding="utf-8").read()
@@ -110,10 +110,14 @@ document.addEventListener("DOMContentLoaded", () => {
 </script>
 """ % data
 
+page = re.sub(r'<link rel="icon" href="data:[^"]*">\n', "", page, count=1)  # the site has its own icons
 html = page.replace("<title>Rehearse: review the changes</title>",
                     "<title>Rehearse live demo: review what an AI agent wants to do</title>\n"
                     "<meta name=\"description\" content=\"Try Rehearse in your browser: an AI agent's changes staged "
-                    "as one changeset you approve.\">")
+                    "as one changeset you approve.\">\n"
+                    "<link rel=\"icon\" type=\"image/svg+xml\" href=\"assets/mark-on-light.svg\">\n"
+                    "<link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"assets/favicon-32.png\">\n"
+                    "<link rel=\"apple-touch-icon\" href=\"assets/apple-touch-icon.png\">")
 html = html.replace("</style>", STYLE + "</style>", 1)
 html = html.replace("<body>\n", "<body>\n" + BAR, 1)
 html = html.replace("<script>\n\"use strict\";\nconst KEY", SIM + "<script>\n\"use strict\";\nconst KEY", 1)

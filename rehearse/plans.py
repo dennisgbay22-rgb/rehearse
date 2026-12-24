@@ -1,0 +1,176 @@
+"""Which plan has which feature, and which plan this computer or workflow has.
+
+Everything it takes to hold an agent's work until a person approves it is free. These come with a paid plan:
+
+    budgets    Pro and up    one budget that every agent shares
+    postgres   Pro and up    Postgres behind the sql tool
+    undo       Team and up   taking back what has happened
+    alerts     Team and up   Slack, Microsoft Teams and webhooks
+    policies   Team and up   approval rules, GitHub teams and code owners
+
+On GitHub the key is the workflow's `license-key`; public repositories have all of these for free. On a computer it's
+the key given to `rehearse key`, or REHEARSE_LICENSE_KEY. It is checked with Polar at most once a day, and trouble in
+reaching Polar never takes anything away.
+"""
+from __future__ import annotations
+
+import importlib
+import json
+import os
+import threading
+import time
+import types
+
+from .core import atomic_write, sha
+
+ORDER = ("free", "pro", "team", "enterprise")
+NEEDS = {"budgets": "pro", "postgres": "pro", "undo": "team", "alerts": "team", "policies": "team"}
+NAMES = {"budgets": "A budget that every agent shares comes", "postgres": "Postgres comes", "undo": "Undo comes",
+         "alerts": "Alerts come", "policies": "Approval rules come"}
+DAY = 24 * 60 * 60
+_looking = set()
+_lent = []
+
+
+class NotIncluded(Exception):
+    """A feature that this plan doesn't have. The text says which plan does, and how to get it."""
+
+
+def includes(plan, feature):
+    """Whether a plan has a feature. "public" is a public repository; "unverified" is a key that couldn't be checked."""
+    return plan in ("public", "unverified") or ORDER.index(plan or "free") >= ORDER.index(NEEDS[feature])
+
+
+def offer(feature):
+    """The plan a feature comes with, and where to get it."""
+    from .github import CHECKOUT, SITE
+    return {"plan": NEEDS[feature].capitalize(), "url": CHECKOUT.get(NEEDS[feature]) or SITE}
+
+
+def missing(feature, on_github=False, in_a_run=False):
+    it = offer(feature)
+    return "%s with the %s plan. Start its 7-day free trial at %s%s" % (
+        NAMES[feature], it["plan"], it["url"], "." if on_github else ", then give this step your key in its env: REHEARSE_LICENSE_KEY: ${{ "
+        "secrets.REHEARSE_LICENSE_KEY }}" if in_a_run else ", then run `rehearse key` with the key you get.")
+
+
+def require(plan, feature, on_github=False):
+    if not includes(plan, feature):
+        raise NotIncluded(missing(feature, on_github))
+
+
+def public_run(environ=None):
+    """Whether this is a GitHub Actions run (None if it isn't) of a public repository, which has everything for free."""
+    from .github import Context, GitHubError
+    env = os.environ if environ is None else environ
+    if env.get("GITHUB_ACTIONS") != "true" or not env.get("GITHUB_REPOSITORY"):
+        return None
+    try:
+        return not Context(env).private
+    except (GitHubError, OSError, ValueError):
+        return False
+
+
+# this computer
+
+def _path(home):
+    return os.path.join(home, "key.json")
+
+
+def _read(home):
+    try:
+        with open(_path(home), "rb") as f:
+            found = json.loads(f.read().decode("utf-8"))
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write(home, found):
+    os.makedirs(home, mode=0o700, exist_ok=True)
+    atomic_write(_path(home), json.dumps(found).encode("utf-8"))  # only this user may read it
+
+
+def _enterprise():
+    """Whether Rehearse Enterprise is here, with a licence it accepts."""
+    from . import plugins
+    if plugins.ENTERPRISE not in plugins.load().names:
+        return False
+    check = importlib.import_module(plugins.ENTERPRISE + ".licence")
+    try:
+        found = check.current()
+        if found is not None:
+            check.require(found.features[0])
+        return found is not None
+    except check.LicenceError:
+        return False
+
+
+def look_up(key, environ=None):
+    """The plan a key belongs to: "pro", "team", "enterprise", None when it isn't valid, "unverified" when nobody knows."""
+    from .github import licence
+    return licence(types.SimpleNamespace(env=os.environ if environ is None else environ, license_key=key), True)[0]
+
+
+def current(home, wait=True):
+    """This computer's plan. With wait=False it never waits for the network: a key that hasn't been checked yet counts, and
+    is checked in the background."""
+    if _enterprise():
+        return "enterprise"
+    saved = _read(home)
+    key = (os.environ.get("REHEARSE_LICENSE_KEY") or "").strip() or saved.get("key") or ""
+    if not key:
+        return "free"
+    mark = sha("rehearse key " + key)[:16]
+    known = saved.get("plan") if saved.get("mark") == mark else None
+    if known and time.time() - float(saved.get("checked") or 0) < DAY:
+        return known
+    if not wait:
+        if home not in _looking:
+            _looking.add(home)
+            threading.Thread(target=current, args=(home,), daemon=True, name="rehearse-key").start()
+        return known or "unverified"
+    try:
+        plan = look_up(key)
+        if plan == "unverified":
+            return known or plan
+        saved.update(mark=mark, plan=plan or "free", checked=time.time())
+        _write(home, saved)
+        return plan or "free"
+    except OSError:
+        return known or "unverified"
+    finally:
+        _looking.discard(home)
+
+
+def keep(home, key):
+    """Save a key for this computer. Returns its plan, or None if Polar says that it isn't valid."""
+    plan = look_up(key)
+    if plan:
+        _take_back()
+        _write(home, {"key": key, "mark": sha("rehearse key " + key)[:16], "plan": plan, "checked": time.time() if plan != "unverified" else 0})
+    return plan
+
+
+def use_saved(home):
+    """Lend this process's environment the key saved with `rehearse key`: Rehearse Enterprise looks for it there."""
+    _take_back()
+    key = _read(home).get("key")
+    if key and not (os.environ.get("REHEARSE_LICENSE_KEY") or "").strip():
+        os.environ["REHEARSE_LICENSE_KEY"] = key
+        _lent.append(key)
+
+
+def _take_back():
+    if _lent and os.environ.get("REHEARSE_LICENSE_KEY") == _lent[0]:
+        del os.environ["REHEARSE_LICENSE_KEY"]
+    _lent.clear()
+
+
+def forget(home):
+    _take_back()
+    try:
+        os.unlink(_path(home))
+        return True
+    except FileNotFoundError:
+        return False

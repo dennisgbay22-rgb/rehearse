@@ -20,6 +20,7 @@ import difflib
 import email.utils
 import json
 import os
+import re
 import smtplib
 import socket
 import sqlite3
@@ -29,13 +30,20 @@ import time
 import urllib.error
 from email.message import EmailMessage
 
+from . import budgets, events, services
 from .conditions import ConditionError, evaluate as evaluate_condition
-from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, MASK, PENDING, SECRET_HEADERS, SKIPPED, UNKNOWN,
-                   SecretError, Unresolved, as_text, atomic_write, fetch, fill_email, fill_request, fill_secrets,
-                   fill_sql, mask_secrets, read_rows, refs_in, sha, split_ref, sqlite_authorizer, sqlite_ro,
-                   substitute)
+from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, MASK, PENDING, SKIPPED, UNKNOWN, NoAnswer, as_text,
+                   atomic_write, fetch, file_hash, fill_email, fill_request, fill_secrets, fill_sql, mask_secrets,
+                   read_rows, refs_in, SecretError, sha, split_ref, sqlite_authorizer, sqlite_ro, substitute, text_in,
+                   tls_context, Unresolved, visible, within)
 from .mcpclient import UpstreamError, result_text, result_value
 from .schema import validate
+from .undoing import keepable
+
+# Before a difference in a web page or tool answer counts as the world having moved, Rehearse reads it once more
+# this long after the first two reads, so values that tick once a second (or on a coarse clock) show as changing
+# on their own.
+SETTLE_SECONDS = 1.1
 
 MISSING = object()
 
@@ -61,51 +69,67 @@ def _short(v):
     return t if len(t) <= 300 else t[:300] + "…"
 
 
+def seal(value, salt):
+    """The same shape with a fingerprint in place of each value. Two of them can be compared field by field, but not read."""
+    def mark(v):
+        return "~" + sha(salt + json.dumps(v, ensure_ascii=False, default=str))[:24]
+    if isinstance(value, dict):
+        return {k if re.fullmatch(r"[A-Za-z_$@][\w$-]{0,60}", str(k)) else mark(k): seal(v, salt) for k, v in value.items()}
+    if isinstance(value, list):
+        return [seal(v, salt) for v in value]
+    if isinstance(value, str) and "\n" in value:
+        return "\n".join(mark(line) for line in value.splitlines())
+    return mark(value)
+
+
 def _join(path, key):
     return "%s.%s" % (path, key) if path else str(key)
 
 
-def differences(old, a, b, path="", out=None, limit=8):
-    """Where `old` differs from now, ignoring whatever differs between two fresh reads `a` and `b`.
+def differences(old, a, *more, path="", out=None, limit=8):
+    """Where `old` differs from now, ignoring whatever differs between fresh reads `a`, `more[0]`, ...
 
-    Returns [path, before, now] triples. Whatever changes between two reads moments apart (a clock, a request id, a
+    Returns [path, before, now] triples. Whatever changes between reads moments apart (a clock, a request id, a
     view counter, a rotating token) changes on its own, so a difference there is not evidence that the world moved.
     """
     if out is None:
         out = []
     if len(out) >= limit:
         return out
-    if isinstance(old, dict) and isinstance(a, dict) and isinstance(b, dict):
-        for k in dict.fromkeys(list(old) + list(a) + list(b)):
-            ka, kb = a.get(k, MISSING), b.get(k, MISSING)
-            if (ka is MISSING) != (kb is MISSING):
+    if isinstance(old, dict) and isinstance(a, dict) and all(isinstance(m, dict) for m in more):
+        for k in dict.fromkeys(list(old) + list(a) + [x for m in more for x in m]):
+            ka, km = a.get(k, MISSING), [m.get(k, MISSING) for m in more]
+            if any((ka is MISSING) != (x is MISSING) for x in km):
                 continue  # a field that comes and goes on its own
             if ka is MISSING:
                 out.append([_join(path, k), _short(old[k]), "(absent)"])
             else:
-                differences(old.get(k, MISSING), ka, kb, _join(path, k), out, limit)
+                differences(old.get(k, MISSING), ka, *km, path=_join(path, k), out=out, limit=limit)
         return out
-    if isinstance(old, list) and isinstance(a, list) and isinstance(b, list):
-        if len(a) != len(b):
+    if isinstance(old, list) and isinstance(a, list) and all(isinstance(m, list) for m in more):
+        if any(len(m) != len(a) for m in more):
             return out  # a list whose length changes on its own, such as a live feed
         if len(old) != len(a):
             out.append([path or "$", "%d items" % len(old), "%d items" % len(a)])
             return out
-        for i, (o, x, y) in enumerate(zip(old, a, b)):
-            differences(o, x, y, "%s[%d]" % (path, i), out, limit)
+        for i, items in enumerate(zip(old, a, *more)):
+            differences(*items, path="%s[%d]" % (path, i), out=out, limit=limit)
         return out
-    if isinstance(old, str) and isinstance(a, str) and isinstance(b, str) and ("\n" in old or "\n" in a):
-        return _text_differences(old, a, b, path, out, limit)
-    if a != b:
+    if isinstance(old, str) and isinstance(a, str) and all(isinstance(m, str) for m in more) and (
+            "\n" in old or "\n" in a):
+        return _text_differences(old, a, more, path, out, limit)
+    if any(m != a for m in more):
         return out  # changes on its own
     if old != a:
         out.append([path or "$", _short(old), _short(a)])
     return out
 
 
-def _text_differences(old, a, b, path, out, limit):
+def _text_differences(old, a, more, path, out, limit):
     ol, al = old.splitlines()[:3000], a.splitlines()[:3000]
-    unstable = set(al) ^ set(b.splitlines()[:3000])  # lines that differ between the two fresh reads
+    unstable = set()  # lines that differ between the fresh reads
+    for m in more:
+        unstable |= set(al) ^ set(m.splitlines()[:3000])
     sm = difflib.SequenceMatcher(None, ol, al, autojunk=False)
     for tag, i1, i2, j1, j2 in sm.get_opcodes():
         if tag == "equal":
@@ -120,19 +144,47 @@ def _text_differences(old, a, b, path, out, limit):
     return out
 
 
-def _file_hash(path):
-    if not os.path.isfile(path):
-        return None
-    with open(path, "rb") as f:
-        return sha(f.read())
+def _mail_addresses(items):
+    """Each address as (header form, envelope form).
+
+    Names in any language stay in the header, where the email library encodes them; the envelope carries only the
+    bare address. A domain in another script (bücher.de) goes out in its ASCII form (xn--bcher-kva.de), so the mail
+    server needs no special support for it.
+    """
+    out = []
+    for name, addr in email.utils.getaddresses([str(x) for x in items or ()]):
+        if not addr:
+            continue
+        local, at, domain = addr.rpartition("@")
+        if at and not domain.isascii():
+            try:
+                addr = local + "@" + domain.encode("idna").decode("ascii")
+            except UnicodeError:
+                pass
+        out.append((email.utils.formataddr((name, addr)) if name else addr, addr))
+    return out
+
+
+def gits_own(rel):
+    """Whether a path is in a .git folder: its settings and hooks are commands that Git runs."""
+    return any(part.rstrip(". ").lower() in (".git", "git~1") for part in rel.replace("\\", "/").split("/"))
 
 
 def _file_text(path):
     try:
-        with open(path, "rb") as f:
-            return f.read().decode("utf-8")
-    except (OSError, UnicodeDecodeError):
+        return text_in(path)
+    except OSError:
         return None
+
+
+def _short_result(result):
+    """A result as a notice carries it: the fields that identify what happened, not whole bodies."""
+    if not isinstance(result, dict):
+        return None
+    keep = ("id", "url", "location", "number", "path", "sha256", "deleted", "database", "changes", "committed",
+            "status", "message_id", "accepted")
+    out = {k: result[k] for k in keep if k in result and not isinstance(result[k], (dict, list))}
+    return out or None
 
 
 def _udiff(a, b, before, after, limit=80):
@@ -208,22 +260,40 @@ class Applying:
 
     # checks
 
+    def _as_kept(self, value):
+        """An answer as it's kept: whole on a person's computer, and as fingerprints in a repository (github.export)."""
+        return seal(value, self.state["sealed"]) if self.state.get("sealed") else value
+
+    def _only_reads(self, r):
+        """A hook for changesets that come from elsewhere (a pull request): refuse to look again at what isn't a read."""
+
     def _recheck(self, r):
         """Read again something the agent read; describe any real difference."""
+        d = self._look_again(r)
+        if d and self.state.get("sealed"):  # what it was isn't known here: say where it changed
+            def shown(path, v):
+                return v if path == "status" or re.fullmatch(r"\d+ items|\(absent\)", v) else None
+            d["diff"], d["diffs"] = "", [[p, shown(p, a), shown(p, b)] for p, a, b in d["diffs"] if p != "rows"]
+        return d
+
+    def _look_again(self, r):
         src = r["source"]
         try:
+            self._only_reads(r)
             if src == "file":
                 path = os.path.join(self.root, r["path"])
-                now = _file_hash(path)
+                now = file_hash(path)
                 if now == r["hash"]:
                     return None
-                before = self.store.blob(r["blob"]) if r.get("blob") else ""
-                after = _file_text(path)
+                before = self.store.blob(r["blob"]) if r.get("blob") else None  # not kept for big and binary files
+                after = _file_text(path) if before is not None else None
                 diff = _udiff(before, after, "when the agent read it", "now") if after is not None else ""
                 return {"key": r["key"], "source": "file", "what": r["path"],
                         "message": "%s has changed since the agent read it." % r["path"] if now else
                         "%s has been deleted since the agent read it." % r["path"], "diff": diff, "diffs": []}
             if src == "sql":
+                if self.db_backend is not None:
+                    return self.db_backend.recheck(r)
                 conn = sqlite_ro(self.sqlite)
                 try:
                     _, rows, digest, n = read_rows(conn.execute(r["sql"], r["params"]))
@@ -239,28 +309,35 @@ class Applying:
                                     self.secrets)
 
                 def get():
-                    status, _, text, parsed = fetch(r["method"], sent["url"], sent["headers"], sent["body"])
+                    status, _, text, parsed = fetch(r["method"], sent["url"], sent["headers"], sent["body"],
+                                                    stay=bool(sent.get("stay")))
                     text = mask_secrets(text, self.secrets)
                     if parsed is not None:
                         parsed = json.loads(text)
-                    return status, parsed if parsed is not None else text[:100000]
+                    return status, self._as_kept(parsed if parsed is not None else text[:100000])
                 (sa, a), (sb, b) = get(), get()
-                diffs = []
-                if sa == sb and sa != r["status"]:
-                    diffs.append(["status", str(r["status"]), str(sa)])
-                diffs += differences(self._read_value(r), a, b)
+
+                def web_diffs(*more):
+                    found = []
+                    if all(s == sa for s, _ in more) and sa != r["status"]:
+                        found.append(["status", str(r["status"]), str(sa)])
+                    return found + differences(self._read_value(r), a, *[v for _, v in more])
+                diffs = web_diffs((sb, b))
+                if diffs:  # two quick reads can agree on a clock that ticks once a second: look again a moment later
+                    time.sleep(SETTLE_SECONDS)
+                    diffs = web_diffs((sb, b), get())
                 if not diffs:
                     return None
                 return {"key": r["key"], "source": "web", "what": "%s %s" % (r["method"], r["url"]),
                         "message": "This page answers differently now.", "diffs": diffs}
             if src == "tool":
-                up = self.upstream(r["server"])
-
                 def call():
-                    res = up.call(r["tool"], r["args"])
-                    return result_value(res)
+                    return self._as_kept(self._ask_again(r))
                 a, b = call(), call()
                 diffs = differences(self._read_value(r), a, b)
+                if diffs:  # two quick reads can agree on a clock that ticks once a second: look again a moment later
+                    time.sleep(SETTLE_SECONDS)
+                    diffs = differences(self._read_value(r), a, b, call())
                 if not diffs:
                     return None
                 return {"key": r["key"], "source": "tool",
@@ -272,6 +349,13 @@ class Applying:
                     "diffs": []}
         return None
 
+    def _ask_again(self, r):
+        """What a tool that only reads says now."""
+        res = self.ask(r["server"], r["tool"], r["args"])
+        if res.get("isError"):  # the agent had an answer; this isn't another one
+            raise UpstreamError(result_text(res)[:500] or "the tool reported an error")
+        return result_value(res)
+
     def _read_value(self, r):
         if r.get("value_blob"):
             return json.loads(self.store.blob(r["value_blob"]))
@@ -279,7 +363,7 @@ class Applying:
 
     def _keep_value(self, r, value):
         r.pop("value", None)
-        r["value_blob"] = self.store.put_blob(json.dumps(value, ensure_ascii=False, default=str))
+        r["value_blob"] = self.store.put_blob(json.dumps(self._as_kept(value), ensure_ascii=False, default=str))
 
     def check_reads(self, skip_units=(), skip_paths=()):
         """Read again everything the agent read, except what a change being applied already checks itself."""
@@ -317,6 +401,8 @@ class Applying:
         their placeholder text, exactly as in the rehearsal, so the replay still shows whether the database has
         moved; that transaction is always rolled back.
         """
+        if self.db_backend is not None:
+            return self.db_backend.replay(u, resolve, force=force, dry=dry)
         p = u["payload"]
         db = p["database"]
         if p.get("base") == "present" and not os.path.exists(db):
@@ -339,7 +425,12 @@ class Applying:
             return None, [{"message": "The database is busy (%s). Try again in a moment." % e}], True
         issues, fatal, tainted = [], False, False
         for i, s in enumerate(p["statements"], 1):
-            sql, params, missing = fill_sql(s, resolve)
+            try:
+                sql, params, missing = fill_sql(s, resolve)
+            except ValueError as e:  # staged by an older version, which let this through
+                issues.append({"statement": i, "sql": s["sql"], "message": "Statement %d: %s" % (i, e)})
+                fatal = True
+                break
             if missing and not dry:
                 close()
                 raise Unresolved(missing)
@@ -375,7 +466,7 @@ class Applying:
     def _file_conflict(self, u, current):
         p = u["payload"]
         path = os.path.join(self.root, p["path"])
-        base = self.store.blob(p["base_blob"]) if p.get("base_blob") else ""
+        base = self.store.blob(p["base_blob"]) if p.get("base_blob") else "" if p["base"] is None else None
         if current is None:
             msg = "%s has been deleted since the agent started on it." % p["path"]
         elif p["base"] is None:
@@ -384,7 +475,7 @@ class Applying:
             msg = "%s has been changed by someone else since the agent started on it." % p["path"]
         now = _file_text(path) if current is not None else ""
         return {"type": "changed", "message": msg,
-                "diff": _udiff(base, now, "what the agent started from", "now") if now is not None else ""}
+                "diff": _udiff(base, now, "what the agent started from", "now") if None not in (base, now) else ""}
 
     def _preflight(self, order, accept=(), force=(), hold=True):
         """Every check, before anything happens. Returns (problems, open database transactions)."""
@@ -397,13 +488,18 @@ class Applying:
                     if u["kind"] == "email":
                         problems["units"][u["id"]] = {"type": "setup", "message": msg}
         for u in units:
+            undone = ["#%d" % self.units[d]["n"] for d in self.deps(u) if self.units[d].get("undone")]
+            if undone:  # its link, id or file no longer exists, whatever the person ticks
+                problems["units"][u["id"]] = {"type": "undone", "message": "It uses the result of %s, which was undone. Leave it "
+                                              "out, or have the agent do that step again." % " and ".join(undone)}
+                continue
             if u["kind"] == "tool":
                 try:
                     self.upstream(u["payload"]["server"])
                 except UpstreamError as e:
                     problems["units"][u["id"]] = {"type": "setup", "message": str(e)}
             if u["kind"] == "file" and u["id"] not in force:
-                current = _file_hash(os.path.join(self.root, u["payload"]["path"]))
+                current = file_hash(os.path.join(self.root, u["payload"]["path"]))
                 if current != u["payload"]["base"]:
                     problems["units"][u["id"]] = self._file_conflict(u, current)
         skip_units = {u["id"] for u in units if u["kind"] == "db"}
@@ -413,13 +509,13 @@ class Applying:
             problems["drift"].append(d)
         conns = {}
         for u in units:
-            if u["kind"] != "db":
+            if u["kind"] != "db" or u["id"] in problems["units"]:
                 continue
             # one that uses other changes' results is replayed now with its placeholders, and for real at its turn
             waiting = any(self.units[d]["status"] != APPLIED for d in self.deps(u))
             conn, issues, fatal = self._replay(u, self.resolver(), force=u["id"] in force, dry=waiting)
             if issues and (fatal or u["id"] not in force):
-                problems["units"][u["id"]] = {"type": "db", "message": issues[0]["message"], "issues": issues}
+                problems["units"][u["id"]] = {"type": "setup" if issues[0].get("setup") else "db", "message": issues[0]["message"], "issues": issues}
             if conn is not None:
                 if hold:
                     conns[u["id"]] = conn
@@ -431,6 +527,7 @@ class Applying:
     def check(self):
         """What would stop the pending changes right now (nothing happens)."""
         with self.lock:
+            self._ask_database()
             pending = [u["id"] for u in self.units.values() if u["status"] in PENDING]
             order, _ = self.plan(pending)
             problems = self._preflight(order, hold=False)[0] if order else {"drift": [], "units": {}}
@@ -439,21 +536,53 @@ class Applying:
 
     # doing it
 
-    def apply(self, ids, accept=(), force=(), request=None):
+    def apply(self, ids, accept=(), force=(), request=None, actor=None, seen=None):
+        """Do these changes. seen: {id: version} as the person saw them (from changes()); if the agent has changed one
+        since, nothing happens and they are shown the new one."""
+        with events.acting(actor or events.current() or events.person()):
+            return self._apply(ids, accept, force, request, seen)
+
+    def _apply(self, ids, accept=(), force=(), request=None, seen=None):
         accept, force = set(accept or ()), set(force or ())
         with self.lock:
             if request:  # the agent asked for these now: apply them, and whatever they need
                 req = next((r for r in self.state.get("requests", []) if r["id"] == request), None)
                 if req:
                     ids = list(dict.fromkeys(list(ids) + req["units"]))
+            self._ask_database()
             order, held = self.plan(ids)
             report = {"applied": [], "held": [{"id": i, "n": self.units[i]["n"], "needs": d,
                                                "needs_n": self.units[d]["n"]} for i, d in held.items()],
                       "problems": None, "stopped": None, "not_applied": []}
             if not order:
                 return report
-            problems, conns = self._preflight(order, accept, force)
+            sid = self.state["session"]
+            events.emit("apply.started", session=sid, changes=[self.units[i]["n"] for i in order],
+                        accepted=sorted(accept) or None, forced=sorted(force) or None, request=request)
+            edited = [i for i in order if seen is not None and seen.get(i) != self.version(self.units[i])]
+            if edited:
+                events.emit("apply.stopped", session=sid, reason="the agent changed something after it was looked at",
+                            changes=[self.units[i]["n"] for i in edited])
+                report["problems"] = {"drift": [], "units": {i: {"type": "edited", "message": "The agent changed this after you "
+                                                              "last looked at it. This is how it is now."} for i in edited}}
+                report["not_applied"] = list(order)
+                return report
+            over, give_back = self._book(order)
+            if over:
+                events.emit("apply.stopped", session=sid, reason="over the budget across agents", budget=over)
+                report["problems"] = {"drift": [], "units": {}, "budget": over}
+                report["not_applied"] = list(order)
+                return report
+            try:
+                problems, conns = self._preflight(order, accept, force)
+            except BaseException:
+                give_back()
+                raise
             if problems["units"] or any(not d["accepted"] for d in problems["drift"]):
+                events.emit("apply.stopped", session=sid, reason="something changed since the rehearsal",
+                            drift=[d["message"] for d in problems["drift"] if not d["accepted"]][:20] or None,
+                            problems={str(self.units[k]["n"]): v["message"] for k, v in problems["units"].items()}
+                            or None)
                 for c in conns.values():
                     c.execute("ROLLBACK")
                     c.close()
@@ -464,26 +593,56 @@ class Applying:
                     if p["type"] in ("changed", "db"):
                         u["status"] = CONFLICT
                 self.save()
+                give_back()
                 report["problems"] = problems
                 report["not_applied"] = list(order)
                 return report
+            self.state.pop("partway", None)
             try:
                 for k, uid in enumerate(order):
                     u = self.units[uid]
                     if not self._apply_one(u, conns.pop(uid, None), uid in force):
                         report["stopped"] = {"id": uid, "n": u["n"], "status": u["status"], "error": u["error"]}
                         report["not_applied"] = order[k + 1:]
+                        happened = [i for i in report["applied"] if self.units[i]["status"] == APPLIED]
+                        if happened:  # offer to take back what had already happened
+                            self.state["partway"] = {"stopped": uid, "ids": happened}
                         break
                     report["applied"].append(uid)
             finally:
                 for c in conns.values():
                     try:
                         c.execute("ROLLBACK")
-                    except sqlite3.Error:
+                    except Exception:  # noqa: BLE001
                         pass
                     c.close()
+                give_back()
                 self._after_round(bool(report["applied"]))
             return report
+
+    def _book(self, order):
+        """Count this round against the budget every agent shares, before anything happens. Returns why it can't go
+        ahead (or None), and what to call afterwards to give back whatever didn't happen."""
+        def nothing():
+            pass
+        try:
+            shared = self._budget_across()
+            if shared is None:
+                return None, nothing
+            who = "%s, %s" % ((events.current() or {}).get("name") or "someone", self.state["session"])
+            booking = shared.book(self._amounts(order), who)
+        except budgets.OverBudget as e:
+            return "Nothing was applied. " + budgets.explain(e.over, *self.raise_budget), nothing
+        except budgets.BudgetError as e:
+            return "Nothing was applied: %s." % e, nothing
+
+        def give_back():
+            try:
+                shared.settle(booking, self._amounts([i for i in order if self.units[i]["status"] in (
+                    APPLIED, UNKNOWN, APPLYING)]))
+            except budgets.BudgetError as e:  # it stays counted, which never lets too much happen
+                self.log(str(e))
+        return None, give_back
 
     def _missing_text(self, refs):
         parts = []
@@ -558,36 +717,52 @@ class Applying:
             u["error"] = "%s: %s" % (type(e).__name__, e) + (" (it may or may not have happened)" if started else "")
         else:
             u["status"], u["result"], u["applied_at"] = APPLIED, result, time.time()
+        u["error"] = mask_secrets(u["error"], self.secrets)
         self.save()
         self._receipt(u)
         return u["status"] == APPLIED
 
     def _underway(self, u):
+        """Put on record that this change is about to happen. If that fails, it doesn't happen."""
+        before = u["status"]
         u["status"] = APPLYING
-        self.save()
+        try:
+            self.save()
+        except BaseException:
+            u["status"] = before
+            raise
 
     def _apply_file(self, u, resolve, force):
         p = u["payload"]
         path = os.path.join(self.root, p["path"])
         final = None
-        if p["final_blob"]:
+        if p["final_blob"] and not p.get("raw"):
             final, missing = substitute(self.store.blob(p["final_blob"]), resolve)
             if missing:
                 raise Unresolved(missing)
-        current = _file_hash(path)
+        if not within(path, self.root):
+            raise Failed("%s now leads outside the workspace, through a link that wasn't there in the rehearsal." % p["path"])
+        if gits_own(p["path"]):
+            raise Failed("%s belongs to Git itself." % p["path"])
+        current = file_hash(path)
         if current != p["base"] and not force:
             raise Conflict(self._file_conflict(u, current))
         data = final.encode("utf-8") if final is not None else None
-        p["applying_hash"] = sha(data)
+        p["applying_hash"] = p["final_blob"] if p.get("raw") else sha(data)
+        mode = stat.S_IMODE(os.stat(path).st_mode) if current else p.get("mode") or _default_mode()
+        p["old"], p["old_mode"] = current, mode if current else None
+        try:
+            p["old_blob"] = self.store.keep(path, current) if current else None  # so that it can be put back
+        except OSError:
+            p["old_blob"] = None
         self._underway(u)
-        if data is None:
+        if p["final_blob"] is None:
             if os.path.exists(path):
                 os.unlink(path)
             self._manifest_note(p["path"])
             return {"path": p["path"], "deleted": True}
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        mode = stat.S_IMODE(os.stat(path).st_mode) if os.path.exists(path) else _default_mode()
-        atomic_write(path, data, mode)
+        self.store.take(p["final_blob"], path, mode) if p.get("raw") else atomic_write(path, data, mode)
         self._manifest_note(p["path"])
         return {"path": p["path"], "sha256": p["applying_hash"]}
 
@@ -596,21 +771,64 @@ class Applying:
             conn, issues, fatal = self._replay(u, resolve, force)
             if conn is None:
                 raise Conflict({"type": "db", "message": issues[0]["message"], "issues": issues})
-        self._underway(u)
+        writes = sum(1 for s in u["payload"]["statements"] if s["kind"] == "write")
+        result = {"database": u["payload"]["database"], "changes": writes, "committed": True}
+        extra = getattr(conn, "result", None)  # another database's transaction can add what it returned
+        if callable(extra):
+            result.update(extra() or {})
+        number = None
+        if hasattr(conn, "number"):  # and the number by which the database can say afterwards whether it happened
+            try:
+                number = conn.number()
+            except Exception as e:  # noqa: BLE001
+                conn.close()
+                raise Failed("The connection to the database broke (%s); nothing was changed." % e)
+            u["transaction"] = {"number": number, "result": result}
+        try:
+            self._underway(u)
+        except BaseException:
+            conn.close()
+            raise
         try:
             conn.execute("COMMIT")
-        except sqlite3.Error as e:
+        except NoAnswer as e:
+            said = self.db_backend.outcome(number, (0, 1, 2, 4, 8)) if number else None
+            if said == "aborted":
+                raise Failed("The connection broke before the database had committed (%s); nothing was changed." % e)
+            if said != "committed":
+                raise Unknown("The connection broke while the database was committing (%s), so this may or may not have happened. "
+                              "Rehearse asks the database again when you check or approve this change." % e)
+        except Exception as e:  # noqa: BLE001 - SQLite's errors, or another database's
             try:
                 conn.execute("ROLLBACK")
-            except sqlite3.Error:
+            except Exception:  # noqa: BLE001
                 pass
             raise Failed("The database could not commit (%s); nothing was changed." % e)
         finally:
             conn.close()
+        u.pop("transaction", None)
         if self.state["sql"].get("unit") == u["id"]:
             self._reset_sql()
-        writes = sum(1 for s in u["payload"]["statements"] if s["kind"] == "write")
-        return {"database": u["payload"]["database"], "changes": writes, "committed": True}
+        return result
+
+    def _ask_database(self):
+        """What became of a database change that was cut off while it was committed: the database knows."""
+        for u in self.units.values():
+            was = u.get("transaction") or {}
+            if u["kind"] != "db" or u["status"] != UNKNOWN or not was.get("number") or not hasattr(self.db_backend, "outcome"):
+                continue
+            said = self.db_backend.outcome(was["number"])
+            if said == "committed":
+                u["status"], u["result"], u["error"], u["applied_at"] = APPLIED, was["result"], None, time.time()
+                if self.state["sql"].get("unit") == u["id"]:
+                    self._reset_sql()
+            elif said == "aborted":
+                u["status"], u["error"] = FAILED, "This was cut off before the database had committed; nothing was changed."
+            else:
+                continue
+            u.pop("transaction")
+            self.save()
+            self._receipt(u)
 
     def _apply_web(self, u, resolve):
         req, missing = fill_request(u["payload"], resolve)
@@ -621,24 +839,27 @@ class Applying:
         except SecretError as e:
             raise Failed("Not sent: %s" % e)
         headers = dict(sent["headers"])
-        if not any(k.lower() == "idempotency-key" for k in headers):
-            headers["Idempotency-Key"] = "rehearse-%s-%s" % (self.state["session"], u["id"])
+        repeat = services.repeat_header(sent["url"])
+        if not any(k.lower() == repeat.lower() for k in headers):
+            # the same key after an unknown outcome, so that it can't happen twice; a new one after a clear refusal,
+            # because services such as Stripe answer a repeated key with the first answer, even once the cause is fixed
+            headers[repeat] = "rehearse-%s-%s%s" % (self.state["session"], u["id"], "-%d" % (u["refused"] + 1) if u.get("refused") else "")
         self._underway(u)
         try:
-            status, rh, text, parsed = fetch(sent["method"], sent["url"], headers, sent["body"], timeout=60)
+            status, rh, text, parsed = fetch(sent["method"], sent["url"], headers, sent["body"], timeout=60,
+                                            stay=bool(sent.get("stay")))
         except urllib.error.URLError as e:
             reason = e.reason
             if isinstance(reason, (ConnectionRefusedError, socket.gaierror, ssl.SSLCertVerificationError)):
                 raise Failed("The request could not be sent: %s" % reason)
             raise Unknown("The connection broke after the request was sent (%s), so it may or may not have "
-                          "happened. Retrying sends the same Idempotency-Key, which many services use to avoid "
-                          "doing it twice." % reason)
+                          "happened. %s" % (reason, services.about_repeating(sent["url"])))
         except ValueError as e:
             raise Failed("The request could not be sent: %s" % e)
         except (socket.timeout, TimeoutError, ConnectionError, OSError) as e:
-            raise Unknown("No complete answer came back (%s), so it may or may not have happened. Retrying sends "
-                          "the same Idempotency-Key." % e)
-        u["http_status"] = status
+            raise Unknown("No complete answer came back (%s), so it may or may not have happened. %s" % (
+                e, services.about_repeating(sent["url"])))
+        u["http_status"], u["reference"] = status, services.reference(rh)
         masked = mask_secrets(text, self.secrets)
         if masked != text:
             text = masked
@@ -647,7 +868,17 @@ class Applying:
             except ValueError:
                 parsed = None
         if status >= 400 and status not in (u["payload"].get("accept_status") or []):
-            raise Failed("HTTP %d: %s" % (status, text.strip()[:500]))
+            said = "HTTP %d: %s" % (status, text.strip()[:500])
+            if status == 408 or status >= 500 and status not in (501, 505):
+                raise Unknown("%s\nA server that breaks down like this may or may not have done it. %s" % (
+                    said, services.about_repeating(sent["url"])))
+            if status not in (409, 425):  # those can be about an earlier try that is still under way
+                u["refused"] = u.get("refused", 0) + 1
+            raise Failed(said)
+        no = services.refused(sent["url"], parsed)  # some services say no with HTTP 200
+        if no:
+            u["refused"] = u.get("refused", 0) + 1
+            raise Failed(no)
         stripped = text.strip()
         if parsed is not None:
             result = parsed
@@ -655,7 +886,7 @@ class Applying:
             result = stripped
         else:
             result = {"text": text[:2000]} if stripped else None
-        loc = next((v for k, v in rh.items() if k.lower() == "location"), None)
+        loc = mask_secrets(next((v for k, v in rh.items() if k.lower() == "location"), None), self.secrets)
         if loc:
             if isinstance(result, dict):
                 result.setdefault("location", loc)
@@ -672,12 +903,13 @@ class Applying:
             raise Failed(problem)
         cfg = email_config()
         sender = cfg["from"] or "rehearse@localhost"
-        addr = email.utils.parseaddr(sender)[1] or sender
+        sender, addr = (_mail_addresses([sender]) or [(sender, sender)])[0]
+        to, cc, bcc = (_mail_addresses(msg[k]) for k in ("to", "cc", "bcc"))
         m = EmailMessage()
         m["From"] = sender
-        m["To"] = ", ".join(msg["to"])
-        if msg["cc"]:
-            m["Cc"] = ", ".join(msg["cc"])
+        m["To"] = ", ".join(h for h, _ in to)
+        if cc:
+            m["Cc"] = ", ".join(h for h, _ in cc)
         m["Subject"] = msg["subject"]
         m["Date"] = email.utils.formatdate(localtime=True)
         domain = addr.rsplit("@", 1)[1] if "@" in addr else "rehearse.local"
@@ -690,12 +922,15 @@ class Applying:
             self._underway(u)
             atomic_write(path, bytes(m), 0o644)
             return {"message_id": mid, "to": msg["to"], "saved_to": path}
-        ctx = ssl.create_default_context()
+        ctx = tls_context()
+        # The name given to the mail server. smtplib would look up this computer's full DNS name, which on macOS
+        # can take minutes when reverse DNS doesn't answer; the plain host name says the same without waiting.
+        helo = os.environ.get("REHEARSE_SMTP_HELO") or socket.gethostname() or "localhost"
         try:
             if cfg["security"] == "ssl":
-                smtp = smtplib.SMTP_SSL(cfg["host"], cfg["port"], timeout=30, context=ctx)
+                smtp = smtplib.SMTP_SSL(cfg["host"], cfg["port"], local_hostname=helo, timeout=30, context=ctx)
             else:
-                smtp = smtplib.SMTP(cfg["host"], cfg["port"], timeout=30)
+                smtp = smtplib.SMTP(cfg["host"], cfg["port"], local_hostname=helo, timeout=30)
                 if cfg["security"] == "starttls":
                     smtp.starttls(context=ctx)
             if cfg["user"]:
@@ -704,9 +939,12 @@ class Applying:
             raise Failed("Could not reach the mail server: %s" % e)
         self._underway(u)
         try:
-            refused = smtp.send_message(m, from_addr=addr, to_addrs=msg["to"] + msg["cc"] + msg["bcc"])
-        except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused) as e:
-            raise Failed("The mail server refused it: %s" % e)
+            # the envelope carries bare addresses: names (in any language) belong in the headers only
+            refused = smtp.send_message(m, from_addr=addr, to_addrs=[a for _, a in to + cc + bcc])
+        except (smtplib.SMTPRecipientsRefused, smtplib.SMTPSenderRefused, smtplib.SMTPDataError) as e:
+            raise Failed("The mail server refused it: %s" % e)  # it answered no, so it wasn't sent
+        except smtplib.SMTPNotSupportedError as e:  # found before anything is sent
+            raise Failed("The mail server can't take this email: %s" % e)
         except (smtplib.SMTPException, OSError) as e:
             raise Unknown("The mail server stopped answering while sending (%s), so it may or may not have been "
                           "sent. A retry uses the same Message-ID." % e)
@@ -723,7 +961,7 @@ class Applying:
         if missing:
             raise Unresolved(missing)
         try:
-            up = self.upstream(p["server"])
+            self.upstream(p["server"])
         except UpstreamError as e:
             raise Failed(str(e))
         schema = next((e["schema"] for e in self.upstream_tools.values()
@@ -734,7 +972,7 @@ class Applying:
                 raise Failed("Not sent: the real values don't fit %s: %s" % (p["tool"], "; ".join(clear)))
         self._underway(u)
         try:
-            res = up.call(p["tool"], args, timeout=300)
+            res = self.ask(p["server"], p["tool"], args, timeout=300)
         except UpstreamError as e:
             raise Unknown("The server stopped answering (%s), so the action may or may not have happened." % e)
         if res.get("isError"):
@@ -743,9 +981,9 @@ class Applying:
 
     # discarding
 
-    def discard(self, ids):
+    def discard(self, ids, actor=None):
         """Discard changes for good. A change that uses a discarded change's result goes with it."""
-        with self.lock:
+        with self.lock, events.acting(actor or events.current() or events.person()):
             todo = [i for i in ids if i in self.units and self.units[i]["status"] in PENDING]
             gone = set()
             while todo:
@@ -772,11 +1010,14 @@ class Applying:
         """What the agent read is now checked against the world as it is after Rehearse's own changes."""
         def again(r):
             try:
+                self._only_reads(r)
                 if r["source"] == "file":
                     path = os.path.join(self.root, r["path"])
-                    r["hash"] = _file_hash(path)
-                    text = _file_text(path)
+                    r["hash"] = file_hash(path)
+                    text = None if self.state.get("sealed") else _file_text(path)
                     r["blob"] = self.store.put_blob(text) if text is not None else None
+                elif r["source"] == "sql" and self.db_backend is not None:
+                    self.db_backend.rebaseline(r)
                 elif r["source"] == "sql":
                     conn = sqlite_ro(self.sqlite)
                     try:
@@ -787,15 +1028,19 @@ class Applying:
                 elif r["source"] == "web":
                     sent = fill_secrets({"url": r["url"], "headers": r.get("headers"), "body": r.get("body")},
                                         self.secrets)
-                    status, _, text, parsed = fetch(r["method"], sent["url"], sent["headers"], sent["body"])
+                    status, _, text, parsed = fetch(r["method"], sent["url"], sent["headers"], sent["body"],
+                                                    stay=bool(sent.get("stay")))
                     text = mask_secrets(text, self.secrets)
                     parsed = json.loads(text) if parsed is not None else None
                     r["status"] = status
                     self._keep_value(r, parsed if parsed is not None else text[:100000])
                 elif r["source"] == "tool":
-                    self._keep_value(r, result_value(self.upstream(r["server"]).call(r["tool"], r["args"])))
+                    self._keep_value(r, self._ask_again(r))
             except Exception:  # noqa: BLE001 - the next check will say it can't be read
                 pass
+            if self.state.get("sealed"):
+                r.pop("rows", None)
+                r.pop("blob", None)
         reads = self.state["reads"]
         if reads:
             with concurrent.futures.ThreadPoolExecutor(max_workers=8) as ex:
@@ -813,19 +1058,24 @@ class Applying:
                 if u["kind"] == "web":
                     h = u["payload"].get("headers") or {}
                     for k in list(h):
-                        if k.lower() in SECRET_HEADERS:
+                        if not keepable(k, h[k]):
                             h[k] = MASK
             self.state["reads"] = []
         self.save()
 
     def _receipt(self, u):
-        line = "%s  #%-3d %-9s %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), u["n"], u["status"], self._title(u))
+        line = "%s  #%-3d %-9s %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), u["n"], u["status"], " ".join(self._title(u).split()))
         if u["status"] == APPLIED and u.get("result") is not None:
             line += "  ->  " + json.dumps(u["result"], ensure_ascii=False, default=str)[:300]
         elif u.get("error"):
-            line += "  (" + u["error"][:300] + ")"
+            line += "  (" + " ".join(u["error"].split())[:300] + ")"
+        if u.get("reference"):
+            line += "  [%s]" % " ".join(str(u["reference"]).split())
         try:
             with open(os.path.join(self.dir, "receipt.txt"), "a", encoding="utf-8") as f:
-                f.write(line + "\n")
+                f.write(visible(line) + "\n")
         except OSError:
             pass
+        events.emit("change." + u["status"], session=self.state["session"], change=self.notice_change(u),
+                    error=(u.get("error") or "")[:300] or None,
+                    result=_short_result(u["result"]) if u["status"] == APPLIED else None)

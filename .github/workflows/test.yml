@@ -11,14 +11,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        python: ["3.9", "3.11", "3.13"]
+        os: [ubuntu-latest]
+        python: ["3.11", "3.12", "3.13", "3.14"]
         include:
+          # Python 3.9 isn't offered for the Ubuntu 26.04 runners, so the oldest versions run on 24.04.
+          - os: ubuntu-24.04
+            python: "3.9"
+          - os: ubuntu-24.04
+            python: "3.10"
           - os: windows-latest
             python: "3.13"
-            experimental: true
+          - os: windows-latest
+            python: "3.9"
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.experimental == true }}
+    timeout-minutes: 60  # Git is slow on Windows, and every test runs twice
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
@@ -26,10 +32,129 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Run the tests
         working-directory: tests
-        run: python -m unittest -v test_core test_rehearse test_frictions test_github
+        run: python ci.py all
       - name: Build and install the package
         run: |
           python -m pip install build
           python -m build --wheel
           python -m pip install --no-index --find-links dist rehearse
           rehearse --version
+      - name: Run the tests against the installed package, as users get it
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/installed"
+          cp -r tests "$RUNNER_TEMP/installed/tests"
+          rm -rf "$RUNNER_TEMP/installed/tests/__pycache__"
+          cd "$RUNNER_TEMP/installed/tests"
+          python -c "import rehearse; print(rehearse.__file__); assert 'site-packages' in rehearse.__file__"
+          python ci.py all
+
+  postgres:
+    name: Postgres ${{ matrix.postgres }}, and through a connection pooler
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["14", "15", "16", "17", "18", "latest"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_USER: rehearse
+          POSTGRES_PASSWORD: rehearse-test-pw
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rehearse" --health-interval 2s --health-timeout 5s --health-retries 20
+      pooler:  # in transaction mode, as hosted databases put in front of Postgres
+        image: edoburu/pgbouncer:latest
+        env:
+          DB_HOST: postgres
+          DB_NAME: postgres
+          DB_USER: rehearse
+          DB_PASSWORD: rehearse-test-pw
+          AUTH_TYPE: scram-sha-256
+          POOL_MODE: transaction
+        ports: ["6432:5432"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Straight to the server
+        working-directory: tests
+        env:
+          REHEARSE_TEST_POSTGRES: postgres://rehearse:rehearse-test-pw@127.0.0.1:5432/postgres
+        run: python ci.py test_postgres
+      - name: Through the pooler
+        working-directory: tests
+        env:
+          REHEARSE_TEST_POSTGRES: postgres://rehearse:rehearse-test-pw@127.0.0.1:6432/postgres
+        run: python ci.py test_postgres
+
+  real-world:
+    name: browser and real web services (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      REHEARSE_TEST_INTERNET: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install browsers to drive
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium firefox webkit
+      - name: The review page in Chrome's, Firefox's and Safari's engines
+        shell: bash
+        working-directory: tests
+        run: for b in chromium firefox webkit; do REHEARSE_TEST_BROWSER=$b python ci.py test_browser || exit 1; done
+      - name: Real encrypted web services
+        working-directory: tests
+        run: python ci.py test_internet
+
+  awkward-folders:
+    name: folder names with spaces, accents and Japanese (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Run every test inside a home folder like "Dennis Brown ü 名前 (José)"
+        working-directory: tests
+        run: python awkward.py ci.py all
+
+  client-install:
+    name: install as a client does (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install Rehearse with the README's command (pipx, from GitHub)
+        shell: bash
+        run: |
+          pipx install "git+https://github.com/${{ github.event.pull_request.head.repo.full_name || github.repository }}@${{ github.event.pull_request.head.sha || github.sha }}"
+          pipx environment --value PIPX_BIN_DIR >> "$GITHUB_PATH"
+      - name: Use it the way an agent app does, and try the demo
+        run: python tests/client_smoke.py
+      - name: The same, inside a home folder like "Dennis Brown ü 名前 (José)"
+        run: python tests/awkward.py tests/client_smoke.py

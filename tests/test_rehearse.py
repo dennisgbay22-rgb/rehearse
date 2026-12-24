@@ -2,10 +2,13 @@
 database, a folder and another MCP server."""
 import json
 import os
+import shutil
 import sqlite3
 import sys
+import tempfile
 import time
 import unittest
+from unittest import mock
 
 from helpers import ROOT, RehearseCase
 
@@ -35,7 +38,7 @@ class NothingRealUntilApproved(RehearseCase):
 
         # nothing happened for real
         self.assertFalse(os.path.exists(os.path.join(self.ws, "docs")))
-        with open(os.path.join(self.ws, "notes.txt")) as f:
+        with open(os.path.join(self.ws, "notes.txt"), encoding="utf-8") as f:
             self.assertEqual(f.read(), "line one\nline two\n")
         self.assertEqual(self.real_rows("SELECT count(*) FROM orders"), [(2,)])
         self.assertEqual(self.api.writes(), [])
@@ -74,7 +77,7 @@ class ReferencesAndOrder(RehearseCase):
         issue = self.upstream_calls("create_issue")
         self.assertEqual(issue, [{"tool": "create_issue", "args": {"title": "Refund for ticket 500",
                                                                      "body": "see http://example.test/t/500"}}])
-        with open(os.path.join(self.ws, "links.md")) as f:
+        with open(os.path.join(self.ws, "links.md"), encoding="utf-8") as f:
             self.assertEqual(f.read(), "ticket http://example.test/t/500\n"
                                        "issue https://tracker.example/issues/42 (#42, id 9042)\n")
         self.assertEqual(self.real_rows("SELECT note FROM orders WHERE id = 1"),
@@ -129,7 +132,7 @@ class TheWorldMovedMeanwhile(RehearseCase):
         self.ok("read_file", path="notes.txt")
         self.ok("edit_file", path="notes.txt", old_text="line two", new_text="line 2")
         self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={})
-        with open(os.path.join(self.ws, "notes.txt"), "w") as f:
+        with open(os.path.join(self.ws, "notes.txt"), "w", encoding="utf-8") as f:
             f.write("line one\nline two\nadded by a person\n")
         report = self.apply()
         self.assertEqual(report["applied"], [])
@@ -140,7 +143,7 @@ class TheWorldMovedMeanwhile(RehearseCase):
         self.assertEqual(self.unit(1)["status"], "conflict")
         report = self.apply(force=[1])
         self.assertEqual(report["applied"], ["u1", "u2"])
-        with open(os.path.join(self.ws, "notes.txt")) as f:
+        with open(os.path.join(self.ws, "notes.txt"), encoding="utf-8") as f:
             self.assertEqual(f.read(), "line one\nline 2\n")
 
     def test_the_database_replay_compares_every_answer(self):
@@ -202,6 +205,15 @@ class TheWorldMovedMeanwhile(RehearseCase):
         self.assertEqual(report["applied"], ["u1"], report)
         self.assertIsNotNone(self.real_rows("SELECT at FROM orders WHERE id = 2")[0][0])
 
+    def test_a_clock_that_ticks_once_a_second_is_not_mistaken_for_a_change(self):
+        self.ok("http_request", url=self.api.url + "/clock")
+        self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={})  # reads are checked for it
+        time.sleep(1.1)  # the clock has moved on since the agent read it; two quick reads now still agree
+        self.assertEqual(self.api_call("/api/check")["drift"], [])
+        self.api.balance = 75  # while a real change is still caught, and only that
+        drift = self.api_call("/api/check")["drift"]
+        self.assertEqual([d[0] for d in drift[0]["diffs"]], ["balance"], drift)
+
     def test_web_reads_ignore_what_changes_on_its_own(self):
         self.ok("http_request", url=self.api.url + "/status")
         self.ok("http_request", url=self.api.url + "/page")
@@ -224,27 +236,75 @@ class TheWorldMovedMeanwhile(RehearseCase):
     def test_a_file_the_agent_only_read_is_checked_too(self):
         self.ok("read_file", path="notes.txt")
         self.ok("send_email", to="a@example.com", subject="summary", body="two lines")
-        with open(os.path.join(self.ws, "notes.txt"), "a") as f:
+        with open(os.path.join(self.ws, "notes.txt"), "a", encoding="utf-8") as f:
             f.write("line three\n")
         drift = self.api_call("/api/check")["drift"]
         self.assertEqual(drift[0]["what"], "notes.txt")
         self.assertIn("+line three", drift[0]["diff"])
 
 
+class FailedOrUnknown(RehearseCase):
+    """"It failed" and "it may have happened" are different answers, and each is only given when it is true."""
+
+    def status(self, n=1):
+        report = self.apply([n])
+        return report["stopped"]["status"] if report["stopped"] else "applied"
+
+    def test_a_clear_no_is_a_failure(self):
+        for n, code in enumerate((400, 402, 403, 404, 409, 422, 429, 501), 1):
+            self.ok("http_request", method="POST", url=self.api.url + "/say/%d" % code, body={})
+            self.assertEqual(self.status(n), "failed", code)
+        self.ok("http_request", method="POST", url="http://127.0.0.1:9/x", body={})  # nobody is there to take it
+        self.assertEqual(self.status(n + 1), "failed")
+        self.assertIn("could not be sent", self.unit(n + 1)["error"])
+
+    def test_a_server_that_breaks_down_may_have_done_it(self):
+        for n, code in enumerate((408, 500, 502, 503, 504), 1):
+            self.ok("http_request", method="POST", url=self.api.url + "/say/%d" % code, body={})
+            self.assertEqual(self.status(n), "unknown", code)
+            self.assertRegex(self.unit(n)["error"], r"HTTP %d: [\s\S]*may or may not have done it" % code)
+
+    def test_a_request_whose_answer_got_lost_is_not_done_twice(self):
+        self.api.cut = 1
+        self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={"title": "once"})
+        self.assertEqual(self.status(), "unknown")
+        self.assertIn("may or may not have happened", self.unit(1)["error"])
+        self.assertEqual(self.status(), "applied")  # the same Idempotency-Key, so the service gives the answer that got lost
+        self.assertEqual(len(self.api.tickets), 1)
+        self.assertEqual(self.unit(1)["result"]["title"], "once")
+
+    def test_an_email_whose_answer_got_lost_can_be_recognised(self):
+        self.smtp.cut = 1
+        self.ok("send_email", to="a@example.com", subject="hi", body="hello")
+        self.assertEqual(self.status(), "unknown")
+        self.assertIn("may or may not have been sent", self.unit(1)["error"])
+        self.assertEqual(self.status(), "applied")
+        ids = [next(x for x in m["data"].splitlines() if x.lower().startswith("message-id")) for m in self.smtp.messages]
+        self.assertEqual(ids, ids[:1] * 2)
+
+
 class Failures(RehearseCase):
     def test_it_stops_at_the_first_failure(self):
-        self.ok("http_request", method="POST", url=self.api.url + "/fail", body={})
+        self.ok("http_request", method="POST", url=self.api.url + "/say/403", body={})
         self.ok("send_email", to="a@example.com", subject="x", body="y")
         report = self.apply()
         self.assertEqual(report["applied"], [])
         self.assertEqual(report["stopped"]["status"], "failed")
-        self.assertIn("HTTP 500", report["stopped"]["error"])
+        self.assertIn("HTTP 403", report["stopped"]["error"])
         self.assertEqual(report["not_applied"], ["u2"])
         self.assertEqual(self.smtp.messages, [])
         self.assertEqual(self.unit(2)["status"], "staged")
         self.ok("broken_action")
         report = self.apply([3])
         self.assertIn("read-only today", report["stopped"]["error"])
+
+    def test_an_email_the_mail_server_refuses_is_reported_as_not_sent(self):
+        self.smtp.reject = "554 5.7.1 Message refused by policy"
+        self.ok("send_email", to="a@example.com", subject="hi", body="hello")
+        report = self.apply()
+        self.assertEqual(report["stopped"]["status"], "failed", report)  # not "may or may not have been sent"
+        self.assertIn("refused", report["stopped"]["error"])
+        self.assertEqual(self.smtp.messages, [])
 
     def test_email_without_settings_is_caught_before_anything_happens(self):
         self.stop()
@@ -292,14 +352,23 @@ class Persistence(RehearseCase):
         proc = subprocess.Popen([sys.executable, "-m", "rehearse", "review", "--no-open"], env=self.env,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         try:
-            for line in proc.stdout:
+            import queue
+            import threading
+            lines = queue.Queue()
+            threading.Thread(target=lambda: [lines.put(x) for x in proc.stdout], daemon=True).start()
+            deadline = time.time() + 30
+            while True:
+                try:
+                    line = lines.get(timeout=max(0.1, deadline - time.time()))
+                except queue.Empty:
+                    self.fail("rehearse review showed no address within 30 seconds")
                 if line.startswith("http://"):
                     break
-            with open(os.path.join(self.home, "current.json")) as f:
+            with open(os.path.join(self.home, "current.json"), encoding="utf-8") as f:
                 self.info = json.load(f)
             self.assertEqual(self.info["pid"], proc.pid)
             self.assertEqual(self.apply()["applied"], ["u1", "u2"])
-            with open(os.path.join(self.ws, "later.txt")) as f:
+            with open(os.path.join(self.ws, "later.txt"), encoding="utf-8") as f:
                 self.assertEqual(f.read(), "written after the app closed\n")
             self.assertEqual(self.smtp.messages[0]["to"], ["b@example.com"])
         finally:
@@ -315,7 +384,7 @@ class Persistence(RehearseCase):
         self.apply()
         self.assertEqual(self.api.writes()[0]["headers"]["Authorization"], "Bearer secret-token-123")
         sdir = os.path.join(self.home, "sessions", self.changes()["session"])
-        with open(os.path.join(sdir, "state.json")) as f:
+        with open(os.path.join(sdir, "state.json"), encoding="utf-8") as f:
             self.assertNotIn("secret-token-123", f.read())
 
 
@@ -384,6 +453,159 @@ class BudgetsRefill(RehearseCase):
         self.assertTrue(self.tool("send_email", to="a@example.com", subject="2", body="x")[1])
         self.assertEqual(self.apply()["applied"], ["u1"])
         self.ok("send_email", to="a@example.com", subject="3", body="x")
+
+
+class TextInAnyLanguage(RehearseCase):
+    """Names and text in any language, in every kind of change, arrive exactly as the agent wrote them."""
+
+    def test_text_in_any_language_survives_every_kind_of_change(self):
+        import email
+        import email.policy
+        text = "Grüße aus Köln, café naïve: 日本語のテキスト, Ελληνικά, עברית, emoji 🙂"
+        path = "notes/ünïcødé 名前 folder/résumé 履歴.txt"
+        self.ok("write_file", path=path, content=text + "\n")
+        self.ok("sql", sql="UPDATE orders SET note = ? WHERE id = 1", params=[text])
+        self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={"title": text})
+        self.ok("send_email", to="Zoë Brontë <zoe@example.com>", cc=["Jürgen <jurgen@bücher.example>"],
+                subject="Grüße 日本 🙂", body=text)
+        titles = " ".join(u["title"] for u in self.changes()["units"])
+        self.assertIn("résumé 履歴.txt", titles)
+        report = self.apply()
+        self.assertEqual(len(report["applied"]), 4, report)
+        with open(os.path.join(self.ws, path), encoding="utf-8") as f:
+            self.assertEqual(f.read(), text + "\n")
+        self.assertEqual(self.real_rows("SELECT note FROM orders WHERE id = 1"), [(text,)])
+        self.assertEqual(self.api.writes()[0]["body"], {"title": text})
+        mail = email.message_from_string(self.smtp.messages[0]["data"], policy=email.policy.default)
+        self.assertEqual(mail["Subject"], "Grüße 日本 🙂")
+        self.assertEqual(mail["To"].addresses[0].display_name, "Zoë Brontë")
+        self.assertEqual(mail.get_content().strip(), text)
+        self.assertEqual(self.smtp.messages[0]["to"], ["zoe@example.com", "jurgen@xn--bcher-kva.example"])
+
+
+class UpdateNotice(RehearseCase):
+    """A newer release is mentioned in one line, looked up at most once a day; nothing is ever installed."""
+
+    def more_env(self):
+        return {"REHEARSE_NO_UPDATE_CHECK": "", "REHEARSE_UPDATE_CHECK": "1",
+                "REHEARSE_UPDATE_URL": self.api.url + "/releases/latest"}
+
+    def update(self):
+        deadline = time.time() + 15  # the look happens in the background
+        while time.time() < deadline:
+            if os.path.exists(os.path.join(self.home, "update-check.json")):
+                time.sleep(1.2)  # the notice is re-read at most once a minute; a fresh start reads it at once
+                break
+            time.sleep(0.1)
+        return self.changes().get("update")
+
+    def lookups(self):
+        return [r for r in self.api.requests if r["path"] == "/releases/latest"]
+
+    def test_a_newer_release_is_mentioned_and_looked_up_once_a_day(self):
+        self.update()
+        self.stop()
+        self.start()  # a fresh Rehearse reads what was found; it doesn't ask again within the day
+        up = self.changes()["update"]
+        self.assertEqual(up["version"], "9.9.9")
+        self.assertIn("upgrade", up["how"])
+        self.assertEqual(up["url"], "https://github.com/dennisgbay22-rgb/rehearse/releases/tag/v9.9.9")
+        self.assertEqual(len(self.lookups()), 1)
+        with open(os.path.join(self.home, "update-check.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["version"], "9.9.9")
+
+
+class NoUpdateNotice(RehearseCase):
+    def more_env(self):
+        self.api.release = "v0.0.1"  # older than this Rehearse
+        return {"REHEARSE_NO_UPDATE_CHECK": "", "REHEARSE_UPDATE_CHECK": "1",
+                "REHEARSE_UPDATE_URL": self.api.url + "/releases/latest"}
+
+    def test_nothing_is_said_when_this_is_the_newest(self):
+        deadline = time.time() + 15
+        while time.time() < deadline and not os.path.exists(os.path.join(self.home, "update-check.json")):
+            time.sleep(0.1)
+        self.assertTrue(os.path.exists(os.path.join(self.home, "update-check.json")))
+        self.assertIsNone(self.changes()["update"])
+
+
+class UpdateLookupFails(RehearseCase):
+    def more_env(self):
+        return {"REHEARSE_NO_UPDATE_CHECK": "", "REHEARSE_UPDATE_CHECK": "1",
+                "REHEARSE_UPDATE_URL": "http://127.0.0.1:9/releases/latest"}  # nothing answers there
+
+    def test_a_failed_lookup_changes_nothing_and_waits_a_day(self):
+        self.ok("write_file", path="ok.txt", content="fine\n")
+        deadline = time.time() + 15
+        while time.time() < deadline and not os.path.exists(os.path.join(self.home, "update-check.json")):
+            time.sleep(0.1)
+        self.assertIsNone(self.changes()["update"])
+        self.assertEqual(self.apply()["applied"], ["u1"])
+
+
+class UpdateSettings(unittest.TestCase):
+    def test_on_off_and_versions(self):
+        from rehearse import updates
+        self.assertTrue(updates.enabled({}))
+        self.assertFalse(updates.enabled({"REHEARSE_NO_UPDATE_CHECK": "1"}))
+        self.assertFalse(updates.enabled({"CI": "true"}))
+        self.assertFalse(updates.enabled({"GITHUB_ACTIONS": "true"}))
+        self.assertTrue(updates.enabled({"CI": "true", "REHEARSE_UPDATE_CHECK": "1"}))
+        self.assertFalse(updates.enabled({"REHEARSE_UPDATE_CHECK": "1", "REHEARSE_NO_UPDATE_CHECK": "yes"}))
+        for signed in ({"REHEARSE_LICENSE": "RHL1.x.y"}, {"REHEARSE_LICENSE_FILE": "/etc/rehearse.licence"}):
+            self.assertFalse(updates.enabled(signed))  # it promises no connection of Rehearse's own
+            self.assertTrue(updates.enabled(dict(signed, REHEARSE_UPDATE_CHECK="1")))
+        home = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, home, True)
+        self.assertTrue(updates.enabled({}, home))
+        with open(os.path.join(home, "licence.txt"), "w") as f:  # where `rehearse licence install` puts it
+            f.write("RHL1.x.y")
+        self.assertFalse(updates.enabled({}, home))
+        with mock.patch.dict(os.environ), mock.patch("rehearse.core.fetch") as asked:
+            for k in ("CI", "GITHUB_ACTIONS", "REHEARSE_NO_UPDATE_CHECK"):
+                os.environ.pop(k, None)
+            self.assertIsNone(updates.check(home))
+            self.assertIsNone(updates.notice(home))
+        asked.assert_not_called()
+        self.assertGreater(updates.version_tuple("v0.3.10"), updates.version_tuple("0.3.9"))
+        self.assertEqual(updates.version_tuple("1.2"), (1, 2, 0))
+        self.assertEqual(updates.how_to_upgrade("/Users/ada/.local/pipx/venvs/rehearse"), "pipx upgrade rehearse")
+        self.assertEqual(updates.how_to_upgrade(r"C:\Users\ada\pipx\venvs\rehearse"), "pipx upgrade rehearse")
+        self.assertIn("pip install --upgrade", updates.how_to_upgrade("/usr"))
+
+
+class NoWaitingForTheNetwork(unittest.TestCase):
+    """Some Macs take about half a minute to answer "what is this computer called?", so Rehearse never asks."""
+
+    def test_starting_up_and_sending_email_never_look_up_this_computers_name(self):
+        import shutil
+        import tempfile
+        from unittest import mock
+        from helpers import FakeSMTP
+        from rehearse.core import APPLIED
+        from rehearse.session import Session
+        tmp = tempfile.mkdtemp()
+        smtp = FakeSMTP()
+        settings = {"REHEARSE_SMTP_HOST": "127.0.0.1", "REHEARSE_SMTP_PORT": str(smtp.port),
+                    "REHEARSE_SMTP_SECURITY": "none", "REHEARSE_SMTP_FROM": "Agent <agent@example.com>"}
+        asked = AssertionError("Rehearse looked up this computer's name")
+        try:
+            ws = os.path.join(tmp, "ws")
+            os.makedirs(ws)
+            with mock.patch.dict(os.environ, settings), mock.patch("socket.getfqdn", side_effect=asked), \
+                    mock.patch("socket.gethostbyaddr", side_effect=asked):
+                os.environ.pop("REHEARSE_EMAIL_DIR", None)
+                s = Session(home=os.path.join(tmp, "home"), workspace=ws, log=lambda m: None)
+                try:
+                    s.call("send_email", {"to": "a@example.com", "subject": "hi", "body": "hello"})
+                    s.apply(list(s.units))
+                    self.assertEqual(s.units["u1"]["status"], APPLIED, s.units["u1"].get("error"))
+                finally:
+                    s.review.close()
+            self.assertEqual(len(smtp.messages), 1)
+        finally:
+            smtp.close()
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 class CrashRecovery(unittest.TestCase):

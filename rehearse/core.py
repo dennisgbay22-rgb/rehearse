@@ -10,16 +10,20 @@ other's references, which a plain text search finds.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
 import re
 import secrets
+import socketserver
 import sqlite3
+import ssl
 import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+from http.server import ThreadingHTTPServer
 
 from . import __version__
 
@@ -37,7 +41,9 @@ KINDS = {"file": "files", "db": "sql", "web": "web", "email": "email", "tool": "
 SECRET_HEADERS = ("authorization", "proxy-authorization", "x-api-key", "api-key", "cookie", "x-auth-token")
 MASK = "••••••"
 
-MAX_BODY = 1024 * 1024
+MB = 1024 * 1024
+MAX_BODY = MB
+TEXT = 5 * MB  # texts up to this size are shown and compared line by line; larger ones are handled like binary files
 ROWS_KEEP = 1000     # rows kept to compare when applying
 ROWS_HASH = 100000   # rows hashed
 
@@ -81,6 +87,46 @@ def sha(data):
     if isinstance(data, str):
         data = data.encode("utf-8", "surrogatepass")
     return hashlib.sha256(data).hexdigest()
+
+
+def file_hash(path):
+    """A file's SHA-256, read in pieces, or None if there is no such file."""
+    if not os.path.isfile(path):
+        return None
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for piece in iter(lambda: f.read(MB), b""):
+            digest.update(piece)
+    return digest.hexdigest()
+
+
+def text_in(path):
+    """A file's text, or None if it isn't UTF-8 text small enough to be handled as one."""
+    if os.path.getsize(path) > TEXT:
+        return None
+    with open(path, "rb") as f:
+        data = f.read()
+    try:
+        return data.decode("utf-8") if b"\0" not in data else None
+    except UnicodeDecodeError:
+        return None
+
+
+class NoAnswer(Exception):
+    """The database's answer to COMMIT never came, so it may have happened."""
+
+
+class ToolError(Exception):
+    """Said to the agent."""
+
+
+def file_title(p):
+    """What a file change does, in a few words."""
+    if p["base"] is None:
+        return "Create %s%s" % (p["path"], ", a copy of %s" % p["from"] if p.get("from") else "")
+    if not p.get("final_blob"):
+        return "Delete %s%s" % (p["path"], ", moved to %s" % p["to"] if p.get("to") else "")
+    return "%s %s" % ("Replace" if p.get("raw") and not p.get("hunks") else "Edit", p["path"])
 
 
 # looking a reference up in a real result
@@ -159,6 +205,16 @@ def as_text(value):
 
 def sql_escape(text):     # a reference inside an SQL string literal
     return text.replace("'", "''")
+
+
+HIDDEN_RE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\xad\u180e\u200b\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb"
+                       "\U000e0000-\U000e007f\ud800-\udfff]")
+
+
+def visible(text):
+    """Text for a person to read, with nothing hidden in it: characters that show nothing, or that turn the text around
+    them the other way, are written out, such as [U+202E]."""
+    return HIDDEN_RE.sub(lambda m: "[U+%04X]" % ord(m.group(0)), text)
 
 
 def url_escape(text):     # inside a URL
@@ -246,10 +302,85 @@ def fill_email(msg, resolve):
     return out, sorted(set(missing))
 
 
-def fill_sql(statement, resolve):
-    sql, m1 = substitute(statement["sql"], resolve, sql_escape)
+SQL_QUOTED = {  # by whether it's Postgres: texts, names, comments, and what a value can't be written into
+    False: re.compile(r"""(?P<text>'(?:[^']|'')*')|(?P<name>"(?:[^"]|"")*"|`(?:[^`]|``)*`)|(?P<comment>--[^\n]*|/\*.*?(?:\*/|\Z))|"""
+                      r"""(?P<closed>\[[^\]]*\])""", re.S),
+    True: re.compile(r"""(?P<escaped>(?:[eE]|[uU]&)'(?:[^'\\]|\\.|'')*')|(?P<text>'(?:[^']|'')*')|(?P<name>"(?:[^"]|"")*")|"""
+                     r"""(?P<comment>--[^\n\r]*)|(?P<closed>\$(?P<tag>\w*)\$.*?\$(?P=tag)\$)""", re.S)}
+
+
+def comment_end(sql, at):
+    """Where a /* comment */ that starts here ends in Postgres, where they nest."""
+    deep = 0
+    while at < len(sql):
+        deep, step = (deep + 1, 2) if sql.startswith("/*", at) else (deep - 1, 2) if sql.startswith("*/", at) else (deep, 1)
+        at += step
+        if not deep:
+            break
+    return at
+
+
+def sql_parts(sql, postgres=False):
+    """A statement in pieces, as the database reads it: [(what it is, the piece)], with "code" for what isn't quoted."""
+    out, at, start = [], 0, 0
+    while at < len(sql):
+        if postgres and sql.startswith("/*", at):
+            kind, end = "comment", comment_end(sql, at)
+        else:
+            m = SQL_QUOTED[postgres].match(sql, at)
+            if not m:
+                at += 1
+                continue
+            kind, end = next(k for k in ("escaped", "text", "name", "comment", "closed") if m.groupdict().get(k)), m.end()
+        if start < at:
+            out.append(("code", sql[start:at]))
+        out.append((kind, sql[at:end]))
+        at = start = end
+    return out + ([("code", sql[start:])] if start < len(sql) else [])
+
+
+def _written(value, kind, postgres):
+    """A real value, written so that it stays one value where its placeholder stands in a statement."""
+    text = as_text(value)
+    if kind == "code":
+        if value is None:
+            return "NULL"
+        if isinstance(value, bool):
+            return text.upper() if postgres else str(int(value))
+        if not isinstance(value, str) and re.fullmatch(r"-?\d+(\.\d+)?([eE][-+]?\d+)?", text):
+            return "(%s)" % text if text.startswith("-") else text
+        return "'%s'" % sql_escape(text)
+    if kind == "comment":
+        return re.sub(r"[\r\n]|\*/|/\*", " ", text)
+    if kind == "name":
+        return text.replace('"', '""').replace("`", "``" if not postgres else "`")
+    return sql_escape(text.replace("\\", "\\\\") if kind == "escaped" else text)
+
+
+def fill_sql_text(sql, resolve, postgres=False):
+    """Fill in the references in a statement's text. In a quoted text the value is escaped for it; on its own it becomes a
+    number, NULL or a quoted text, so that no value can turn into a piece of the statement."""
+    if not TOKEN_RE.search(sql):
+        return sql, []
+    missing, out = [], []
+    for kind, piece in sql_parts(sql, postgres):
+        if TOKEN_RE.search(piece) and (kind == "closed" or kind == "code" and re.search(r"['\"]|\$\w*\$" if postgres else r"['\"`\[]", piece)):
+            raise ValueError("a placeholder can't be filled in there; give it in params")
+
+        def fill(m):
+            found, value = resolve(m.group(0))
+            if not found:
+                missing.append(m.group(0))
+                return m.group(0)
+            return _written(value, kind, postgres)
+        out.append(TOKEN_RE.sub(fill, piece))
+    return "".join(out), sorted(set(missing))
+
+
+def fill_sql(statement, resolve, postgres=False):
+    sql, m1 = fill_sql_text(statement["sql"], resolve, postgres)
     params, m2 = substitute(statement.get("params") or [], resolve)
-    return as_text(sql), params, sorted(set(m1 + m2))
+    return sql, params, sorted(set(m1 + m2))
 
 
 # secrets: the agent writes ${secret:NAME}; the value is put in only when the request is sent, and only to the
@@ -343,7 +474,16 @@ def fill_secrets(req, secrets, environ=None):
     else:
         body = _replace(body, SECRET_RE, value)
     return dict(req, url=_replace(req["url"], SECRET_RE, value, url_escape),
-                headers=_replace(headers, SECRET_RE, value, header_escape), body=body)
+                headers=_replace(headers, SECRET_RE, value, header_escape), body=body, stay=True)
+
+
+def _forms(value):
+    """The ways a secret can come back: as it is, in a URL, in JSON, or in base64 (alone or as the first half of a pair)."""
+    raw = value.encode("utf-8")
+    whole = base64.b64encode(raw[:len(raw) // 3 * 3]).decode("ascii")
+    return sorted({value, urllib.parse.quote(value), urllib.parse.quote(value, safe=""), urllib.parse.quote_plus(value),
+                   json.dumps(value)[1:-1], json.dumps(value, ensure_ascii=False)[1:-1], whole,
+                   whole.replace("+", "-").replace("/", "_")}, key=len, reverse=True)
 
 
 def mask_secrets(text, secrets, environ=None):
@@ -354,7 +494,9 @@ def mask_secrets(text, secrets, environ=None):
     for name in sorted(secrets):
         v = environ.get(name)
         if v and len(v) >= 6:
-            text = text.replace(v, "${secret:%s}" % name)
+            for form in _forms(v):
+                if len(form) >= 6:
+                    text = text.replace(form, "${secret:%s}" % name)
     return text
 
 
@@ -416,14 +558,126 @@ def rows_hash(rows):
 
 # the web
 
-_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
+KEPT_ON_THE_WAY = ("accept", "accept-encoding", "accept-language", "range", "user-agent")
 
 
-def _opener(url):
-    """Local addresses are reached directly; everything else goes the way the user's system is set up."""
+def _server(url):
+    p = urllib.parse.urlsplit(url)
+    return p.scheme.lower(), (p.hostname or "").lower(), p.port or {"http": 80, "https": 443}.get(p.scheme.lower())
+
+
+def same_server(old, new):
+    """Whether a redirect stays on the same server (or only moves it from http to https)."""
+    try:
+        a, b = _server(old), _server(new)
+    except ValueError:
+        return False
+    return a == b or (a[1] == b[1] and (a[0], a[2], b[0], b[2]) == ("http", 80, "https", 443))
+
+
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    """Redirects are followed, but another site never gets what was meant for the first one. It gets none of the request's
+    own headers, which can hold a password or a key; and a request that carries a ${secret:...} isn't followed there at
+    all, because the address itself can hold it. The redirect is then the answer."""
+
+    def __init__(self, stay=False):
+        self.stay = stay
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if same_server(req.full_url, newurl):
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+        if self.stay or not newurl.lower().startswith(("http://", "https://")):
+            return None
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None:
+            new.headers = {k: v for k, v in new.headers.items() if k.lower() in KEPT_ON_THE_WAY}
+        return new
+
+
+_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}), _Redirects())
+
+
+# Where systems keep their own list of trusted certificates, for a Python that starts without one.
+CA_FILES = ("/etc/ssl/cert.pem",  # macOS (kept up to date by the system), Alpine, some others
+            "/etc/ssl/certs/ca-certificates.crt",  # Debian, Ubuntu
+            "/etc/pki/tls/certs/ca-bundle.crt")  # Fedora, RHEL
+
+
+def tls_context():
+    """TLS that trusts the system's certificates, plus a company's own CA from REHEARSE_CA_BUNDLE when set.
+
+    A fresh context each call: callers may add to it. Certificates are always checked. Python installed from
+    python.org on a Mac trusts no certificate at all until its "Install Certificates" step is run, which would make
+    every encrypted request fail; when the default setup trusts nothing, the system's own list is used.
+    """
+    ctx = ssl.create_default_context()
+    if not ctx.cert_store_stats().get("x509_ca"):
+        _trust_system_list(ctx)
+    bundle = os.environ.get("REHEARSE_CA_BUNDLE")
+    if bundle:
+        ctx.load_verify_locations(cafile=bundle)
+    return ctx
+
+
+def _trust_system_list(ctx):
+    try:
+        import certifi  # optional: often installed alongside other tools
+        ctx.load_verify_locations(cafile=certifi.where())
+        return
+    except Exception:  # noqa: BLE001 - not installed, or unusable: try the system's files
+        pass
+    for path in CA_FILES:
+        if os.path.isfile(path):
+            try:
+                ctx.load_verify_locations(cafile=path)
+                return
+            except (OSError, ssl.SSLError):
+                continue
+
+
+def _opener(url, stay=False):
+    """Local addresses are reached directly; everything else goes the way the system is set up (HTTPS_PROXY,
+    NO_PROXY), with tls_context's trust: the system's certificates, and REHEARSE_CA_BUNDLE as well when set."""
     host = (urllib.parse.urlsplit(url).hostname or "").lower()
-    return _DIRECT if host in LOCAL_HOSTS else urllib.request.build_opener()
+    if host in LOCAL_HOSTS:
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}), _Redirects(stay))
+    return urllib.request.build_opener(urllib.request.HTTPSHandler(context=tls_context()), _Redirects(stay))
+
+
+def strip_password(url):
+    """A database URL as it may be shown and stored: without its password. ValueError when it isn't clear where that ends."""
+    try:
+        p = urllib.parse.urlsplit(url)
+    except ValueError:
+        p = None
+    # past the server, an @ belongs to a password with a / or the like in it, or to a user's name in the query
+    if p is None or "@" in p.path + p.fragment or any(
+            "@" in x and x.split("=", 1)[0].lower() not in ("user", "username", "role") for x in p.query.split("&")):
+        raise ValueError("this database URL can't be read. If its password has any of / ? # [ ] in it, write them as "
+                         "%2F %3F %23 %5B %5D.")
+    netloc = p.netloc
+    if "@" in netloc:
+        userinfo, host = netloc.rsplit("@", 1)
+        user = userinfo.split(":", 1)[0]
+        netloc = (user + "@" if user else "") + host
+    query = p.query
+    if query:
+        query = urllib.parse.urlencode([(k, v) for k, v in urllib.parse.parse_qsl(query, keep_blank_values=True)
+                                        if k.lower() not in ("password", "pass", "pwd", "sslpassword")])
+    return urllib.parse.urlunsplit((p.scheme, netloc, p.path, query, p.fragment))
+
+
+class NoLookupHTTPServer(ThreadingHTTPServer):
+    """A threading HTTP server that doesn't ask the network for this computer's name when it starts.
+
+    http.server looks the name up (socket.getfqdn) only to fill a field nothing here reads, and on
+    some Macs that lookup waits about half a minute before it gives up, which made Rehearse slow to
+    start there."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def ping_review(session_dir, timeout=1.0):
@@ -431,9 +685,15 @@ def ping_review(session_dir, timeout=1.0):
     try:
         with open(os.path.join(session_dir, "server.json"), "rb") as f:
             info = json.loads(f.read().decode("utf-8"))
-        req = urllib.request.Request("http://127.0.0.1:%d/api/ping" % int(info["port"]),
-                                     headers={"X-Rehearse-Key": info["key"]})
-        with _DIRECT.open(req, timeout=timeout) as r:
+        base = info.get("ping") or "http://127.0.0.1:%d" % int(info["port"])
+        req = urllib.request.Request(base + "/api/ping", headers={"X-Rehearse-Key": info["key"]})
+        opener = _DIRECT
+        if base.startswith("https:"):  # this computer's own review server, maybe with a company certificate
+            ctx = ssl.create_default_context()
+            ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                                 urllib.request.HTTPSHandler(context=ctx))
+        with opener.open(req, timeout=timeout) as r:
             if json.loads(r.read().decode("utf-8")).get("session") == info.get("session"):
                 return info
     except Exception:
@@ -441,8 +701,9 @@ def ping_review(session_dir, timeout=1.0):
     return None
 
 
-def fetch(method, url, headers=None, body=None, timeout=30):
-    """One real HTTP request: (status, headers, text, parsed JSON or None)."""
+def fetch(method, url, headers=None, body=None, timeout=30, stay=False):
+    """One real HTTP request: (status, headers, text, parsed JSON or None). With stay=True (it carries a secret), a
+    redirect to another site is the answer rather than followed."""
     headers = {str(k): as_text(v) for k, v in (headers or {}).items()}
     if not any(k.lower() == "user-agent" for k in headers):
         headers["User-Agent"] = "rehearse/" + __version__
@@ -456,7 +717,7 @@ def fetch(method, url, headers=None, body=None, timeout=30):
             data = as_text(body).encode("utf-8")
     req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
-        resp = _opener(url).open(req, timeout=timeout)
+        resp = _opener(url, stay).open(req, timeout=timeout)
         status, raw, rh = resp.status, resp.read(MAX_BODY + 1), dict(resp.headers)
     except urllib.error.HTTPError as e:
         status, raw, rh = e.code, e.read(MAX_BODY + 1), dict(e.headers or {})
@@ -470,23 +731,35 @@ def fetch(method, url, headers=None, body=None, timeout=30):
 
 # disk
 
-def atomic_write(path, data: bytes, mode=0o600):
-    """Write a file so that a crash leaves either the old content or the new, never a mix."""
+def atomic_write(path, data, mode=0o600, name=None):
+    """Write a file so that a crash leaves either the old content or the new, never a mix. data is bytes, or a file to
+    copy; with name(sha256) given, that says where it goes, None for nowhere. Returns the content's SHA-256."""
     directory = os.path.dirname(os.path.abspath(path))
     fd, tmp = tempfile.mkstemp(dir=directory, prefix=".rehearse-tmp-")
+    digest = hashlib.sha256()
     try:
         with os.fdopen(fd, "wb") as f:
-            f.write(data)
+            for piece in [data] if isinstance(data, bytes) else iter(lambda: data.read(MB), b""):
+                digest.update(piece)
+                f.write(piece)
             f.flush()
             os.fsync(f.fileno())
         os.chmod(tmp, mode)
-        os.replace(tmp, path)
+        to = name(digest.hexdigest()) if name else path
+        os.replace(tmp, to) if to else os.unlink(tmp)
+        return digest.hexdigest()
     except BaseException:
         try:
             os.unlink(tmp)
         except OSError:
             pass
         raise
+
+
+def within(path, root):
+    """Whether a file's folder is really inside root, links followed."""
+    folder, root = (os.path.normcase(os.path.realpath(p)) for p in (os.path.dirname(path), root))
+    return folder == root or folder.startswith(root.rstrip(os.sep) + os.sep)
 
 
 class Store:
@@ -508,8 +781,45 @@ class Store:
         return h
 
     def blob(self, h: str) -> str:
-        with open(os.path.join(self.root, "blobs", h), "rb") as f:
-            return f.read().decode("utf-8", "surrogatepass")
+        with open(self.path(h), "rb") as f:
+            data = f.read()
+        if sha(data) != h:
+            raise ValueError("the stored content %s has been changed" % h[:12])
+        return data.decode("utf-8", "surrogatepass")
+
+    def path(self, h):
+        if h != "new" and not re.fullmatch(r"[0-9a-f]{64}", str(h)):  # a changeset can come from a repository
+            raise ValueError("%r is not the name of a stored content" % str(h)[:80])
+        return os.path.join(self.root, "blobs", h)
+
+    def _unless_there(self, h):
+        return None if os.path.exists(self.path(h)) else self.path(h)
+
+    def put_bytes(self, data):
+        return atomic_write(self.path("new"), data, name=self._unless_there)
+
+    def put_file(self, path):
+        """Copy a file aside, of any size. Returns the SHA-256 it is kept under."""
+        with open(path, "rb") as f:
+            return atomic_write(self.path("new"), f, name=self._unless_there)
+
+    def keep(self, path, h):
+        """Keep a file that is about to be replaced or deleted. A link costs nothing; where links don't work, it is copied."""
+        if not os.path.exists(self.path(h)):
+            try:
+                os.link(path, self.path(h))
+            except (OSError, NotImplementedError, AttributeError):
+                self.put_file(path)
+        return h
+
+    def take(self, h, path, mode):
+        """Put a kept content in place, byte for byte."""
+        def intact(digest):
+            if digest != h:
+                raise OSError("the stored content for %s was damaged, so it was not put in place" % path)
+            return path
+        with open(self.path(h), "rb") as f:
+            atomic_write(path, f, mode, name=intact)
 
     def save(self, state):
         atomic_write(self.state_path, json.dumps(state, indent=1, ensure_ascii=False).encode("utf-8"))

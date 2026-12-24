@@ -12,9 +12,9 @@ import sys
 import threading
 import time
 import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
-from .core import TOKEN_RE
+from .core import TOKEN_RE, NoLookupHTTPServer
 from .mcpclient import MCPClient, result_text
 
 NOTES = """# Support notes
@@ -90,7 +90,7 @@ class Helpdesk:
                         desk.seen[key] = result
                 return self._send(*result)
 
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        self.httpd = NoLookupHTTPServer(("127.0.0.1", port), Handler)
         self.httpd.daemon_threads = True
         self.url = "http://127.0.0.1:%d" % self.httpd.server_address[1]
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
@@ -99,7 +99,7 @@ class Helpdesk:
 def make_world(base):
     ws = os.path.join(base, "workspace")
     os.makedirs(ws, exist_ok=True)
-    with open(os.path.join(ws, "notes.md"), "w", encoding="utf-8") as f:
+    with open(os.path.join(ws, "notes.md"), "w", encoding="utf-8", newline="\n") as f:  # the same bytes on every OS
         f.write(NOTES)
     db = os.path.join(ws, "shop.db")
     conn = sqlite3.connect(db)
@@ -134,6 +134,7 @@ def run(args):
     outbox = os.path.join(base, "outbox")
     env = os.environ.copy()
     env.update({"REHEARSE_HOME": os.path.join(base, "home"), "REHEARSE_EMAIL_DIR": outbox,
+                "REHEARSE_NO_UPDATE_CHECK": "1",  # the demo talks to nothing beyond this computer
                 "PYTHONPATH": os.pathsep.join(filter(None, [os.path.dirname(os.path.dirname(
                     os.path.abspath(__file__))), env.get("PYTHONPATH")]))})
     log = open(os.path.join(base, "rehearse.log"), "ab")

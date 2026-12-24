@@ -1,0 +1,206 @@
+"""Alerts in Slack, Microsoft Teams or any webhook, when a person is needed.
+
+Put an incoming webhook's address in REHEARSE_SLACK_WEBHOOK, REHEARSE_TEAMS_WEBHOOK (a Workflows webhook) or
+REHEARSE_ALERT_WEBHOOK (plain JSON). An address like that lets anyone post, so it is read only from the environment and
+never shown or stored.
+
+An alert is sent when changes have been waiting for a minute with nothing new, when the agent asks for a result now, when
+an approval was stopped (something moved, or the budget is used up), and when a change failed or may have happened. It
+says what the review page's list says, never the contents. REHEARSE_ALERT_DETAIL=counts leaves out the titles too.
+
+Sending happens in the background and never holds up or breaks the work.
+"""
+from __future__ import annotations
+
+import atexit
+import os
+import queue
+import threading
+import time
+
+from . import events, plans
+from .core import LOCAL_HOSTS, fetch, visible
+
+KINDS = {"file": ("file", "files"), "db": ("database change", "database changes"), "web": ("web request", "web requests"),
+         "email": ("email", "emails"), "tool": ("tool action", "tool actions")}
+SHOWN = 6
+
+
+def plural(n, one, many=None):
+    return "%d %s" % (n, one if n == 1 else many or one + "s")
+
+
+def places(environ=None):
+    """[(kind, address)] from the environment. An address that isn't https is refused, except on this computer."""
+    environ = os.environ if environ is None else environ
+    out = []
+    for kind, name in (("slack", "REHEARSE_SLACK_WEBHOOK"), ("teams", "REHEARSE_TEAMS_WEBHOOK"),
+                       ("json", "REHEARSE_ALERT_WEBHOOK")):
+        url = (environ.get(name) or "").strip()
+        if not url:
+            continue
+        host = url.split("://", 1)[-1].split("/", 1)[0].rsplit(":", 1)[0]
+        if not url.lower().startswith("https://") and host not in LOCAL_HOSTS:
+            raise SystemExit("rehearse: %s must be an https:// address" % name)
+        out.append((kind, url))
+    return out
+
+
+def _escape(text):  # what Slack asks for in its text
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def slack(a):
+    text = "*%s*" % _escape(a["title"]) + "".join("\n• " + _escape(x) for x in a["lines"])
+    blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": text[:2900]}},
+              {"type": "context", "elements": [{"type": "mrkdwn", "text": _escape(" · ".join(filter(None, (
+                  a["where"], None if a["link"] else a["how"]))))[:2900]}]}]
+    if a["link"]:
+        blocks.append({"type": "actions", "elements": [{"type": "button", "style": "primary", "url": a["link"],
+                                                        "text": {"type": "plain_text", "text": "Review"}}]})
+    return {"text": a["title"], "blocks": blocks}
+
+
+def teams(a):
+    def block(text, **more):
+        return dict({"type": "TextBlock", "text": text[:2000], "wrap": True}, **more)
+    body = [block(a["title"], weight="Bolder", size="Medium")]
+    body += [block("- " + x.replace("](", "] ("), spacing="Small") for x in a["lines"]]  # so that the agent's text can't be a link
+    body.append(block(" · ".join(filter(None, (a["where"], None if a["link"] else a["how"]))), isSubtle=True))
+    card = {"$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "type": "AdaptiveCard", "version": "1.4",
+            "body": body}
+    if a["link"]:
+        card["actions"] = [{"type": "Action.OpenUrl", "title": "Review", "url": a["link"]}]
+    return {"type": "message", "attachments": [{"contentType": "application/vnd.microsoft.card.adaptive",
+                                                "content": card}]}
+
+
+SHAPES = {"slack": slack, "teams": teams, "json": dict}
+
+
+class Alerts:
+    """Listens to Rehearse's notices and tells people when they're needed."""
+
+    def __init__(self, to, where, link=None, how="Run `rehearse review` on that computer.", waiting=None, quiet=None,
+                 detail=None, plan=None, log=None, or_else=""):
+        self.to, self.where, self.link, self.how = to, where, link, how
+        self.plan, self.log, self.or_else = plan, log, or_else  # () -> the plan, asked when there is a first alert to send
+        self.waiting = waiting  # () -> the changes waiting now, for the alert after a quiet minute
+        self.quiet = float(quiet if quiet is not None else os.environ.get("REHEARSE_ALERT_AFTER") or 60)
+        self.titles = (detail or os.environ.get("REHEARSE_ALERT_DETAIL") or "titles") != "counts"
+        self.failed = 0
+        self._queue, self._timer, self._told, self._lock = queue.Queue(), None, None, threading.Lock()
+        threading.Thread(target=self._work, daemon=True, name="rehearse-alerts").start()
+        events.listen(self.notice)
+        atexit.register(self.close)
+
+    # what to say
+
+    def notice(self, n):
+        name, change = n["event"], n.get("change") or {}
+        if n.get("repository"):  # on GitHub: say which pull request, and link to it
+            self.where = "%s #%s" % (n["repository"], n["pull_request"])
+            self.link = "%s/%s/pull/%s" % ((os.environ.get("GITHUB_SERVER_URL") or "https://github.com").rstrip("/"),
+                                           n["repository"], n["pull_request"])
+        if name in ("change.staged", "change.updated"):
+            self._later()
+        elif name == "apply.requested":
+            self.say("asked", "The agent is waiting for you", [n.get("reason") or ""] + self._numbers(n))
+        elif name == "apply.stopped":
+            said = [n["budget"]] if n.get("budget") else (n.get("drift") or []) + [
+                "#%s: %s" % kv for kv in sorted((n.get("problems") or {}).items())]
+            self.say("stopped", "Nothing was applied: the budget is used up" if n.get("budget") else
+                     "Nothing was applied: something changed since the rehearsal", said)
+        elif name in ("change.failed", "change.unknown"):
+            title = "#%s %s" % (change.get("n"), change.get("title")) if self.titles else "#%s" % change.get("n")
+            self.say(name.split(".")[1], "A change %s" % (
+                "failed" if name == "change.failed" else "may or may not have happened"),
+                [title + (": " + n["error"] if n.get("error") and self.titles else "")])
+        elif name == "github.published":
+            self.tell_waiting(n.get("changes") or [])
+
+    @staticmethod
+    def _numbers(n):
+        return ["Changes: " + ", ".join("#%s" % x for x in n["changes"])] if n.get("changes") else []
+
+    def _later(self):
+        """Once nothing new has come for a while, say what is waiting. Every new change starts the wait again."""
+        with self._lock:
+            if self._timer:
+                self._timer.cancel()
+            self._timer = threading.Timer(self.quiet, self._quiet_now)
+            self._timer.daemon = True
+            self._timer.start()
+
+    def _quiet_now(self):
+        if self.waiting:
+            self.tell_waiting(self.waiting())
+
+    def tell_waiting(self, changes):
+        now = [(c["n"], c["title"]) for c in changes]
+        if not now or now == self._told:  # dealt with meanwhile, or already said
+            return
+        self._told = now
+        if self.titles:
+            lines = ["#%d %s" % x for x in now[:SHOWN]]
+            if len(now) > SHOWN:
+                lines.append("and %d more" % (len(now) - SHOWN))
+        else:
+            kinds = [c["kind"] for c in changes]
+            lines = [", ".join(plural(kinds.count(k), *KINDS[k]) for k in KINDS if k in kinds)]
+        self.say("waiting", "%s waiting for your approval" % (
+            "1 change is" if len(now) == 1 else "%d changes are" % len(now)), lines)
+
+    def say(self, event, title, lines):
+        lines = [visible(" ".join(str(x).split()))[:300] for x in lines if x][:20]  # the agent's text, each on one line
+        self._queue.put({"event": event, "title": "Rehearse: " + title, "lines": lines,
+                         "where": self.where, "link": self.link, "how": self.how})
+
+    # sending it
+
+    def _work(self):
+        while True:
+            a = self._queue.get()
+            try:
+                if a and self.plan:
+                    if not plans.includes(self.plan(), "alerts"):
+                        self.to = []
+                        if self.log:
+                            self.log("no alerts are sent. " + plans.missing("alerts", bool(self.link)) + self.or_else)
+                    self.plan = None
+                for kind, url in self.to if a else ():
+                    self._send(url, SHAPES[kind](a))
+            finally:
+                self._queue.task_done()
+
+    def _send(self, url, body):
+        for again in (True, False):
+            try:
+                status = fetch("POST", url, {"Content-Type": "application/json"}, body, timeout=10, stay=True)[0]
+                if status < 300:
+                    return
+                if status < 500 and status != 429:
+                    break  # asking again won't help
+            except Exception:  # noqa: BLE001 - an alert must never break the work
+                pass
+            if again:
+                time.sleep(1)
+        self.failed += 1
+
+    def close(self, timeout=5):
+        """Stop listening, and give what is on its way a moment to arrive."""
+        events.forget(self.notice)
+        with self._lock:
+            soon, self._timer = self._timer, None
+        if soon and soon.is_alive():  # the agent stopped before a quiet minute was up: say it now
+            soon.cancel()
+            self._quiet_now()
+        until = time.time() + timeout
+        while self._queue.unfinished_tasks and time.time() < until:
+            time.sleep(0.02)
+
+
+def start(**kw):
+    """Alerts for this run, or None when no webhook is set."""
+    to = places()
+    return Alerts(to, **kw) if to else None

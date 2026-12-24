@@ -1,5 +1,233 @@
 # Changelog
 
+## 0.3.8
+
+Everything that the plans promise was checked again on the released version, installed as a customer does. This is what that turned up.
+
+- **A server that breaks down hasn't said no.** After an answer such as HTTP 500 or 504, a change was shown as "did not happen",
+  although the service may have done it. It says "may or may not have happened" now, and what to know before you retry. A clear
+  refusal, such as HTTP 403, is still a failure.
+- **With a signed Enterprise licence, Rehearse connects to nothing by itself,** as its guide says. It still looked for a newer
+  release once a day. `REHEARSE_UPDATE_CHECK=1` turns that back on.
+- **Alerts on GitHub.** On a private repository, the step that publishes needs your licence key to say that changes are waiting. It
+  says so now, where it told people with a Team plan to start a trial. The README shows how to set it up.
+- When a changeset needs something that the approval workflow doesn't have, such as a plugin for its database, the workflow says so
+  on the pull request. It stopped without a word before.
+- The README has the engineering behind Rehearse, with the tests for each part, and every paid feature has a heading of its own.
+  The thank-you page says how to use your key on a computer, and where to find what your plan has.
+
+## 0.3.7
+
+**Postgres comes with every paid plan now**, and is free on public repositories. It was part of Rehearse Enterprise. Start Rehearse with
+`--database postgres://...`, or give the Action the URL in `database`. There is nothing else to install.
+
+- **Security, for everyone who has used Postgres through Rehearse Enterprise 0.4.0 or 0.4.1.** Some statements could end the
+  transaction a rehearsal runs in, or act outside it, so that a change was real before anyone approved it. They are refused now,
+  however they are written. Update Rehearse itself (`pipx upgrade rehearse`; workflows that use `@v0` have it already). The
+  Enterprise package needs no update: Rehearse uses its own Postgres client from now on.
+- **An address whose password can't be told apart from the rest is refused.** When a password had a `/`, `?`, `#` or `[` in it that
+  wasn't written as `%2F` and so on, the address was shown and stored with the password. If yours was like that, change the password.
+- **Nothing is done twice when the connection breaks while Postgres commits.** Rehearse asks the database whether the transaction
+  happened, at once or the next time you check or approve the change.
+- **On GitHub, the approval workflow connects only to the database that it names itself** in `database`. An address that only the
+  branch has gets no connection, and so no password.
+- Signing in to Postgres is tied to the encrypted connection where the server offers that (SCRAM-SHA-256-PLUS). `channel_binding=require`
+  and `sslrootcert=system`, which hosted databases put in their addresses, do what they say. With your own `sslrootcert`, only
+  certificates from that authority count. A server that asks for the password itself, over a network and without encryption, doesn't
+  get it, unless the address says `sslmode=disable`.
+- A list in `params` is an array where Postgres wants one, as in `WHERE id = ANY($1)`, and JSON everywhere else.
+- **A real value can't become a piece of a statement**, on SQLite and Postgres alike. A placeholder in quotes was always escaped. One
+  without quotes now becomes a number, `NULL` or a quoted text, so whatever another service answers stays one value.
+- An agent on Postgres can read the tables and columns that it has added itself, before they are approved. A query that uses a
+  result that doesn't exist yet says so, and one that returns over 100,000 rows or 64 MB is stopped.
+- `PGPASSWORD` isn't handed on to other servers when Rehearse uses a database itself.
+
+## 0.3.6
+
+Take back what happened, see what would happen, and approve with your whole team. Workflows that use `@v0` get this version by
+themselves; on a computer, run `pipx upgrade rehearse`.
+
+Before you update:
+
+- **Security: other servers don't get your bound secrets any more.** A server that Rehearse stands in front of was started with
+  everything in Rehearse's environment, so one with a tool that shows its settings could show the agent a `--secret` value. It
+  no longer gets those, nor Rehearse's own settings, nor the run's `GITHUB_TOKEN`, and secrets are hidden in what it answers. If a
+  server needs one, give it in the server's own `env` in the servers file.
+- **To use the new check, or apply on merge, copy the workflow from the README again.** It now also starts for pull requests
+  and merge queues.
+- **On a computer, a budget for every agent together now comes with the Pro plan.** One that you've already set with
+  `rehearse budget` keeps counting. If an agent app's settings have one, such as `--budget email=20/day`, save your key with
+  `rehearse key` first, or take it out: without the plan, Rehearse says so and doesn't start there.
+
+Free:
+
+- **What if?** Type a pretend result and see what every waiting change would do: on the review page, with
+  `/rehearse what if 1.total=50`, or for the agent with `rehearse_status`.
+- **Files of any kind and size.** Copy, move, pictures, base64, texts over 5 MB, up to 100 MB each (`--max-file`).
+- **Better branches.** `else #3` for the other case, and `exists`, `empty`, `len`, `lower`, `contains`, `starts`, `ends`,
+  `matches` and `days_since` in conditions.
+- **Requests checked against the API's own description** (`--api openapi.json`), and placeholders against what an answer
+  is described as having, before anyone is asked to approve.
+- **Finding things in a big changeset**: search, filters, open all, and links between connected changes.
+
+Pro (and free on public repositories):
+
+- **A `rehearse` check on every pull request**, which you can require before merging, and `apply-on: merge`.
+- **Pull requests with hundreds of changes.** About a thousand fit now, where a few hundred stopped with an error. What the
+  comment can't show in full is one link away, on pages in the branch that nobody can change unnoticed. And files are
+  committed together: approving 120 of them took hundreds of pushes, and now takes two.
+
+Team (and free on public repositories):
+
+- **Undo.** Take back what happened, from the review page or with `/rehearse undo 2`. Rehearse knows how on Stripe, Slack,
+  GitHub, Notion, HubSpot, Asana, Trello, Google Calendar, Jira, Zendesk and Twilio; the agent or a file (`--undo`) can
+  say how for others. Before you approve, each change says whether it can be undone. If an approval stops partway, you're
+  offered to take back what had already happened.
+- **GitHub teams and code owners** as approvers.
+- **Alerts** in Slack, Microsoft Teams or any webhook when a person is needed.
+
+Also:
+
+- **A refused request can be retried.** After a clear refusal (a declined card, say) the retry gets a new idempotency key.
+  With the old one, services such as Stripe answered with the first refusal again for a day, even once the cause was
+  fixed. After an unclear outcome the key stays the same, so nothing happens twice.
+- Slack's refusals count as failures now, although Slack sends them with HTTP 200.
+- Each request's own reference at the service (such as Stripe's `req_...`) is kept in the receipt, for their support.
+- Where only part of a long difference is shown, it says how many lines are missing and where the whole file is.
+- `rehearse setup` checks its options at once, takes `--api` and `--undo`, and writes full paths for Cursor and Claude
+  Desktop, which start servers in any folder.
+- The first comment on a pull request says only what the agent's own job can know. It warned about email settings, secrets
+  and licence keys that were missing there, although the approval workflow had them.
+- An agent's run that has no pull request, in a repository whose settings don't let runs open one, now gives you a link to open
+  it, and the changeset is posted there. It stayed in its branch before, where nobody saw it.
+- A tool that answers with an error when it's asked again counts as one that can't be read, not as a different answer.
+- Rehearse Enterprise 0.4.0 and 0.4.1 work with this version as they are.
+
+## 0.3.5
+
+**Security.** Checking Rehearse's own code before an outside review turned up ways around an approval, and a way for a
+secret to leave its host. Every earlier version has them, so please update. Workflows that use `@v0` get this version by
+themselves; on a computer, run `pipx upgrade rehearse`.
+
+Secrets:
+
+- **A secret could follow a redirect.** When the server it's bound to answered with a redirect to another site, the
+  secret went there too. A request that carries a `${secret:…}` is no longer followed to another site; the redirect is
+  the answer. Other requests are still followed, without the headers they were given.
+- A secret is also hidden when it comes back encoded for a URL, in JSON or in base64, or in an error message.
+
+On pull requests:
+
+- **Someone else's comment could pass for the changeset** on a public repository, so that `/rehearse apply` included
+  changes the approver had unticked. Only the comment that Rehearse posted counts now, and only while it shows exactly
+  what is in the branch. If it was edited to show something else, it's written again and you're asked to look.
+- **An unticked change could still be applied:** when the agent's own text held a line that looked like a ticked box,
+  when two boxes were clicked within seconds of each other, or when another ticked change needed it. Boxes are read only
+  from the changeset's own list, as they are at that moment, and what needs an unticked change waits with it.
+- **Two approvals at the same moment could do a change twice** where the workflow had no `concurrency` setting, as in the
+  README's example. Only one run at a time works on a changeset now, and another waits for it. Please add the setting as
+  well: the README and `rehearse github init` have it, and with `queue: max` no command is dropped.
+- **A command could count for a changeset published after it was written.** It's for the one you saw.
+- **Approval policies are stricter.** An approval covers what was ticked when it was given. Each person's latest word
+  counts, so asking for changes takes an approval back. A bot's word doesn't count, nor a comment that someone else has
+  edited. The default branch's rules and budgets always count too, whichever branch the pull request is for. A misspelt
+  rule in `.github/rehearse.json` is refused rather than ignored.
+- **What the agent read stays out of the repository.** Answers, rows and files were kept whole in the pull request's
+  branch, to compare at approval. Now only fingerprints are, which still tell whether something changed, and where.
+  Folders that older versions left in `.rehearse/` still hold them.
+- **Someone who can push to the branch can't slip anything into a changeset.** Placeholders, servers, databases, reads
+  and discarded changes are sealed as the changes already were, the comment names the command that starts another
+  server, and looking again at what the agent read never does more than read.
+- Publishing the same changeset again never asks for what has already happened, and on a runner that keeps its files, a
+  session belongs to the job that made it.
+- `/rehearse` in a code block is an example, not a command. Text from the agent or a service can't format, link, hide or
+  notify anyone. When a run stops halfway, it says so on the pull request, with what it had done.
+
+On your computer:
+
+- **What you approve is what you saw.** If the agent changed something after you last looked, nothing is applied, and
+  you're shown how it is now.
+- Characters that show nothing, or turn the text around them, are written out, such as `[U+202E]`. On the review page,
+  only the page's own script can run.
+- A tool with a reading name ("query", "search") that is asked to change something is staged. Its server can still say
+  otherwise, and so can `--read-tool`.
+- An agent can't read `.git/config`, which can hold the repository's password, change anything in `.git` or `.rehearse/`,
+  or write through a folder that became a link to somewhere else after the rehearsal.
+
+New:
+
+- **Budgets across agents.** Limit what may really happen in a period, counted over every agent together. On a
+  computer: `rehearse budget email=20/day web=100/week` (or `--budget email=20/day` in an agent's settings). On
+  GitHub: `"budgets": {"email": "20/day"}` in `.github/rehearse.json`, for every pull request of the repository, with
+  every paid plan. It's checked at approval: going over applies nothing and says when there's room again. Two approvals
+  at the same moment can't both take the last place, and what didn't happen after all isn't counted.
+- The review page and the changeset comment show what is left of the budget.
+
+## 0.3.4
+
+- Rehearse Enterprise works on private GitHub repositories. Enterprise licence keys were refused there as "not valid",
+  because only Pro and Team keys were looked up.
+- A signed Enterprise licence works there too, with no key and no internet access: put it in the step's `env` as
+  `REHEARSE_LICENSE`. If it can't be used, the pull request says why.
+
+## 0.3.3
+
+- Rehearse says when a newer release is out: one line on the review page and in the terminal, with the command to
+  upgrade and a link to what's new. It looks at most once a day (one request to GitHub, in the background) and
+  never installs anything. `REHEARSE_NO_UPDATE_CHECK=1` turns it off; it's off on CI, in GitHub Actions and in
+  the demo.
+- The install command is the tested release, `pipx install git+https://github.com/dennisgbay22-rgb/rehearse@v0`:
+  the same version GitHub Action users get. `pipx upgrade rehearse` updates it.
+
+## 0.3.2
+
+- Rehearse starts in a moment on macOS too. Python's web server asked the network for the computer's name every
+  time it started, and some Macs wait about half a minute for that answer, long enough for agent apps to give up
+  on the MCP server. The review page and the demo now skip that question.
+- No false "this answers differently now" for values that tick once a second. Rehearse ignores what differs
+  between two quick reads (a clock, a request id), but a timestamp with one-second steps, or a server on a
+  coarse clock, often looks the same in both, so it was reported as a change and held the approval up. When a
+  web page or tool answer looks different, Rehearse now reads it once more a second later before calling it a
+  change. Real changes are still caught.
+- Emails to people whose names have accents (Zoë, José) go out. The mail server was handed the whole
+  `Name <address>` instead of just the address, which fails for names beyond plain English letters. Domains
+  in other scripts (bücher.de) go out in their standard ASCII form.
+- When a mail server refuses an email, Rehearse says it wasn't sent, instead of "may or may not have been
+  sent".
+- Encrypted connections work with Python from python.org on a Mac before its "Install Certificates" step:
+  when Python trusts no certificate at all, Rehearse uses the system's own list. Certificates are always
+  checked.
+- The review page has its own tab icon, so browsers no longer ask the review page for one without its key (the
+  Enterprise audit trail logged that as a refused request). Command output never crashes on a folder name the
+  terminal can't show.
+- New tests: the review page in a real browser (ticking, unticking, applying, discarding, a phone-sized screen);
+  text in many languages through files, the database, web requests and email; real encrypted web services;
+  every test inside folders named like "Dennis Brown ü 名前 (José)"; and a client check that installs with
+  the README's command, runs `rehearse setup`, uses Rehearse as an agent app does and runs the demo.
+- The tests run against the installed package as well as the source, on every system, so a file missing from
+  the package can't slip through. Windows is tested with Python 3.9 as well as 3.13.
+
+## 0.3.1
+
+- Emails go out straight away on macOS: Rehearse no longer waits for a DNS lookup of the computer's full name
+  before talking to the mail server (`REHEARSE_SMTP_HELO` sets the name it gives, if a server needs a particular one).
+- The tests run with a watchdog on CI, so a hang shows exactly where it is.
+
+## 0.3.0
+
+- **Plugins.** Rehearse now has hooks for extensions: notices of everything that happens (for audit trails),
+  other databases behind the `sql` tool, a guard in front of the review page, extra options and commands. Rehearse
+  Enterprise uses them for sign-in with your identity provider, an audit trail for SIEM tools, Postgres and offline
+  licences.
+- **Who did what.** Every apply, discard and decline is attributed: to the signed-in person, to the GitHub user who
+  commented, or to this computer's user.
+- `--database URL` (`sqlite:///file.db` built in; `postgres://...` with Rehearse Enterprise). Passwords are never
+  stored or written into settings files.
+- `REHEARSE_CA_BUNDLE` trusts your company's certificate authority alongside the system's, for TLS-inspecting proxies
+  and internal services. `HTTPS_PROXY` and `NO_PROXY` are honoured as before.
+- The GitHub Action takes `database` and `enterprise-path` inputs.
+- The Team plan is $299 a month; Enterprise is custom, from $1,500 a month.
+
 ## 0.2.0
 
 - **Rehearse on GitHub.** A GitHub Action: an agent's changeset is posted on its pull request with a dependency
@@ -20,6 +248,10 @@
 - **`rehearse setup`** for Claude Code (also turns off its own file and shell tools for the project), Cursor and
   Claude Desktop.
 - An in-browser live demo, and a demo that runs on this repository's own pull requests.
+- `rehearse review` and the other commands show their output at once, also when it goes through a pipe or a log.
+- A changeset committed to a pull request is kept byte for byte on every operating system, Windows runners
+  included, and GitHub folds it away in the pull request's diff.
+- `rehearse demo` works on Windows: its notes file is written with the same line endings everywhere.
 
 ## 0.1.0
 

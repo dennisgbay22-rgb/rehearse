@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import sys
 import unittest
 
@@ -67,6 +68,47 @@ class References(unittest.TestCase):
         self.assertEqual(msg["body"], "Dear O'Brien & Co,\n")
 
 
+class ValuesInStatements(unittest.TestCase):
+    """A real value stays one value where its placeholder stands, whatever is in it."""
+    NASTY = "x'); DROP TABLE x; -- \\' OR '1'='1' */ \n $$ \" ` ]"
+
+    def fill(self, sql, value, postgres=False):
+        return fill_sql({"sql": sql.replace("§", T + ".v")}, resolver({T: {"v": value}}), postgres)[0]
+
+    def test_on_its_own_it_becomes_a_number_null_or_a_text(self):
+        for value, plain, pg in ((5, "5", "5"), (-3, "(-3)", "(-3)"), (2.5, "2.5", "2.5"), (True, "1", "TRUE"), (False, "0", "FALSE"),
+                                 (None, "NULL", "NULL"), ("Ada", "'Ada'", "'Ada'"), ("it's", "'it''s'", "'it''s'"), (float("inf"), "'inf'", "'inf'"),
+                                 ("1; DELETE", "'1; DELETE'", "'1; DELETE'"), ({"a": "b'c"}, "'{\"a\": \"b''c\"}'", "'{\"a\": \"b''c\"}'")):
+            self.assertEqual(self.fill("SELECT 5-§, 1", value), "SELECT 5-%s, 1" % plain)
+            self.assertEqual(self.fill("SELECT 5-§, 1", value, True), "SELECT 5-%s, 1" % pg)
+
+    def test_in_a_text_a_name_or_a_comment(self):
+        for sql, value, out in (("SELECT 'a § b'", "it's", "SELECT 'a it''s b'"), ('SELECT "§"', 'a"b', 'SELECT "a""b"'), ("SELECT `§`", "a`b", "SELECT `a``b`"),
+                                ("SELECT 1 -- §\n", "a\nx", "SELECT 1 -- a x\n"), ("/* § */ SELECT 1", "*/ x /*", "/*   x   */ SELECT 1"),
+                                ("SELECT 'it''s §'", "'", "SELECT 'it''s '''")):
+            self.assertEqual(self.fill(sql, value), out)
+        self.assertEqual(self.fill(r"SELECT E'a\' §'", r"\' OR 1", True), r"SELECT E'a\' \\'' OR 1'")
+        self.assertEqual(self.fill("SELECT '§'", "\\'", True), "SELECT '\\'''")
+        self.assertEqual(self.fill("/* a /* b */ § */ SELECT 1", "*/ x", True), "/* a /* b */   x */ SELECT 1")
+        self.assertEqual(self.fill("SELECT $1, §", 5, True), "SELECT $1, 5")
+
+    def test_where_it_cannot_stand(self):
+        for sql, postgres in (("SELECT 'open §", False), ('SELECT "open §', False), ("SELECT [§]", False), ("SELECT [open §", False), ("SELECT 'open §", True),
+                              ("DO $$ BEGIN §; END $$", True), ("SELECT $a$ open §", True)):
+            with self.assertRaises(ValueError, msg=sql):
+                self.fill(sql, "x", postgres)
+        self.assertEqual(self.fill("SELECT ARRAY[§]", 5, True), "SELECT ARRAY[5]")
+        self.assertEqual(self.fill("SELECT [a], '§'", "x"), "SELECT [a], 'x'")
+
+    def test_sqlite_reads_every_value_back_as_it_was(self):
+        conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
+        conn.execute("CREATE TABLE t (v TEXT)")
+        for value in (self.NASTY, "", "ü 名前 \U0001f468", "5", "null"):
+            self.assertEqual(conn.execute(self.fill("SELECT §, '§' -- §\n, /* § */ 'é' FROM (SELECT 1)", value)).fetchall(), [(value, value, "é")])
+        self.assertEqual(conn.execute("SELECT count(*) FROM sqlite_master").fetchall(), [(1,)])
+
+
 class Differences(unittest.TestCase):
     def test_fields_that_change_on_their_own_are_ignored(self):
         old = {"balance": 100, "time": 1, "items": [1, 2]}
@@ -85,6 +127,38 @@ class Differences(unittest.TestCase):
         found = differences(old, a, b)
         self.assertEqual(len(found), 1)
         self.assertIn("price: 15", found[0][2])
+
+    def test_a_later_read_shows_what_two_quick_reads_missed(self):
+        old = {"balance": 100, "now": 1000, "items": [{"seen": 1}], "page": "a\nupdated 1000\nz\n"}
+        a = {"balance": 100, "now": 1005, "items": [{"seen": 7}], "page": "a\nupdated 1005\nz\n"}
+        later = {"balance": 100, "now": 1006, "items": [{"seen": 8}], "page": "a\nupdated 1006\nz\n"}
+        self.assertEqual(len(differences(old, a, dict(a))), 3)  # two quick reads agree on the clock
+        self.assertEqual(differences(old, a, dict(a), later), [])  # a later look shows it changes on its own
+        moved = dict(a, balance=50)
+        self.assertEqual(differences(old, moved, dict(moved), dict(later, balance=50)), [["balance", "100", "50"]])
+
+
+class TrustedCertificates(unittest.TestCase):
+    def test_certificates_are_always_checked(self):
+        import ssl
+        from rehearse.core import tls_context
+        ctx = tls_context()
+        self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(ctx.check_hostname)
+
+    def test_a_python_that_trusts_nothing_uses_the_systems_own_list(self):
+        import importlib.util
+        import ssl
+        from unittest import mock
+        from rehearse import core
+        if not any(os.path.isfile(p) for p in core.CA_FILES) and importlib.util.find_spec("certifi") is None:
+            self.skipTest("this system keeps its certificates elsewhere (on Windows, in the certificate store)")
+        bare = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # what python.org's Python on a Mac starts with
+        self.assertEqual(bare.cert_store_stats()["x509_ca"], 0)
+        with mock.patch("ssl.create_default_context", return_value=bare):
+            ctx = core.tls_context()
+        self.assertGreater(ctx.cert_store_stats()["x509_ca"], 0)
+        self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
 
 
 if __name__ == "__main__":

@@ -46,7 +46,7 @@ class Conditions(RehearseCase):
         self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={"about": big + ".message_id"})
         self.assertIn("can't be read", self.tool("send_email", to="a@b.c", subject="x", body="y",
                                                  when="%s.id >" % t)[0])
-        self.assertIn("can't use Call", self.tool("send_email", to="a@b.c", subject="x", body="y",
+        self.assertIn("can only use these functions", self.tool("send_email", to="a@b.c", subject="x", body="y",
                                                   when="__import__('os') or %s" % t)[0])
         self.assertIn("is not a placeholder", self.tool("send_email", to="a@b.c", subject="x", body="y",
                                                          when="total > 1 and %s" % t)[0])
@@ -145,9 +145,9 @@ class OutsideChanges(RehearseCase):
     def test_changes_made_around_rehearse_are_shown(self):
         self._baseline()
         time.sleep(0.01)
-        with open(os.path.join(self.ws, "notes.txt"), "a") as f:
+        with open(os.path.join(self.ws, "notes.txt"), "a", encoding="utf-8") as f:
             f.write("written by the agent's own tool\n")
-        with open(os.path.join(self.ws, "new.py"), "w") as f:
+        with open(os.path.join(self.ws, "new.py"), "w", encoding="utf-8") as f:
             f.write("print('hi')\n")
         self.ok("write_file", path="staged.txt", content="through Rehearse\n")
         self.assertIn("2 file(s) changed outside it", self.ok("rehearse_status"))
@@ -163,28 +163,46 @@ class Setup(unittest.TestCase):
         import tempfile
         tmp = tempfile.mkdtemp()
         os.makedirs(os.path.join(tmp, ".claude"))
-        with open(os.path.join(tmp, ".claude", "settings.json"), "w") as f:
+        with open(os.path.join(tmp, ".claude", "settings.json"), "w", encoding="utf-8") as f:
             json.dump({"permissions": {"deny": ["Read(./.env)"]}, "model": "opus"}, f)
         env = dict(os.environ, PYTHONPATH=ROOT, HOME=tmp)
+        env.pop("GITHUB_ACTIONS", None)  # GitHub runs these tests too, and a public repository's runs have everything for free
         run = lambda *a: subprocess.run([sys.executable, "-m", "rehearse", "setup"] + list(a), env=env,
                                         capture_output=True, text=True, check=True).stdout
         out = run("claude-code", "--dir", tmp, "--sqlite", "app.db")
         self.assertIn("approve the rehearse server", out)
-        with open(os.path.join(tmp, ".mcp.json")) as f:
+        with open(os.path.join(tmp, ".mcp.json"), encoding="utf-8") as f:
             self.assertEqual(json.load(f)["mcpServers"]["rehearse"],
                              {"type": "stdio", "command": "rehearse", "args": ["serve", "--sqlite", "app.db"]})
-        with open(os.path.join(tmp, ".claude", "settings.json")) as f:
+        with open(os.path.join(tmp, ".claude", "settings.json"), encoding="utf-8") as f:
             st = json.load(f)
         self.assertEqual(st["model"], "opus")
         self.assertEqual(st["permissions"]["deny"], ["Read(./.env)", "Edit", "Write", "MultiEdit", "NotebookEdit",
                                                      "Bash"])
         self.assertEqual(st["permissions"]["allow"], ["mcp__rehearse"])
         run("claude-code", "--dir", tmp)
-        with open(os.path.join(tmp, ".claude", "settings.json")) as f:
+        with open(os.path.join(tmp, ".claude", "settings.json"), encoding="utf-8") as f:
             self.assertEqual(json.load(f)["permissions"]["deny"].count("Bash"), 1)
+        with open(os.path.join(tmp, "shop.json"), "w", encoding="utf-8") as f:
+            json.dump({"openapi": "3.0.3", "paths": {}}, f)
+        run("claude-code", "--dir", tmp, "--api", "https://shop.test=shop.json")
+        with open(os.path.join(tmp, ".mcp.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["mcpServers"]["rehearse"]["args"], ["serve", "--api", "https://shop.test=shop.json"])
+        run("cursor", "--dir", tmp, "--sqlite", "app.db", "--api", "https://shop.test=shop.json")
+        with open(os.path.join(tmp, ".cursor", "mcp.json"), encoding="utf-8") as f:  # Cursor and Claude Desktop start it anywhere
+            self.assertEqual(json.load(f)["mcpServers"]["rehearse"]["args"][3:], [
+                "--api", "https://shop.test=" + os.path.join(tmp, "shop.json"), "--sqlite", os.path.join(tmp, "app.db")])
+        for wrong, says in ((["--budget", "email=20/day"], "comes with the Pro plan"), (["--database", "postgres://db/shop"], "Postgres comes with the Pro plan"),
+                            (["--budget", "email=lots"], "--budget takes KIND=N"),
+                            (["--secret", "KEY"], "KEY"), (["--api", "gone.json"], "can't read"), (["--undo", "gone.json"], "undo rules")):
+            r = subprocess.run([sys.executable, "-m", "rehearse", "setup", "cursor", "--dir", os.path.join(tmp, ".claude")] + wrong,
+                               env=dict(env, REHEARSE_HOME=os.path.join(tmp, "home")), capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1, wrong)
+            self.assertIn(says, r.stderr)
+            self.assertFalse(os.path.exists(os.path.join(tmp, ".claude", ".cursor")), wrong)
         if sys.platform.startswith("linux"):
             run("claude-desktop", "--dir", tmp)
-            with open(os.path.join(tmp, ".config", "Claude", "claude_desktop_config.json")) as f:
+            with open(os.path.join(tmp, ".config", "Claude", "claude_desktop_config.json"), encoding="utf-8") as f:
                 entry = json.load(f)["mcpServers"]["rehearse"]
             self.assertEqual(entry["args"][:4], ["-m", "rehearse", "serve", "--workspace"])
 

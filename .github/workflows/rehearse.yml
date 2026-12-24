@@ -5,8 +5,6 @@ on:
     types: [created, edited]
   pull_request_review:
     types: [submitted]
-  pull_request:  # only for the trial
-    types: [opened]
 permissions:
   contents: write
   pull-requests: write
@@ -23,9 +21,6 @@ jobs:
       - uses: actions/checkout@v5
         with:
           path: .rehearse-action
-      - run: nohup python3 .rehearse-action/trial/world.py > "$RUNNER_TEMP/world.log" 2>&1 & sleep 1  # only for the trial
       - uses: ./.rehearse-action
         with:
           license-key: ${{ secrets.REHEARSE_LICENSE_KEY }}
-      - if: always()
-        run: cat "$RUNNER_TEMP/world.log"  # only for the trial

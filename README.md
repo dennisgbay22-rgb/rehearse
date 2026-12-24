@@ -281,7 +281,9 @@ minutes a month.** That is about $4.30 at GitHub's price of December 2026 ($0.00
 | Every hour: `7 * * * *` | about 720 | Escalation at night and at weekends too |
 | Every 15 minutes: `*/15 * * * *` | about 2,900 | Seldom worth it |
 
-The times are in UTC. Escalation comes at the first look after its time, so with hourly looks it can be an hour late. **Public repositories and
+The times are in UTC. Escalation comes at the first look after its time, and **GitHub's clock isn't punctual**: it
+starts scheduled runs late when it is busy, and leaves some out. In our own trial the first one came after an hour and a half. So use escalation
+to keep work from being forgotten, and not where minutes count; [alerts](#alerts) go out at once. **Public repositories and
 [self-hosted runners](https://docs.github.com/en/actions/concepts/runners/self-hosted-runners) use none of these minutes.** On a public repository, GitHub switches
 a schedule off after 60 days without activity. Approving with a comment needs no clock, and neither does anything on your own computer.
 

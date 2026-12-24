@@ -1,0 +1,232 @@
+{
+ "version": 1,
+ "session": "20261224-201533-2fe5",
+ "started": "2026-12-24T20:15:33+0000",
+ "workspace": "demo/workspace",
+ "sqlite": "demo/workspace/shop.db",
+ "database": null,
+ "upstreams": {},
+ "budget": {},
+ "shared_budget": [],
+ "seq": 6,
+ "units": {
+  "u1": {
+   "id": "u1",
+   "n": 1,
+   "kind": "web",
+   "title": "POST http://127.0.0.1:8765/tickets",
+   "status": "staged",
+   "payload": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8765/tickets",
+    "headers": {},
+    "body": {
+     "title": "Refund for damaged order 1042",
+     "customer": "ada@example.com"
+    },
+    "when": null
+   },
+   "token": "rh-4brcoy6r",
+   "result": null,
+   "error": null,
+   "created": 1798143333.6743977,
+   "updated": 1798143333.6743977
+  },
+  "u2": {
+   "id": "u2",
+   "n": 2,
+   "kind": "web",
+   "title": "POST http://127.0.0.1:8765/refunds",
+   "status": "staged",
+   "payload": {
+    "method": "POST",
+    "url": "http://127.0.0.1:8765/refunds",
+    "headers": {},
+    "body": {
+     "amount": 4000,
+     "currency": "usd",
+     "order": 1042,
+     "ticket": "rh-4brcoy6r.id"
+    },
+    "when": null
+   },
+   "token": "rh-sp4cba34",
+   "result": null,
+   "error": null,
+   "created": 1798143333.675155,
+   "updated": 1798143333.675155
+  },
+  "u3": {
+   "id": "u3",
+   "n": 3,
+   "kind": "db",
+   "title": "Database changes",
+   "status": "staged",
+   "payload": {
+    "database": "demo/workspace/shop.db",
+    "base": "present",
+    "statements": [
+     {
+      "kind": "read",
+      "sql": "SELECT id, name, email FROM customers WHERE name LIKE ?",
+      "params": [
+       "Ada%"
+      ],
+      "rows": null,
+      "rows_hash": "f801e7536a7939fddfe3282e7c27b8e68971cff66ef70af0f7278484449b8254",
+      "nrows": 1,
+      "volatile": false
+     },
+     {
+      "kind": "read",
+      "sql": "SELECT id, total_cents, status FROM orders WHERE id = ?",
+      "params": [
+       1042
+      ],
+      "rows": null,
+      "rows_hash": "7a84096a39bd9ff2d9e9f825cb6b6c1016aac39e8f5f9593b48d7a18d003934a",
+      "nrows": 1,
+      "volatile": false
+     },
+     {
+      "kind": "write",
+      "sql": "UPDATE orders SET status = 'refunded' WHERE id = ?",
+      "params": [
+       1042
+      ],
+      "rowcount": 1,
+      "lastrowid": null,
+      "volatile": false
+     },
+     {
+      "kind": "write",
+      "sql": "UPDATE customers SET status = ?, ticket = ? WHERE id = ?",
+      "params": [
+       "refunded",
+       "rh-4brcoy6r.url",
+       1
+      ],
+      "rowcount": 1,
+      "lastrowid": null,
+      "volatile": false
+     }
+    ]
+   },
+   "token": null,
+   "result": null,
+   "error": null,
+   "created": 1798143333.678106,
+   "updated": 1798143333.6798697
+  },
+  "u4": {
+   "id": "u4",
+   "n": 4,
+   "kind": "file",
+   "title": "notes.md",
+   "status": "staged",
+   "payload": {
+    "path": "notes.md",
+    "base": "f58a72a0c06d0bee042760bad173686c9d53a0d33a3beece1d0799d4f5e9f36e",
+    "final_blob": "2e5ee7ff0cccf1ff3ecc1ed4b4beb61f37bdb4c3c64937080726f854f670dd45",
+    "writes": 2,
+    "base_blob": "f58a72a0c06d0bee042760bad173686c9d53a0d33a3beece1d0799d4f5e9f36e"
+   },
+   "token": null,
+   "result": null,
+   "error": null,
+   "created": 1798143333.6806166,
+   "updated": 1798143333.6822298
+  },
+  "u5": {
+   "id": "u5",
+   "n": 5,
+   "kind": "email",
+   "title": "Email to ada@example.com: Your refund for order 1042",
+   "status": "staged",
+   "payload": {
+    "to": [
+     "ada@example.com"
+    ],
+    "cc": [],
+    "bcc": [],
+    "subject": "Your refund for order 1042",
+    "body": "Hi Ada,\n\nSorry your order arrived damaged. We have refunded $40.00 (refund rh-sp4cba34).\nYou can follow your case here: rh-4brcoy6r.url\n\nBest wishes,\nThe support team",
+    "when": null
+   },
+   "token": "rh-ac6aculu",
+   "result": null,
+   "error": null,
+   "created": 1798143333.682935,
+   "updated": 1798143333.682935
+  },
+  "u6": {
+   "id": "u6",
+   "n": 6,
+   "kind": "email",
+   "title": "Email to manager@example.com: Large refund needs a look",
+   "status": "staged",
+   "payload": {
+    "to": [
+     "manager@example.com"
+    ],
+    "cc": [],
+    "bcc": [],
+    "subject": "Large refund needs a look",
+    "body": "Refund rh-sp4cba34 for order 1042 is over $100.",
+    "when": "rh-sp4cba34.amount > 10000"
+   },
+   "token": "rh-utxnz4zp",
+   "result": null,
+   "error": null,
+   "created": 1798143333.683661,
+   "updated": 1798143333.683661
+  }
+ },
+ "tokens": {
+  "rh-4brcoy6r": "u1",
+  "rh-sp4cba34": "u2",
+  "rh-ac6aculu": "u5",
+  "rh-utxnz4zp": "u6"
+ },
+ "reads": [
+  {
+   "source": "file",
+   "path": "notes.md",
+   "hash": "f58a72a0c06d0bee042760bad173686c9d53a0d33a3beece1d0799d4f5e9f36e",
+   "key": "file:notes.md"
+  },
+  {
+   "source": "sql",
+   "sql": "SELECT id, name, email FROM customers WHERE name LIKE ?",
+   "params": [
+    "Ada%"
+   ],
+   "rows_hash": "f801e7536a7939fddfe3282e7c27b8e68971cff66ef70af0f7278484449b8254",
+   "nrows": 1,
+   "volatile": false,
+   "key": "sql:b5dcce4875bac53a",
+   "unit": "u3"
+  },
+  {
+   "source": "sql",
+   "sql": "SELECT id, total_cents, status FROM orders WHERE id = ?",
+   "params": [
+    1042
+   ],
+   "rows_hash": "7a84096a39bd9ff2d9e9f825cb6b6c1016aac39e8f5f9593b48d7a18d003934a",
+   "nrows": 1,
+   "volatile": false,
+   "key": "sql:858738551370ec5c",
+   "unit": "u3"
+  }
+ ],
+ "sql": {
+  "unit": "u3",
+  "shadow": true,
+  "base": "present",
+  "pending": []
+ },
+ "run": "51659772911.1.demo",
+ "requests": [],
+ "sealed": "a41a711f9a83f06136599e4685cf96ae"
+}

@@ -45,6 +45,8 @@ h1{font:400 clamp(38px,6.2vw,74px)/1.02 var(--serif);letter-spacing:-.015em;marg
 .small{font-size:14px;color:var(--muted)}
 .stage{margin:36px 0 10px;border:1px solid var(--rule);border-radius:10px;overflow:hidden;background:var(--sheet);box-shadow:0 30px 60px -40px rgba(20,32,28,.45)}
 .stage img{display:block;width:100%;height:auto}
+.stage.live{max-width:860px;margin-left:auto;margin-right:auto}
+.caption.live{max-width:860px;margin-left:auto;margin-right:auto}
 .caption{font-size:14px;color:var(--muted);margin:10px 0 0}
 section{padding:64px 0;border-top:1px solid var(--rule)}
 h2{font:400 clamp(28px,3.6vw,40px)/1.12 var(--serif);margin:0 0 14px;max-width:24ch}
@@ -111,8 +113,8 @@ footer a{color:var(--muted)}
       <a class="btn quiet" href="https://github.com/dennisgbay22-rgb/rehearse#try-it-in-two-minutes">Install in one command</a>
     </div>
     <p class="small">Free and local for personal use and public repositories. Works with Claude, Cursor and any app that uses MCP tools.</p>
-    <div class="stage"><img src="assets/demo.gif" width="1100" height="720" alt="The Rehearse review page: six changes that an AI agent wants to make; its email, with a placeholder for the ticket's link; unticking the ticket unticks everything that uses it; when the shop's data changes, nothing can be applied; after approval, the email holds the real link."></div>
-    <p class="caption">A real AI agent worked through two support cases in a made-up shop. Unticking the ticket holds back everything that uses it. When the data changes underneath, nothing happens until you look. After approval, the placeholder in the email becomes the real link. <a href="demo.html">Try it yourself</a>, with a live AI.</p>
+    <div class="stage live"><a href="demo.html"><img src="assets/live.gif" width="1140" height="960" alt="A recording of the live demo. The task: refund Alan $30 for his kettle and tell him why. A live AI looks in the shop's database, asks for the refund and writes the email, and Rehearse holds both. The email says that the kettle arrived damaged, which nobody told the AI. The person unticks the email and applies only the refund."></a></div>
+    <p class="caption live"><strong>A real run of the live demo, with only the waits shortened.</strong> Nobody told the AI why Alan gets his money back, so it made up a reason. The email never went out. The refund did. <a href="demo.html">Give it a task yourself</a>.</p>
   </header>
 
   <section>
@@ -131,13 +133,15 @@ footer a{color:var(--muted)}
 
   <section>
     <h2>Four ideas, no magic</h2>
-    <p class="intro">Every piece is plain engineering you can read: pure Python with no dependencies, about ten thousand lines, and an end-to-end test suite.</p>
+    <p class="intro">Every piece is plain engineering you can read: pure Python with no dependencies, about twelve thousand lines, and an end-to-end test suite.</p>
     <div class="ideas">
       <div class="idea"><h3>Placeholders, not fake answers</h3><p>When a result doesn't exist yet, the agent gets a placeholder like <code>rh-k3j9xq2a.url</code> and copies it like any ID. At approval the real call runs, and the real value goes in before anything that uses it is sent, escaped for SQL, URLs, JSON and email.</p></div>
       <div class="idea"><h3>The placeholders are the dependency map</h3><p>A change depends on another exactly when it contains that change's placeholder. Untick the ticket and the email that links to it unticks too. No analysis, just a text search.</p></div>
       <div class="idea"><h3>Branch without waiting</h3><p>The agent can't see a refund's real amount yet, but it can say <code>when="rh-k3j9.amount &gt; 10000"</code>. The condition is checked with real values at approval, and the change happens or is skipped. When it truly needs a real result, it asks you, and keeps going after.</p></div>
       <div class="idea"><h3>Approval never trusts the rehearsal</h3><p>Before anything happens: every file must be the version the agent started from, database statements are replayed in one real transaction and every answer must match, and everything the agent read is read again, twice, so clocks and tokens aren't mistaken for change.</p></div>
     </div>
+    <div class="stage"><img loading="lazy" src="assets/demo.gif" width="1100" height="720" alt="The Rehearse review page: six changes that an AI agent wants to make; its email, with a placeholder for the ticket's link; unticking the ticket unticks everything that uses it; when the shop's data changes, nothing can be applied; after approval, the email holds the real link."></div>
+    <p class="caption">A real AI agent worked through two support cases in a made-up shop. Unticking the ticket holds back everything that uses it. When the data changes underneath, nothing happens until you look. After approval, the placeholder in the email becomes the real link.</p>
   </section>
 
   <section>

@@ -35,4 +35,7 @@ Rehearse for your business. On public repositories, nobody needs a plan for that
 
 9. **Your other rights.** Whatever the public licence allows, you may still do.
 
+10. **Ownership.** Dennis Norman Brown keeps all ownership of Rehearse. This licence lets you use it; it doesn't sell or hand
+    over any part of it.
+
 Questions about this licence: [dennisgbay22@gmail.com](mailto:dennisgbay22@gmail.com)

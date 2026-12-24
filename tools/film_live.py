@@ -2,7 +2,10 @@
 
     python tools/film_live.py run  FOLDER [TASK]   one live run; keeps every still and what the AI answered in FOLDER
     python tools/film_live.py again FOLDER         the same run, photographed again: the page gets the answers that the live AI gave then
-    python tools/film_live.py film FOLDER          docs/assets/live.mp4, its first picture, and live.gif for the README, from those stills
+    python tools/film_live.py film FOLDER          the film for the website (docs/assets/live.mp4 and live.jpg) and for the README, from those stills
+
+GitHub plays no films in a README, only moving pictures. So the README has the same film as one: live.avif, which is small and sharp, and live.gif
+for Safari, which plays the newer kinds in slow motion. For the GIF, gifsicle has to be on the PATH or in GIFSICLE.
 
 The page is the one in docs/, opened under its public address; the AI is the live one that visitors get. Nothing on the screen is made up or put
 right afterwards. Only the waits are shorter, and the film adds a pointer, a slow zoom, and one underline: the sentence that nobody told the AI.
@@ -160,6 +163,25 @@ def pointer(size):
     return im.resize((round(22 * size), round(28 * size)), Image.LANCZOS), (4 * size, 3 * size)
 
 
+def versions(master, seconds):
+    """The film for the website, and as a moving picture for the README."""
+    from PIL import Image, ImageSequence
+
+    def make(name, *how):
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", master, *how, os.path.join(DOCS, "assets", name)], check=True)
+    bt709 = ("-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709")
+    tv = "scale=out_color_matrix=bt709:out_range=tv"
+    make("live.mp4", "-vf", tv, "-c:v", "libx264", "-preset", "slow", "-crf", "26", "-tune", "animation", *bt709, "-movflags", "+faststart")
+    make("live.avif", "-vf", "scale=1120:-2:flags=lanczos,fps=24," + tv, "-c:v", "libsvtav1", "-preset", "4", "-crf", "34", "-g", "48", "-svtav1-params", "scm=1", *bt709)
+    make(os.path.join(os.path.abspath(os.path.dirname(master)), "film.gif"), "-filter_complex", "scale=800:-2:flags=lanczos,fps=12.5,mpdecimate=hi=64:lo=64:frac=1:max=0,split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle",
+               "-fps_mode", "vfr", "-loop", "0")
+    raw = os.path.join(os.path.dirname(master), "film.gif")
+    with Image.open(raw) as im:  # what stands still at the end isn't in it yet: the last picture stays for the rest of the film
+        rest = seconds - sum(f.info["duration"] for f in ImageSequence.Iterator(im)) / 1000
+    subprocess.run([os.environ.get("GIFSICLE", "gifsicle"), "-O3", "--lossy=20", raw, "#0--2", "-d%d" % round(100 * max(.08, rest + .08)), "#-1",
+                    "-o", os.path.join(DOCS, "assets", "live.gif")], check=True)
+
+
 def film(folder):
     import cv2
     import numpy as np
@@ -227,11 +249,10 @@ def film(folder):
     for s in shots:
         when.setdefault(s[1], round(at, 2))
         at += s[0]
-    out = os.path.join(DOCS, "assets", "live.mp4")
+    master = os.path.join(folder, "film.mkv")  # every frame as it was drawn; the versions below are made from it
     enc = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "%dx%d" % OUT, "-r", str(FPS), "-i", "-",
-                            "-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libx264", "-preset", "slow", "-crf", "26", "-tune", "animation", "-pix_fmt", "yuv420p", "-colorspace", "bt709",
-                            "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart", out], stdin=subprocess.PIPE)
-    keep, last, clicks, now = {}, None, [], 0.0
+                            "-c:v", "libx264rgb", "-preset", "ultrafast", "-crf", "0", master], stdin=subprocess.PIPE)
+    still, last, clicks, now = None, None, [], 0.0
     n = 0
     for (sec, name, c0, c1, p0, p1, click, line) in shots:
         frames = round(sec * FPS)
@@ -283,9 +304,8 @@ def film(folder):
                 img[y0:y1, x0:x1] = (img[y0:y1, x0:x1] * (1 - al) + part[:, :, 2::-1] * al).astype(np.uint8)
             rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
             enc.stdin.write(rgb.tobytes())
-            for key, moment in (("task", 2.2), ("step2", 1.6), ("says", 2.4), ("review", 1.6), ("email", 4.4), ("unticked", 1.4), ("done", 2.0)):
-                if name == key and key not in keep and t >= min(moment, sec - .1):
-                    keep[key] = Image.fromarray(rgb.copy())
+            if still is None and name == "email" and t >= 4.4:  # the picture that stands there before the film runs: the underlined sentence
+                still = Image.fromarray(rgb.copy())
             n += 1
         if not glide:
             last = (name, name)
@@ -294,12 +314,9 @@ def film(folder):
         now += sec
     enc.stdin.close()
     enc.wait()
-    keep["email"].save(os.path.join(DOCS, "assets", "live.jpg"), quality=84, optimize=True, progressive=True)
-    stay = {"task": 2600, "step2": 2400, "says": 3200, "review": 2000, "email": 4600, "unticked": 2000, "done": 3600}
-    small = [keep[k].resize((1000, 800), Image.LANCZOS).quantize(colors=128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE) for k in stay]
-    gif = os.path.join(DOCS, "assets", "live.gif")
-    small[0].save(gif, save_all=True, append_images=small[1:], duration=list(stay.values()), loop=0, optimize=False)
-    print("%d frames, %.1f s; film %d KB, first picture %d KB, gif %d KB" % (n, total, *(os.path.getsize(os.path.join(DOCS, "assets", x)) // 1024 for x in ("live.mp4", "live.jpg", "live.gif"))))
+    still.save(os.path.join(DOCS, "assets", "live.jpg"), quality=84, optimize=True, progressive=True)
+    versions(master, total)
+    print("%d frames, %.1f s; %s" % (n, total, ", ".join("%s %d KB" % (x, os.path.getsize(os.path.join(DOCS, "assets", x)) // 1024) for x in ("live.mp4", "live.jpg", "live.avif", "live.gif"))))
     print("times", json.dumps(when))
 
 

@@ -219,13 +219,15 @@ jobs:
       </div>
       <div class="plan">
         <h3>Pro</h3>
-        <div class="price">$49<span> a month</span></div>
+        <div class="price">$69<span> a month</span></div>
         <ul>
           <li>Up to 5 people</li>
           <li>GitHub on private repositories</li>
           <li>Approvals from the GitHub mobile app, and receipts in every pull request</li>
           <li>A check you can require before merging, and apply on merge</li>
           <li>Postgres, your own server or a hosted one</li>
+          <li>Rules: small refunds go ahead, large ones ask, dropped tables are blocked</li>
+          <li>Your own checks before and after, and alerts on your phone</li>
           <li>Budgets across agents, such as 20 emails a day</li>
           <li>Commercial use of the local tool</li>
         </ul>
@@ -233,11 +235,13 @@ jobs:
       </div>
       <div class="plan featured">
         <h3>Team</h3>
-        <div class="price">$299<span> a month</span></div>
+        <div class="price">$399<span> a month</span></div>
         <ul>
           <li>Your whole company, any number of people and repositories</li>
           <li>Everything in Pro</li>
           <li>Approval policies: how many approvers for each kind of change, with your GitHub teams and code owners</li>
+          <li>Grants that end by themselves, and escalation when nobody answers*</li>
+          <li>A second opinion from an AI of your own, which only advises</li>
           <li>Undo: take back what has happened</li>
           <li>Alerts in Slack, Microsoft Teams or any webhook</li>
           <li>Priority support</li>
@@ -258,6 +262,7 @@ jobs:
         <a class="btn go" href="https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE">Start the free trial</a>
       </div>
     </div>
+    <p class="small">* On private repositories, escalation by the clock uses your own GitHub Actions minutes: about 720 a month for hourly checks, about 260 on workdays only. Public repositories and self-hosted runners use none.</p>
     <p class="small" style="margin-top:16px">Prices in US dollars. A trial needs a card. It costs nothing if you cancel within 7 days, and otherwise the plan's price is charged when they end. Cancel any time from the customer portal.</p>
     <p class="small">Every paid plan comes with the <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/COMMERCIAL.md">commercial licence</a>, which lets you use Rehearse for your business. On Pro, the 5 people are everyone whose agent runs through Rehearse and everyone who approves changes. Someone who only looks doesn't count.</p>
   </section>
@@ -272,7 +277,7 @@ jobs:
     <details><summary>Can the agent go around Rehearse?</summary><p>Only through tools Rehearse doesn't control. <code>rehearse setup claude-code</code> switches off Claude Code's own file and shell tools for the project, and Rehearse shows any file in the workspace that was changed outside it. It can't see what other tools do elsewhere, so give the agent no others.</p></details>
     <details><summary>Is Rehearse a sandbox?</summary><p>No, and it works with the one you have. Your container, virtual machine or CI runner decides what an agent can reach. With Rehearse, your people decide what it may change, each change happens once, and there is a record of who said yes. With Enterprise, that record goes to your SIEM.</p></details>
     <details><summary>Where do my keys and data go?</summary><p>Nowhere new. Locally, everything stays on your computer. On GitHub, everything runs in your own Actions with your own secrets. Licence keys are checked with Polar, the payment provider, and if Polar can't be reached your work isn't blocked.</p></details>
-    <details><summary>What does it cost to run?</summary><p>Next to nothing on top of your plan. Rehearse has no AI in it, so there are no tokens to pay for: the only AI at work is your own agent. On a computer, it doesn't need GitHub at all. On pull requests, it runs in your own GitHub Actions. That is free on public repositories. On private ones it uses the running time that comes with your GitHub account, and an approval usually takes well under a minute.</p></details>
+    <details><summary>What does it cost to run?</summary><p>Next to nothing on top of your plan. Rehearse has no AI in it, so there are no tokens to pay for: the only AI at work is your own agent. On a computer, it doesn't need GitHub at all. On pull requests, it runs in your own GitHub Actions. That is free on public repositories. On private ones it uses the running time that comes with your GitHub account, and an approval usually takes well under a minute.</p><p>One thing can add up: escalation needs Rehearse to look by the clock. Hourly checks on a private repository use about 720 GitHub Actions minutes a month, or about 260 on workdays only. It is off until you turn it on, and public repositories and self-hosted runners use none of those minutes. <a href="https://github.com/dennisgbay22-rgb/rehearse#rules">How often to look</a></p></details>
     <details><summary>Postgres?</summary><p>Yes, with every paid plan, and free on public repositories: your own server or a hosted one, with nothing else to install. The agent's writes are rehearsed in transactions that are always rolled back, new ids stay placeholders until they are real, and everything you approve is applied in one checked transaction. SQLite is free.</p></details>
     <details><summary>Can it run inside our own network?</summary><p>Yes. Rehearse runs where your agents run, with no Rehearse cloud service. Rehearse Enterprise adds sign-in with your identity provider, an audit trail for your SIEM, and signed licences that work with no internet access at all.</p></details>
   </section>

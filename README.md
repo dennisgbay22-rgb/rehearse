@@ -519,7 +519,7 @@ unless you cancel first.
 
 | | Free | Pro | Team | Enterprise |
 |---|---|---|---|---|
-| Price | $0 | **$49** a month | **$299** a month | Custom, from **$1,500** a month |
+| Price | $0 | **$69** a month | **$399** a month | Custom, from **$1,500** a month |
 | Who | Personal and noncommercial use, and companies on public repositories | Up to 5 people | Your whole company | Your whole company |
 | Local tool and review page | ✅ | ✅ commercial use | ✅ commercial use | ✅ commercial use |
 | Files of any kind, conditions, "what if", checks against an API's own description | ✅ | ✅ | ✅ | ✅ |

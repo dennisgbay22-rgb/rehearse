@@ -13,6 +13,7 @@ Rehearse can tell a $40 refund from a $4,000 one. Everything here is optional: w
 - **Alerts on your phone,** through the free ntfy app: `REHEARSE_NTFY_TOPIC`.
 - **For plugins:** they can choose which of another server's tools are offered, and give secrets from a place of their own.
 - Budgets take a minute as well: `web=30/minute`.
+- For new customers, Pro is $69 a month and Team $399. Whoever has a plan already keeps its price.
 
 ## 0.3.8
 

@@ -15,6 +15,7 @@ Everything that the plans promise was checked again on the released version, ins
   says so now, where it told people with a Team plan to start a trial. The README shows how to set it up.
 - **When GitHub has a problem for a moment,** the same is asked again, for a quarter of a minute, where a single HTTP 500 ended the
   run. When the list on the pull request can't be written after something happened, the reply says what did.
+- **A connection to Postgres that breaks before it is signed in** is made again. Hosted databases move to another machine now and then.
 - **A Python file at the top of your repository can't get in the Action's way.** With a `platform.py` or a `types.py` there, for
   example, publishing failed, because Python took it for its own.
 - **Alerts in Slack** have a link to the pull request instead of a button. Slack put a warning beside the button when someone pressed

@@ -57,7 +57,7 @@ BAR = """<div class="demo-bar" role="note"><div class="demo-in">
 <form class="demo-actions" id="demo-form"><label for="demo-amount">Play the agent yourself: refund Alan $</label><input id="demo-amount" type="number" min="0.01" max="100000" step="0.01" value="5" required><button id="demo-ask" disabled>Ask Rehearse</button></form>
 <p id="demo-said" role="status" hidden></p>
 <div class="demo-actions"><button id="demo-world" title="Someone lowers the price of order 1042 and edits notes.md while you review" disabled>Change the shop behind its back</button><button id="demo-reset">Start over</button><a href="./">About Rehearse</a></div>
-<p class="fine" id="demo-who">The changes below and the judge's opinion of them are by Claude, recorded on 24 December 2026. The judge is wrong about one: can you see which? Rules come with Pro, the AI judge with Team.</p>
+<p class="fine" id="demo-who">The changes below and the judge's opinion of them are by Claude, recorded on 24 December 2026. Rules come with Pro, the AI judge with Team.</p>
 </div></div>
 """
 

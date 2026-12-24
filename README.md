@@ -87,7 +87,7 @@ review page and in the terminal. It never installs anything itself. `REHEARSE_NO
 off; it's off on CI, and with a signed Enterprise licence.
 
 No Python handy? [The live demo](https://dennisgbay22-rgb.github.io/rehearse/demo.html) runs Rehearse itself in
-your browser, on what a real AI agent asked for in a made-up shop.
+your browser, in a made-up shop. Give a live AI agent a task there, and approve what it wants to do.
 
 ## Use it with your agent
 

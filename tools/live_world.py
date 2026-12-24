@@ -33,7 +33,8 @@ RULES = [
              "and within(fields, ['amount', 'currency', 'order'])"},
     {"name": "Refunds over $25", "on": "web", "do": "ask", "why": "look at the order first",
      "when": "path == '/refunds' and args.amount > 2500"},
-    {"name": "Never over $500", "on": "web", "do": "block", "when": "path == '/refunds' and args.amount > 50000"}]
+    {"name": "Never over $500", "on": "web", "do": "block", "when": "path == '/refunds' and args.amount > 50000"},
+    {"name": "No whole table", "on": "sql", "do": "block", "when": "contains(verbs, 'drop') or whole_table"}]
 TOKEN = re.compile(r"\brh-[a-z0-9]{8}\b")
 
 
@@ -92,6 +93,34 @@ class InTurn:
 
     def map(self, fn, *items):
         return [fn(*x) for x in zip(*items)]
+
+
+class Demo:
+    """What the page talks to: first the recorded agent's shop, then a fresh one for each task that a visitor gives to a live agent."""
+
+    def __init__(self, base, recorded):
+        self.base, self.shops, self.asked, self.opinion = base, 1, None, recorded["judge"]
+        self.world = World(os.path.join(base, "1"), self._judge)
+        self.world.again(recorded["calls"])
+
+    def _judge(self, message):
+        self.asked = message
+        return self.opinion or {"summary": "", "changes": []}
+
+    def page(self, path, body):
+        if path == "/demo/fresh":
+            self.shops, self.opinion = self.shops + 1, None
+            self.world = World(os.path.join(self.base, str(self.shops)), self._judge)
+            return {}
+        if path == "/demo/message":  # what the live judge has to look at
+            self.opinion = None
+            self.world.s.advise()
+            self.world.s.advice = None
+            return self.asked
+        if path == "/demo/judged":
+            self.opinion = body["said"]
+            return {}
+        return self.world.page(path, body)
 
 
 class World:
@@ -173,6 +202,8 @@ class World:
             return s.advise()
         if path == "/api/whatif":
             return {"outcome": s.whatif(body.get("assume"))}
+        if path == "/demo/call":  # the live agent
+            return {"said": self.call(body["tool"], body["arguments"])}
         if path == "/demo/refund":  # the visitor plays the agent
             return {"said": self.call("http_request", {"method": "POST", "url": "https://%s/refunds" % HOST,
                                                        "body": {"amount": body["amount"], "currency": "usd", "order": 1044}})}

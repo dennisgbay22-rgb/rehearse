@@ -11,6 +11,7 @@ import re
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+AI = "https://rehearse-demo-ai.dennisgbay22.workers.dev/ai"  # tools/demo_ai/worker.js
 PYODIDE = "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/"
 
 
@@ -39,16 +40,24 @@ STYLE = """
 .demo-actions button:disabled{opacity:.55;cursor:default}
 .demo-actions input{width:5.5em;font:inherit;padding:5px 7px;border:0;border-radius:5px}
 .demo-in :focus-visible{outline-color:#fff}
+#live{display:grid;gap:8px;background:rgba(255,255,255,.1);border-radius:8px;padding:12px}
+#live textarea{font:inherit;padding:8px;border:0;border-radius:5px;width:100%;resize:vertical}
+#live .idea{background:none;color:#fff;border:1px solid rgba(255,255,255,.6);font-weight:400}
+#live-log button{background:#fff;color:#2C5A8F;border:0;border-radius:5px;padding:6px 12px;font:inherit;font-weight:600;margin-top:4px}
+#live-log{margin:0;padding:8px 10px 8px 30px;background:rgba(0,0,0,.18);border-radius:5px;max-height:260px;overflow:auto;overflow-wrap:anywhere}
+#live-log li{margin:3px 0}
+#live-log .got{display:block;opacity:.8;font-size:13px}
+#live-log .end{list-style:none;margin-left:-18px;font-weight:600}
 #demo-said{background:rgba(255,255,255,.14);border-radius:5px;padding:7px 10px;overflow-wrap:anywhere}
 @media (max-width:680px){.demo-in{padding:12px 14px}}
 """
 
 BAR = """<div class="demo-bar" role="note"><div class="demo-in">
-<p><strong>Live demo.</strong> This is the real Rehearse, running in your browser. A real AI agent worked through two support cases in a made-up shop, and these are the changes it asked for. A rule already let a $6 refund through: see Done. The AI judge's answer is real too, and it is wrong about one change. Can you see which?</p>
+<p><strong>Live demo.</strong> This is the real Rehearse, running in your browser, with a made-up shop. Below are the changes that a real AI agent asked for earlier. Or give one a task yourself:</p>
 <form class="demo-actions" id="demo-form"><label for="demo-amount">Play the agent yourself: refund Alan $</label><input id="demo-amount" type="number" min="0.01" max="100000" step="0.01" value="5" required><button id="demo-ask" disabled>Ask Rehearse</button></form>
 <p id="demo-said" role="status" hidden></p>
 <div class="demo-actions"><button id="demo-world" title="Someone lowers the price of order 1042 and edits notes.md while you review" disabled>Change the shop behind its back</button><button id="demo-reset">Start over</button><a href="./">About Rehearse</a></div>
-<p class="fine">The agent and the judge are Claude, recorded on 24 December 2026. What you do here stays in your browser. Rules come with Pro, the AI judge with Team.</p>
+<p class="fine" id="demo-who">The changes below and the judge's opinion of them are by Claude, recorded on 24 December 2026. The judge is wrong about one: can you see which? Rules come with Pro, the AI judge with Team.</p>
 </div></div>
 """
 
@@ -64,12 +73,11 @@ const ready = (async () => {
 import json, sys, traceback
 sys.path.insert(0, "/demo")
 recorded = json.loads(recorded)
-from live_world import World
-world = World("/world", lambda message: recorded["judge"])
-world.again(recorded["calls"])
+from live_world import Demo
+demo = Demo("/demo-shops", recorded)
 def answer(path, body):
     try:
-        return json.dumps({"ok": world.page(path, json.loads(body))}, default=str)
+        return json.dumps({"ok": demo.page(path, json.loads(body))}, default=str)
     except Exception as e:
         traceback.print_exc()
         return json.dumps({"error": "%%s: %%s" %% (type(e).__name__, e)})
@@ -154,9 +162,11 @@ html = html.replace("<title>Rehearse: review the changes</title>",
                     "<link rel=\"apple-touch-icon\" href=\"assets/apple-touch-icon.png\">")
 worker = WORKER % {"cdn": PYODIDE, "zip": package(), "data": json.dumps(json.dumps(json.loads(read("docs", "demo-data.json"))))}
 glue = GLUE.replace("%s", in_script(worker))
+live = "<script>\n\"use strict\";\nwindow.REHEARSE_AI = %s;\n%s</script>\n" % (in_script(AI), read("tools", "demo_ai", "live.js"))
 html = html.replace("</style>", STYLE + "</style>", 1).replace("<body>\n", "<body>\n" + BAR, 1)
 html = html.replace("<script>\n\"use strict\";\nconst KEY", glue + "<script>\n\"use strict\";\nconst KEY", 1)
-assert "REHEARSE_DEMO = (function" in html and "demo-bar" in html
+html = html.replace("</body>", live + "</body>", 1)
+assert "REHEARSE_AI" in html and "REHEARSE_DEMO = (function" in html and "demo-bar" in html
 with open(os.path.join(ROOT, "docs", "demo.html"), "w", encoding="utf-8") as f:
     f.write(html)
 print("wrote docs/demo.html", len(html), "bytes")

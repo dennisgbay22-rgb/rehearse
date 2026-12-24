@@ -182,19 +182,28 @@
    "n": 7,
    "kind": "file",
    "title": "trial/report.txt",
-   "status": "staged",
+   "status": "applied",
    "payload": {
     "path": "trial/report.txt",
     "base": null,
     "final_blob": "fe80800a747f847cc25c9bddc711491e15410f4907b94b56ce6f6de9170898c2",
     "writes": 1,
-    "base_blob": null
+    "base_blob": null,
+    "applying_hash": "e20233f0ab6e046aedd5c565d1525c307f9d7708d758cf5fd02e1f038ef6da5e",
+    "old": null,
+    "old_mode": null,
+    "old_blob": null
    },
    "token": null,
-   "result": null,
+   "result": {
+    "path": "trial/report.txt",
+    "sha256": "e20233f0ab6e046aedd5c565d1525c307f9d7708d758cf5fd02e1f038ef6da5e"
+   },
    "error": null,
    "created": 1798102434.4708836,
-   "updated": 1798102434.4717002
+   "updated": 1798102434.4717002,
+   "conflict": null,
+   "applied_at": 1798103539.5283217
   }
  },
  "tokens": {
@@ -214,6 +223,5 @@
  },
  "run": "51549820072.1.agent",
  "requests": [],
- "sealed": "8c019e75415937c8208b513aa97298e0",
- "round": 1798103538.4080403
+ "sealed": "8c019e75415937c8208b513aa97298e0"
 }

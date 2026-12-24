@@ -2,3 +2,5 @@
 2026-12-24 09:06:10  #2   applied   POST http://127.0.0.1:8799/trial/refunds  ->  {"id": "re_2", "amount": 30}
 2026-12-24 09:06:17  #5   applied   POST http://127.0.0.1:8799/trial/notes  ->  {"id": "re_3", "amount": null}
 2026-12-24 09:12:17  #3   applied   POST http://127.0.0.1:8799/trial/refunds  ->  {"id": "re_1", "amount": 20}
+2026-12-24 09:12:19  #4   applied   POST http://127.0.0.1:8799/trial/refunds  ->  {"id": "re_2", "amount": 900}
+2026-12-24 09:12:19  #7   applied   Create trial/report.txt  ->  {"path": "trial/report.txt", "sha256": "e20233f0ab6e046aedd5c565d1525c307f9d7708d758cf5fd02e1f038ef6da5e"}

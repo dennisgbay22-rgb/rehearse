@@ -83,6 +83,8 @@ class FakeGitHub:
                 with fake.lock:
                     if u.path == "/repos/%s" % REPO:
                         return self._send(200, {"private": fake.private, "default_branch": "main"})
+                    if len(p) == 5 and p[4] == "pulls":
+                        return self._send(200, list(fake.pulls.values()) if q.get("page") == ["1"] else [])
                     if len(p) == 6 and p[4] == "pulls":
                         return self._send(200, fake.pulls[int(p[5])])
                     if len(p) == 7 and p[4:6] == ["issues", "comments"]:
@@ -817,6 +819,9 @@ class WorkflowFiles(unittest.TestCase):
                     ("a push, or a merge", {"action": "closed", "pull_request": dict(pr, merged=True)}, True),
                     ("a merge queue, where a skipped job counts as passed", {"action": "checks_requested", "merge_group": {"head_sha": "x"}}, False)):
                 self.assertEqual(self.starts(condition, event), yes, (name, what))
+            if not name.startswith("."):
+                for event in ({"schedule": "7 * * * *"}, {"action": "completed", "workflow_run": {"id": 1}}):
+                    self.assertTrue(self.starts(condition, event), name)
             for word in ("issue_comment", "pull_request_review", "group: rehearse-", "queue: max"):
                 self.assertIn(word, text.replace('group: "', "group: "), name)
             for permission in ("contents", "pull-requests", "issues", "statuses"):

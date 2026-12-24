@@ -83,8 +83,10 @@ def cmd_key(args):
     plan = plans.current(home)
     print("Polar couldn't be reached to check this computer's key. Everything works meanwhile." if plan == "unverified" else
           "This computer has the %s plan." % plan.capitalize())
-    for feature, name in (("postgres", "Postgres"), ("budgets", "A budget for every agent together"), ("undo", "Undo"), ("alerts", "Alerts in Slack, Teams or a webhook")):
-        print("  %-36s %s" % (name, "yes" if plans.includes(plan, feature) else "comes with %s" % plans.NEEDS[feature].capitalize()))
+    for feature, name in (("postgres", "Postgres"), ("budgets", "A budget for every agent together"), ("undo", "Undo"), ("phone", "Alerts on a phone"), ("alerts", "Alerts in Slack, Teams or a webhook"),
+                          ("rules", "Rules and checks of your own"), ("grants", "Grants for a while"), ("escalation", "Escalation"),
+                          ("advice", "Advice from an AI of your own")):
+        print("  %-48s %s" % (name, "yes" if plans.includes(plan, feature) else "comes with %s" % plans.NEEDS[feature].capitalize()))
     return 0
 
 
@@ -122,6 +124,114 @@ def cmd_budget(args):
     print("Every agent on this computer together:")
     for u in usage:
         print("  %d of %s in the last %s" % (u["used"], budgets.count(u["kind"], u["limit"]), u["period"]))
+    return 0
+
+
+def _governance():
+    from . import rules
+    try:
+        return rules.for_computer(_home())
+    except rules.RuleError as e:
+        raise SystemExit("rehearse: %s" % e)
+
+
+def _governed(wait=True):
+    """Stop here if this computer has rules that its plan doesn't have, instead of going on without them."""
+    from . import rules
+    g = _governance()
+    for feature, used in (("rules", g.rules or g.hooks or g.calls), ("grants", g.grants), ("advice", g.judge),
+                          ("escalation", g.escalate or any(r.escalate for r in g.rules)),
+                          ("policies", any(r.approvals > 1 or r.approvers for r in g.rules))):
+        if used:
+            _needs(feature, wait)
+    return g
+
+
+def _says_rule(r):
+    from . import alerts
+    limits = ["%s a %s" % (n if k.endswith("\nmost") else "%s %s" % (k.split("\n")[1], n), p) for k, n, p in r.limits()] if r.do == "allow" else []
+    return "%s  %s%s%s%s" % ({"allow": "allows", "ask": "asks  ", "block": "blocks"}[r.do], r.name, " (%s)" % ", ".join(limits) if limits else "",
+                             ", %d approvals" % r.approvals if r.approvals > 1 else "", " from " + ", ".join(r.approvers) if r.approvers else "") + "".join(
+        "; after %s also %s" % (alerts.about(s), ", ".join(p)) for s, p in r.escalate or [])
+
+
+def cmd_rules(args):
+    """Show and check this computer's rules, or see what they would have said about what agents did before."""
+    from . import rules
+    g = _governed()
+    path = os.environ.get("REHEARSE_RULES") or os.path.join(_home(), rules.RULES)
+    if not g:
+        print("There are no rules. Put them in %s. How to write them: https://github.com/dennisgbay22-rgb/rehearse#rules" % path)
+        return 0
+    print("The rules in %s can be read. The strictest one that fits decides, and what none mentions waits for you." % path)
+    for r in g.all():
+        print("  " + _says_rule(r) + (" until %s" % time.strftime("%H:%M on %d %B", time.localtime(r.until)) if r.until else ""))
+        for x in r.advice():
+            print("          Look again: %s." % x)
+    if not args.replay:
+        return 0
+    n, counts = 0, {}
+    print("\nWhat they would have said about earlier changes:")
+    for _, st in _sessions(_home())[:200]:
+        for u in sorted(st.get("units", {}).values(), key=lambda u: u["n"]):
+            v = rules.judge(g.all(), rules.facts_of(u["kind"], u["payload"], st.get("agent")))
+            said = "block" if v.blocked else "ask" if v.asks or v.later or not v.allowed else "allow"
+            who = v.blocked or (v.asks + v.later + v.allowed + [None])[0]
+            n, counts[said] = n + 1, counts.get(said, 0) + 1
+            if n <= 200:
+                print("  %-5s  %s #%d %s%s" % (said, st["session"], u["n"], visible(" ".join(str(u["title"]).split()))[:70], "  (%s)" % who.name if who else ""))
+    print("%d change%s: %s. Limits such as `most` aren't counted here." % (n, "" if n == 1 else "s", ", ".join("%d %s" % (counts.get(k, 0), w) for k, w in (
+        ("allow", "allowed"), ("ask", "waiting for a person"), ("block", "blocked")))) if n else "  There are none on this computer.")
+    return 0
+
+
+def cmd_grant(args):
+    """Let agents do something by themselves for a while, or take that back."""
+    from . import events, rules
+    home = _home()
+    path = os.path.join(home, rules.GRANTS)
+    now = time.time()
+    try:
+        found = [x for x in rules._load(path) or [] if rules.Rule(x, True).until > now]
+    except rules.RuleError as e:
+        raise SystemExit("rehearse: %s" % e)
+    if args.end:
+        left = [x for x in found if args.end != "all" and x["name"] != args.end]
+        if len(left) == len(found):
+            raise SystemExit("rehearse: no grant is called %s" % args.end)
+        _write_json(path, left)
+        events.emit("grant.ended", rule=args.end, actor=events.person(via="command line"))
+        print("Ended.")
+        return 0
+    if args.on:
+        _needs("grants")
+        if os.environ.get("REHEARSE_RULES"):
+            raise SystemExit("rehearse: your organization's rules (%s) decide what may be allowed here" % os.environ["REHEARSE_RULES"])
+        if not args.time or not args.most:
+            raise SystemExit("rehearse: say for how long and how much, such as: rehearse grant email --for 2h --most 20/hour")
+        try:
+            until = now + rules.duration(args.time)
+            k = 1 + max([int(x["name"][6:]) for x in found if re.fullmatch(r"grant-\d+", x["name"])] or [0])
+            one = {"name": args.name or "grant-%d" % k, "on": args.on.split(","), "most": args.most, "from": time.strftime(
+                "%Y-%m-%dT%H:%MZ", time.gmtime(now)), "until": time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(until)), "by": events.person()["name"]}
+            one.update({k: v for k, v in (("when", args.when), ("agent", args.agent), ("why", args.why)) if v})
+            if args.total:
+                one["total"] = dict([args.total.split("=", 1)]) if "=" in args.total else args.total
+            rule = rules.read(found + [one], True)[-1]
+        except rules.RuleError as e:
+            raise SystemExit("rehearse: %s" % e)
+        _write_json(path, found + [one])
+        events.emit("grant.given", rule=rule.name, until=one["until"], reason=args.why, actor=events.person(via="command line"))
+        print("Until %s, agents on this computer may do this without asking: %s." % (time.strftime("%H:%M on %d %B", time.localtime(rule.until)), _says_rule(rule)[8:]))
+        for x in rule.advice():
+            print("Look again: %s." % x)
+        print("A rule that asks or blocks still wins. Take it back with: rehearse grant --end %s" % rule.name)
+        return 0
+    if not found:
+        print("No grants. Give one with, for example: rehearse grant email --for 2h --most 20/hour --when \"within(domains, ['example.com'])\"")
+    for x in found:
+        r = rules.Rule(x, True)
+        print("%s until %s%s" % (_says_rule(r)[8:], time.strftime("%H:%M on %d %B", time.localtime(r.until)), ": " + r.why if r.why else ""))
     return 0
 
 
@@ -306,12 +416,13 @@ def cmd_serve(args, upstream):
     per_changeset, across = _budget(args.budget)
     if across:
         _needs("budgets", wait=False)
+    _governed(wait=False)
     session = Session(workspace=args.workspace, sqlite=args.sqlite, upstreams=ups, upstream_env=envs,
                       budget=per_changeset, shared_budget=across, read_tools=args.read_tool, write_tools=args.write_tool,
                       http=not args.no_http, email=not args.no_email, new=args.new, review_port=args.port,
                       secret_hosts=_secret_hosts(args.secret), apply_now=not args.no_apply_now,
                       database=_covered(args.database or os.environ.get("REHEARSE_DATABASE") or None), plugin_args=args,
-                      undo_rules=args.undo, apis=args.api, max_file=args.max_file)
+                      undo_rules=args.undo, apis=args.api, max_file=args.max_file, agent=args.agent)
     if args.open:
         _open(session.review.url)
     if updates.line(session.home):
@@ -456,6 +567,7 @@ def main(argv=None):
                         "(repeatable; URL=FILE when the file doesn't say where the service is)")
     s.add_argument("--undo", metavar="FILE",
                    help="a JSON list of how to undo actions of your own services and tools")
+    s.add_argument("--agent", metavar="NAME", help="what this agent is called, for rules that are only for some agents")
     s.add_argument("--no-http", action="store_true", help="don't offer the http_request tool")
     s.add_argument("--no-email", action="store_true", help="don't offer the send_email tool")
     s.add_argument("--port", type=int, default=0, help="the review page's port (default: any free port)")
@@ -495,6 +607,21 @@ def main(argv=None):
                                    "computer. Without a key it shows which plan this computer has. `rehearse key remove` "
                                    "takes the key away.")
     k.add_argument("key", nargs="?", help="the key, or remove")
+    ru = sub.add_parser("rules", help="show and check this computer's rules",
+                        description="Show and check the rules in rules.json in your Rehearse home.")
+    ru.add_argument("--replay", action="store_true", help="also show what they would have said about earlier changes on this computer")
+    gr = sub.add_parser("grant", help="let agents do something by themselves for a while",
+                        description="Let agents on this computer do something without asking, for a limited time and a limited number. "
+                                    "Without arguments it lists what is granted. Rules that ask or block still win.")
+    gr.add_argument("on", nargs="?", metavar="KIND", help="files, sql, web, email or tools (several with commas)")
+    gr.add_argument("--for", dest="time", metavar="TIME", help="such as 30m, 2h or 1d")
+    gr.add_argument("--most", metavar="N/PERIOD", help="such as 20/hour")
+    gr.add_argument("--total", metavar="FIELD=N/PERIOD", help="such as args.amount=50000/day")
+    gr.add_argument("--when", metavar="CONDITION", help="such as \"within(domains, ['example.com'])\"")
+    gr.add_argument("--agent", metavar="NAME", help="only for the agent that is started with this --agent")
+    gr.add_argument("--why", metavar="TEXT")
+    gr.add_argument("--name")
+    gr.add_argument("--end", metavar="NAME", help="take a grant back (or: all)")
     sub.add_parser("status", help="list the changes waiting for review")
     sub.add_parser("sessions", help="list changesets")
     c = sub.add_parser("clean", help="delete finished changesets")
@@ -517,6 +644,7 @@ def main(argv=None):
         setup(sub.add_parser(name, help=help_text))
 
     args = parser.parse_args(argv)
+    args.upstream = upstream  # what comes after --, for a plugin's command
     if args.cmd in api.commands:
         return api.commands[args.cmd][2](args) or 0
     if upstream and args.cmd != "serve":
@@ -534,6 +662,10 @@ def main(argv=None):
         return cmd_budget(args)
     if args.cmd == "key":
         return cmd_key(args)
+    if args.cmd == "rules":
+        return cmd_rules(args)
+    if args.cmd == "grant":
+        return cmd_grant(args)
     if args.cmd == "status":
         return cmd_status(args)
     if args.cmd == "sessions":

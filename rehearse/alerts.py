@@ -1,7 +1,8 @@
 """Alerts in Slack, Microsoft Teams or any webhook, when a person is needed.
 
 Put an incoming webhook's address in REHEARSE_SLACK_WEBHOOK, REHEARSE_TEAMS_WEBHOOK (a Workflows webhook) or
-REHEARSE_ALERT_WEBHOOK (plain JSON). An address like that lets anyone post, so it is read only from the environment and
+REHEARSE_ALERT_WEBHOOK (plain JSON). For a phone, install the free ntfy app, choose a topic with a name that nobody can guess, and put
+its address in REHEARSE_NTFY_TOPIC, such as https://ntfy.sh/rehearse-7hq2xk9d. An address like that lets anyone post, so it is read only from the environment and
 never shown or stored.
 
 An alert is sent when changes have been waiting for a minute with nothing new, when the agent asks for a result now, when
@@ -15,6 +16,7 @@ from __future__ import annotations
 import atexit
 import os
 import queue
+import re
 import threading
 import time
 
@@ -31,18 +33,25 @@ def plural(n, one, many=None):
     return "%d %s" % (n, one if n == 1 else many or one + "s")
 
 
+def about(seconds):
+    n, one = next((seconds // s, w) for s, w in ((86400, "day"), (3600, "hour"), (60, "minute"), (1, "second")) if seconds >= s and seconds % s == 0)
+    return plural(n, one)
+
+
 def places(environ=None):
     """[(kind, address)] from the environment. An address that isn't https is refused, except on this computer."""
     environ = os.environ if environ is None else environ
     out = []
     for kind, name in (("slack", "REHEARSE_SLACK_WEBHOOK"), ("teams", "REHEARSE_TEAMS_WEBHOOK"),
-                       ("json", "REHEARSE_ALERT_WEBHOOK")):
+                       ("json", "REHEARSE_ALERT_WEBHOOK"), ("phone", "REHEARSE_NTFY_TOPIC")):
         url = (environ.get(name) or "").strip()
         if not url:
             continue
         host = url.split("://", 1)[-1].split("/", 1)[0].rsplit(":", 1)[0]
         if not url.lower().startswith("https://") and host not in LOCAL_HOSTS:
             raise SystemExit("rehearse: %s must be an https:// address" % name)
+        if kind == "phone" and not re.fullmatch(r"https?://[^/]+(/[^/?#]+)*/[\w-]{1,64}", url):
+            raise SystemExit("rehearse: %s is a topic's address, such as https://ntfy.sh/rehearse-7hq2xk9d" % name)
         out.append((kind, url))
     return out
 
@@ -75,20 +84,27 @@ def teams(a):
                                                 "content": card}]}
 
 
-SHAPES = {"slack": slack, "teams": teams, "json": dict}
+def phone(a):
+    """What the ntfy app takes. Which topic it is for goes in when it is sent."""
+    out = {"title": a["title"][:250], "message": "\n".join(a["lines"] + [a["where"] if a["link"] else "%s. %s" % (a["where"], a["how"])])[:3500],
+           "priority": 5 if a["event"] == "escalated" else 4 if a["event"] in ("asked", "failed", "unknown") else 3}
+    return dict(out, click=a["link"]) if a["link"] else out
+
+
+SHAPES = {"slack": slack, "teams": teams, "json": dict, "phone": phone}
 
 
 class Alerts:
     """Listens to Rehearse's notices and tells people when they're needed."""
 
     def __init__(self, to, where, link=None, how="Run `rehearse review` on that computer.", waiting=None, quiet=None,
-                 detail=None, plan=None, log=None, or_else=""):
+                 detail=None, plan=None, log=None, or_else="", escalate=None):
         self.to, self.where, self.link, self.how = to, where, link, how
         self.plan, self.log, self.or_else = plan, log, or_else  # () -> the plan, asked when there is a first alert to send
         self.waiting = waiting  # () -> the changes waiting now, for the alert after a quiet minute
         self.quiet = float(quiet if quiet is not None else os.environ.get("REHEARSE_ALERT_AFTER") or 60)
         self.titles = (detail or os.environ.get("REHEARSE_ALERT_DETAIL") or "titles") != "counts"
-        self.failed = 0
+        self.failed, self.escalate, self._late = 0, escalate, []  # escalate: () -> [(seconds, [people])]
         self._queue, self._timer, self._told, self._lock = queue.Queue(), None, None, threading.Lock()
         threading.Thread(target=self._work, daemon=True, name="rehearse-alerts").start()
         events.listen(self.notice)
@@ -116,6 +132,10 @@ class Alerts:
             self.say(name.split(".")[1], "A change %s" % (
                 "failed" if name == "change.failed" else "may or may not have happened"),
                 [title + (": " + n["error"] if n.get("error") and self.titles else "")])
+        elif name == "approval.escalated":
+            self.say("escalated", "Still waiting after %s" % n["after"], ["Now also for: " + ", ".join(n["to"])] + self._numbers(n))
+        elif name == "rule.blocked":
+            self.say("blocked", "A rule stopped the agent", ["%s%s" % (n["rule"], ": #%s %s" % (change["n"], change["title"]) if change and self.titles else "")])
         elif name == "github.published":
             self.tell_waiting(n.get("changes") or [])
 
@@ -150,6 +170,29 @@ class Alerts:
             lines = [", ".join(plural(kinds.count(k), *KINDS[k]) for k in KINDS if k in kinds)]
         self.say("waiting", "%s waiting for your approval" % (
             "1 change is" if len(now) == 1 else "%d changes are" % len(now)), lines)
+        self._watch()
+
+    def _watch(self):
+        """On a computer: say it again to whoever is next, for as long as the same changes wait."""
+        for t in self._late:
+            t.cancel()
+        self._late = []
+        try:
+            steps = self.escalate() if self.escalate and self.waiting else []
+        except ValueError:  # rules that can't be read: whoever approves is told why
+            steps = []
+        told = self._told
+
+        def still(seconds, people):
+            now = {(c["n"], c["title"]) for c in self.waiting()}
+            left = [n for n, title in told if (n, title) in now]
+            if left:
+                events.emit("approval.escalated", after=about(seconds), to=people, changes=left)
+        for seconds, people in steps:
+            t = threading.Timer(seconds, still, (seconds, people))
+            t.daemon = True
+            t.start()
+            self._late.append(t)
 
     def say(self, event, title, lines):
         lines = [visible(" ".join(str(x).split()))[:300] for x in lines if x]  # the agent's text, each on one line
@@ -165,13 +208,19 @@ class Alerts:
             a = self._queue.get()
             try:
                 if a and self.plan:
-                    if not plans.includes(self.plan(), "alerts"):
-                        self.to = []
-                        if self.log:
-                            self.log("no alerts are sent. " + plans.missing("alerts", bool(self.link)) + self.or_else)
+                    has = self.plan()
+                    for feature, kinds in (("phone", ("phone",)), ("alerts", ("slack", "teams", "json"))):
+                        if any(k in kinds for k, _ in self.to) and not plans.includes(has, feature):
+                            self.to = [x for x in self.to if x[0] not in kinds]
+                            if self.log:
+                                self.log("no alerts are sent%s. " % (" to that phone" if feature == "phone" else " there" if self.to else "") +
+                                         plans.missing(feature, bool(self.link)) + self.or_else)
                     self.plan = None
                 for kind, url in self.to if a else ():
-                    self._send(url, SHAPES[kind](a))
+                    body = SHAPES[kind](a)
+                    if kind == "phone":
+                        url, body["topic"] = url.rsplit("/", 1)
+                    self._send(url, body)
             finally:
                 self._queue.task_done()
 
@@ -197,6 +246,8 @@ class Alerts:
         if soon and soon.is_alive():  # the agent stopped before a quiet minute was up: say it now
             soon.cancel()
             self._quiet_now()
+        for t in self._late:
+            t.cancel()
         until = time.time() + timeout
         while self._queue.unfinished_tasks and time.time() < until:
             time.sleep(0.02)

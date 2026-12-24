@@ -5,6 +5,7 @@ tests are skipped, unless REHEARSE_TEST_BROWSER names a browser (chromium, firef
 is a failure.
 """
 import base64
+import json
 import os
 import sys
 import unittest
@@ -72,6 +73,29 @@ class ReviewPageInABrowser(RehearseCase):
 
     def unit_ids(self):
         return {u["n"]: u["id"] for u in self.changes()["units"]}
+
+    def test_rules_notes_and_advice_on_the_page(self):
+        judge = "import json, sys; m = json.load(sys.stdin); print(json.dumps({'summary': 'One is odd <img src=x>', 'changes': [{'n': 11, 'say': 'reject', 'why': 'Far too much'}]}))"
+        with open(os.path.join(self.home, "rules.json"), "w", encoding="utf-8") as f:
+            json.dump({"judge": {"command": [sys.executable, "-c", judge]}, "rules": [
+                {"name": "Big ones", "on": "web", "do": "ask", "approvers": ["finance@acme.com"], "when": "args.amount > 500"},
+                {"name": "First", "on": "web", "do": "allow", "most": "1/day", "when": "0 < args.amount <= 41 and host == '127.0.0.1'"}]}, f)
+        for k in range(1, 11):
+            self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={"title": "t%d" % k, "amount": 40 + k})
+        self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={"title": "t11", "amount": 9000})
+        page = self.open()
+        expect(page.locator("#asks")).to_contain_text("In short")
+        expect(page.locator("#asks")).to_contain_text("10 × POST 127.0.0.1/tickets (amount 42 to 9,000")
+        page.click("#advise")
+        expect(page.locator("#asks")).to_contain_text("One is odd <img src=x>")
+        expect(page.locator("#list strong", has_text="Look closely")).to_have_count(1)  # visible without opening anything
+        page.locator("#list [data-more]").last.click()
+        expect(page.locator("body")).to_contain_text("Your AI judge says: leave it out. Far too much")
+        expect(page.locator("body")).to_contain_text('The rule "Big ones" asks for an approval from finance@acme.com')
+        expect(page.locator("body")).to_contain_text("where the others like it have about")
+        if os.environ.get("REHEARSE_SHOT"):
+            page.screenshot(path=os.environ["REHEARSE_SHOT"], full_page=True)
+        self.assertEqual(self.problems, [])
 
     def test_taking_something_back(self):
         self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={"title": "Refund Ada"},

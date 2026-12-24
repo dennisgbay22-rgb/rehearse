@@ -162,12 +162,15 @@ on:
   issue_comment: { types: [created, edited] }
   pull_request_review: { types: [submitted] }
   pull_request: { types: [opened, reopened, synchronize, closed] }
+  # With rules or escalation, look at what is waiting without a comment:
+  # schedule: [{cron: "7 7-18 * * 1-5"}]  # hourly on workdays, UTC: about 260 minutes a month on a private repository
+  # workflow_run: {workflows: ["Agent"], types: [completed]}  # the name of your agent's workflow
   merge_group:
 permissions: { contents: write, pull-requests: write, issues: write, statuses: write }
 concurrency: { group: "rehearse-${{ github.event.issue.number || github.event.pull_request.number || github.ref }}", queue: max }
 jobs:
   rehearse:
-    if: ${{ github.event.pull_request || (github.event.issue.pull_request && contains(github.event.comment.body, 'rehearse')) }}
+    if: ${{ github.event.pull_request || (github.event.issue.pull_request && contains(github.event.comment.body, 'rehearse')) || github.event.schedule || github.event.workflow_run }}
     runs-on: ubuntu-latest
     steps:
       - uses: dennisgbay22-rgb/rehearse@v0
@@ -219,6 +222,74 @@ it was given:
 
 `budgets` limits what every agent in the repository may really do together, and comes with the Pro plan and up (it needs no
 approvers). The count is kept in the repository itself, in the git ref `refs/rehearse/budgets`.
+
+### Rules
+
+Rules look at what a change would really do: its amounts, recipients, tables and rows. They are optional. Without them, everything waits
+for you, as ever. An `allow` rule is your approval, given in advance, and with a limit. With the [Pro plan](#pricing) and up; approvals by
+name, grants, escalation and an AI judge come with Team. On GitHub they go in `.github/rehearse.json`, on a computer in `rules.json` in your
+Rehearse home (`~/.rehearse`), where `rehearse rules` checks them and `rehearse rules --replay` shows what they would have said about
+earlier changes.
+
+```json
+{ "rules": [
+    { "name": "Small refunds", "on": "web", "do": "allow", "most": "20/day", "total": {"args.amount": "50000/day"},
+      "when": "host == 'api.stripe.com' and path == '/v1/refunds' and 0 < args.amount <= 5000 and within(fields, ['amount', 'charge'])" },
+    { "name": "Large refunds", "on": "web", "do": "ask", "approvers": ["@acme/finance"],
+      "when": "path == '/v1/refunds' and args.amount > 50000", "escalate": [{"after": "4h", "to": ["dana"]}] },
+    { "name": "Nothing is dropped", "on": "sql", "do": "block", "when": "contains(verbs, 'drop') or whole_table" },
+    { "name": "Only to us", "on": "email", "do": "ask", "when": "not within(domains, ['acme.com'])" } ] }
+```
+
+| For | A rule can ask about |
+|---|---|
+| `web` | `method`, `host`, `path`, `url`, `args` (the body and the query: `args.amount`), `fields` (the names in it), `headers` (unusual ones) |
+| `tools` | `server`, `tool`, `args`, `fields` |
+| `sql` | `verbs`, `tables`, `rows` (how many it really changed in the rehearsal), `whole_table`, `text` |
+| `email` | `recipients` and `domains` (to, cc and bcc together), `subject`, `body` |
+| `files` | `path`, `deleted`, `new` |
+
+- **The strictest rule wins:** `block`, then `ask`, then `allow`. Nobody can apply what a rule blocks, also not with "apply anyway".
+- **What a rule can't tell counts against the change.** An amount that is missing, sent twice or written as "$50" is never "under 50". When
+  it is a placeholder, the rule is asked again with the real value, just before the change is sent.
+- **Every `allow` has a limit.** `most` is how often, `total` limits a sum, so that one large refund can't be split into many small ones. After
+  that, people are asked again.
+- **Files that steer an agent,** such as `.mcp.json`, `.claude/` and `.github/`, are never changed by a rule alone.
+- **On GitHub,** only the default branch can allow something, name who stands in, or say which checks run. A branch can only be stricter. What
+  is allowed happens when the workflow looks: uncomment `schedule` or `workflow_run` in it. See what that costs, below.
+
+**Grants.** `rehearse grant email --for 2h --most 20/hour --when "within(domains, ['acme.com'])"` lets agents do that by themselves for two hours.
+`rehearse grant` lists them, `--end NAME` takes one back. In `.github/rehearse.json`, `grants` is a list like `rules`, with `until`. A rule that asks
+or blocks still wins.
+
+**Escalation.** `"escalate": [{"after": "4h", "to": ["dana"]}]`, for one rule or for everything: after that time these people are told, and
+their approval counts as well. Waiting never approves anything, and never lowers a number.
+
+**Your own checks.** `"hooks": {"before": [{"command": ["python3", "check.py"]}], "after": [{"url": "https://tickets.example.com/hook"}]}`. Each gets the
+changes as JSON. If a check before doesn't say yes, nothing happens. On GitHub, commands run in a copy of your default branch, never in the
+pull request's files.
+
+**What looking by the clock costs.** Only escalation, and rules that allow something on GitHub, need the workflow to look without a comment. On
+a private repository each look takes at least one minute of your GitHub Actions allowance. **Hourly checks on a private repository use about 720
+minutes a month.** That is about $4.30 at GitHub's price of December 2026 ($0.006 a minute), or a third of what a free GitHub account includes.
+
+| How often | Minutes a month | Good for |
+|---|---|---|
+| Only when your agent's workflow is done (`workflow_run`) | 1 for each run | Rules that allow something. No clock needed |
+| Every 4 hours: `7 */4 * * *` | about 180 | Escalation after a day |
+| Hourly on workdays: `7 7-18 * * 1-5` | about 260 | Escalation after a few hours. A good start for most teams |
+| Every hour: `7 * * * *` | about 720 | Escalation at night and at weekends too |
+| Every 15 minutes: `*/15 * * * *` | about 2,900 | Seldom worth it |
+
+The times are in UTC. Escalation comes at the first look after its time, so with hourly looks it can be an hour late. **Public repositories and
+[self-hosted runners](https://docs.github.com/en/actions/concepts/runners/self-hosted-runners) use none of these minutes.** On a public repository, GitHub switches
+a schedule off after 60 days without activity. Approving with a comment needs no clock, and neither does anything on your own computer.
+
+**An AI judge of your own.** `"judge": {"command": ["python3", "judge.py"]}` adds a second opinion (`/rehearse advise`, or a button on the review
+page). [`examples/judge.py`](examples/judge.py) asks Claude with your key. It only advises: it can add a worry, and nothing in Rehearse decides by it.
+What stands out by arithmetic (an odd amount, a repeat, many just under a limit) is marked without any AI.
+
+**One rules file for the whole company** (Pro and up): `REHEARSE_RULES` names it on every computer, and then only that file can allow anything.
 
 ### A check before merging, and applying on merge
 
@@ -372,10 +443,14 @@ last place, and what didn't happen after all (a condition that didn't hold, a re
 
 ### Alerts
 
-With the [Team plan](#pricing) and up. Hear about it when a changeset needs you, when something changed since the rehearsal, when a
+With the [Team plan](#pricing) and up; on a phone with Pro and up. Hear about it when a changeset needs you, when something changed since the rehearsal, when a
 change fails, or when the agent asks for a real result now. Set `REHEARSE_SLACK_WEBHOOK` (an incoming webhook),
 `REHEARSE_TEAMS_WEBHOOK` (a Workflows webhook) or `REHEARSE_ALERT_WEBHOOK` (any address that takes JSON) in the environment where
 Rehearse runs. `REHEARSE_ALERT_DETAIL=counts` leaves out what the changes are.
+
+On your phone: install the free [ntfy](https://ntfy.sh) app, subscribe to a topic with a name that nobody can guess, and set
+`REHEARSE_NTFY_TOPIC` to its address, such as `https://ntfy.sh/rehearse-7hq2xk9d`. Anyone who knows the name can read along, so treat it as a
+password, or run ntfy yourself.
 
 On GitHub, set them in the `env` of both Rehearse steps. The one that publishes says when changes are waiting, and the approval
 workflow says when something was stopped or failed. On a private repository, the publish step needs your key for this too:
@@ -450,9 +525,12 @@ unless you cancel first.
 | GitHub on private repositories, with a check you can require and apply on merge | | ✅ | ✅ | ✅ |
 | Postgres: the agent's SQL is rehearsed, then applied in one checked transaction | | ✅ | ✅ | ✅ |
 | Budgets across agents, such as 20 emails a day | | ✅ | ✅ | ✅ |
+| Rules about amounts, recipients, tables and rows, your own checks, and one rules file for the whole company | | ✅ | ✅ | ✅ |
+| Alerts on your phone | | ✅ | ✅ | ✅ |
 | Approval policies, with GitHub teams and code owners | | | ✅ | ✅ |
 | Undo: take back what has happened | | | ✅ | ✅ |
 | Alerts in Slack, Microsoft Teams or any webhook | | | ✅ | ✅ |
+| Escalation, grants for a while, and a second opinion from your own AI | | | ✅ | ✅ |
 | Sign-in with your identity provider (SSO), team review over HTTPS | | | | ✅ |
 | Audit trail for your SIEM (Splunk, Datadog, Elastic, syslog and CEF) | | | | ✅ |
 | Runs inside your network, with licences that work offline | | | | ✅ |

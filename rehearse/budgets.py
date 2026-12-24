@@ -20,13 +20,13 @@ from .core import atomic_write
 
 KINDS = {"file": "files", "files": "files", "sql": "sql", "db": "sql", "database": "sql", "web": "web",
          "http": "web", "email": "email", "emails": "email", "mail": "email", "tool": "tools", "tools": "tools"}
-PERIODS = {"hour": 3600, "day": 24 * 3600, "week": 7 * 24 * 3600, "month": 30 * 24 * 3600}
+PERIODS = {"minute": 60, "hour": 3600, "day": 24 * 3600, "week": 7 * 24 * 3600, "month": 30 * 24 * 3600}
 NOUNS = {"files": ("file change", "file changes"), "sql": ("database change", "database changes"),
          "web": ("web request", "web requests"), "email": ("email", "emails"),
          "tools": ("tool action", "tool actions")}
 KEEP = max(PERIODS.values()) + 24 * 3600
-HOW = "KIND=N/PERIOD, such as email=20/day, with KIND one of files, sql, web, email, tools and PERIOD one of hour, " \
-      "day, week, month"
+HOW = "KIND=N/PERIOD, such as email=20/day, with KIND one of files, sql, web, email, tools and PERIOD one of " \
+      "minute, hour, day, week, month"
 
 
 class BudgetError(Exception):
@@ -165,8 +165,8 @@ class ComputerLedger:
     """What agents on this computer have really done, in Rehearse's home folder. SQLite makes each change atomic,
     also between processes."""
 
-    def __init__(self, home):
-        self.path = os.path.join(home, "budgets.db")
+    def __init__(self, home, name="budgets.db"):
+        self.path = os.path.join(home, name)
 
     def _open(self):
         c = sqlite3.connect(self.path, timeout=30, isolation_level=None)
@@ -258,8 +258,8 @@ class RepositoryLedger:
     REF = "refs/rehearse/budgets"
     FILE = "budgets.json"
 
-    def __init__(self, git, tries=12):
-        self.git, self.tries = git, tries  # git(*args, check=True, input=None) -> CompletedProcess
+    def __init__(self, git, tries=12, ref=None):
+        self.git, self.tries, self.REF = git, tries, ref or self.REF  # git(*args, check=True, input=None) -> CompletedProcess
 
     def _fetch(self):
         seen = self.git("ls-remote", "origin", self.REF).stdout.split()

@@ -2,6 +2,7 @@
 requests. Skipped where there is no Postgres (see pgserver.py)."""
 import json
 import os
+import re
 import shutil
 import socket
 import ssl
@@ -214,6 +215,45 @@ class Rehearsal(PostgresCase):
         self.assertEqual([out[n]["would"] for n in (1, 2, 3)], ["happen", "happen", "skip"])
         self.assertEqual(out[2]["sent"]["subject"], "Order 500")
         self.assertIn("can't be taken back by itself", s.undo_outlook(s.units["u1"])["why"])
+
+
+class WithRules(PostgresCase):
+    def test_rules_about_tables_and_rows(self):
+        os.makedirs(os.path.join(self.tmp, "home"), exist_ok=True)
+        with open(os.path.join(self.tmp, "home", "rules.json"), "w", encoding="utf-8") as f:
+            json.dump({"rules": [
+                {"name": "One order", "on": "sql", "do": "allow", "most": "1/day", "when": "within(tables, ['orders']) and within(verbs, ['update']) and rows == 1"},
+                {"name": "No dropping", "on": "sql", "do": "block", "when": "contains(verbs, 'drop') or contains(verbs, 'truncate')"},
+                {"name": "Few rows", "on": "sql", "do": "block", "when": "rows > 1"}]}, f)
+        s = self.session()
+        s.tier = lambda wait=True: "team"
+        for bad in ("DROP TABLE orders CASCADE", "TRUNCATE orders, refunds", "UPDATE orders SET status = 'x'", "WITH g AS (UPDATE orders SET status = 'x' RETURNING *) SELECT * FROM g"):
+            text, err = self.sql(s, bad)
+            self.assertTrue(err and "Nothing was staged" in text, text)
+        self.assertEqual(s.units, {})
+        self.assertIn("so it has happened", self.sql(s, "UPDATE orders SET status = 'paid' WHERE id = 1")[0])
+        self.assertEqual(self.real("SELECT status FROM orders ORDER BY id"), [["paid"], ["open"]])
+        self.assertIn("Staged", self.sql(s, "UPDATE orders SET status = 'paid' WHERE id = 2")[0])  # its one for today is used
+        self.assertIn("Staged", self.sql(s, "INSERT INTO refunds (order_id, amount) VALUES (1, 5)")[0])
+        self.assertEqual(self.real("SELECT status FROM orders WHERE id = 2"), [["open"]])
+        self.assertIsNone(s.apply(list(s.units))["problems"])
+        self.assertEqual(self.real("SELECT status FROM orders WHERE id = 2"), [["paid"]])
+
+
+    def test_what_can_never_be_known_counts_as_forbidden(self):
+        """How many rows a statement changes that waits for another result isn't known until it runs, which is too late to ask."""
+        os.makedirs(os.path.join(self.tmp, "home"), exist_ok=True)
+        with open(os.path.join(self.tmp, "home", "rules.json"), "w", encoding="utf-8") as f:
+            json.dump({"rules": [{"name": "Few rows", "on": "sql", "do": "block", "when": "rows > 1"}]}, f)
+        api = FakeAPI()
+        self.addCleanup(api.close)
+        s = self.session()
+        out = s.call("http_request", {"method": "POST", "url": api.url + "/tickets", "body": {"title": "t"}})["content"][0]["text"]
+        ref = re.search(r"rh-[a-z2-7]{8}", out).group(0)
+        self.assertIn("runs with the real values", self.sql(s, "UPDATE orders SET ticket = $1", [ref + ".id"])[0])
+        report = s.apply(list(s.units))
+        self.assertIn("can't tell", report["stopped"]["error"])
+        self.assertEqual(self.real("SELECT ticket FROM orders"), [[None], [None]])
 
 
 class NothingBeforeApproval(PostgresCase):

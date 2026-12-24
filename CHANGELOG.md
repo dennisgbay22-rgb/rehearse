@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.9
+
+Rehearse can tell a $40 refund from a $4,000 one. Everything here is optional: without rules, nothing is different.
+
+- **Rules** about amounts, recipients, tables and rows, which allow, ask or block. What a rule can't tell counts against the change.
+  They come with Pro, as do your own checks, one rules file for the whole company, and alerts on a phone.
+- **Grants (Team):** let agents do something by themselves for a while, with a limit.
+- **Escalation (Team):** other people are told, and may approve, once something has waited too long.
+- **Your own checks** before and after changes happen.
+- **A second opinion (Team)** from an AI of your own, which decides nothing, and notes on what stands out, without AI.
+- **Alerts on your phone,** through the free ntfy app: `REHEARSE_NTFY_TOPIC`.
+- **For plugins:** they can choose which of another server's tools are offered, and give secrets from a place of their own.
+- Budgets take a minute as well: `web=30/minute`.
+
 ## 0.3.8
 
 Everything that the plans promise was checked again on the released version, installed as a customer does. This is what that turned up.

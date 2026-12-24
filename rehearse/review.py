@@ -188,6 +188,8 @@ class ReviewServer:
                     return self._run(s.keep)
                 if url.path == "/api/undo":
                     return self._run(lambda: s.undo(ids("ids"), actor=actor))
+                if url.path == "/api/advise":  # it decides nothing either
+                    return self._run(s.advise)
                 if url.path == "/api/whatif":  # pretending changes nothing, so anyone who can look may ask
                     try:
                         return self._send(200, {"outcome": s.whatif(body.get("assume"))})

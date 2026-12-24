@@ -5,7 +5,7 @@
 name: tests on macOS
 on:
   push:
-    branches: [main]
+    branches: [main, "release-*"]
     paths-ignore: ["**.md", "docs/**", "tools/brand/**"]  # Mac runners are scarce: not for words and pictures
   schedule:
     - cron: "17 3 * * 1"

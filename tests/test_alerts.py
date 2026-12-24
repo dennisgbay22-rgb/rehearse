@@ -124,6 +124,42 @@ class Sending(unittest.TestCase):
         time.sleep(0.6)
         self.assertEqual(len(hooks.got), 1)
 
+    def test_the_next_person_after_a_while(self):
+        hooks, waiting = Hooks(), [{"n": 1, "kind": "email", "title": "One"}, {"n": 2, "kind": "email", "title": "Two"}]
+        self.alerts(hooks, waiting=lambda: list(waiting), escalate=lambda: [(1, ["bob"]), (2, ["carol"])])
+        events.emit("change.staged", change=waiting[0])
+        hooks.wait(1)
+        waiting.pop(0)  # the first is dealt with meanwhile
+        said = hooks.wait(2)[1][1]
+        self.assertEqual((said["title"], said["lines"]), ("Rehearse: Still waiting after 1 second", ["Now also for: bob", "Changes: #2"]))
+        waiting.clear()
+        time.sleep(1.5)
+        self.assertEqual(len(hooks.got), 2)  # nothing waits any more, so carol isn't called
+
+    def test_on_a_phone(self):
+        hooks = Hooks()
+        self.addCleanup(hooks.close)
+        a = alerts.Alerts([("phone", hooks.url + "rehearse-7hq2xk9d")], where="here", link="https://github.com/a/b/pull/1")
+        self.addCleanup(a.close)
+        a.say("asked", "The agent is waiting", ["why"])
+        path, said = hooks.wait(1)[0]
+        self.assertEqual((path, said), ("", {"topic": "rehearse-7hq2xk9d", "title": "Rehearse: The agent is waiting", "message": "why\nhere",
+                                             "priority": 4, "click": "https://github.com/a/b/pull/1"}))
+        self.assertEqual(alerts.places({"REHEARSE_NTFY_TOPIC": "https://ntfy.sh/x-1"}), [("phone", "https://ntfy.sh/x-1")])
+        for wrong in ("https://ntfy.sh", "https://ntfy.sh/", "http://ntfy.sh/x", "https://ntfy.sh/x?auth=1"):
+            with self.assertRaises(SystemExit):
+                alerts.places({"REHEARSE_NTFY_TOPIC": wrong})
+
+    def test_a_phone_comes_with_pro_and_the_team_channels_with_team(self):
+        for plan, kinds in (("free", set()), ("pro", {""}), ("team", {"", "json"})):
+            hooks, said = Hooks(), []
+            self.addCleanup(hooks.close)
+            a = alerts.Alerts([("json", hooks.url + "json"), ("phone", hooks.url + "topic")], where="here", plan=lambda: plan, log=said.append)
+            a.say("asked", "x", ["y"])
+            a.close()
+            self.assertEqual({k for k, _ in hooks.got}, kinds, plan)
+            self.assertEqual(len(said), 2 - len(kinds), plan)
+
     def test_only_counts_when_asked(self):
         hooks = Hooks()
         waiting = [{"n": 1, "kind": "email", "title": "Email to ada@example.com"}, {"n": 2, "kind": "web", "title": "x"}]

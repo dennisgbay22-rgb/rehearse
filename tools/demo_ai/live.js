@@ -55,7 +55,8 @@
           await refresh(true);
         }
       }
-    } catch (x) { line(x.message + (live ? "" : " The recorded changes are still below."), "end"); }
+    } catch (x) { line(x.message, "end"); line(live ? "What it did so far is below, and Rehearse still works. Start over brings the recorded changes back." :
+      "Rehearse itself still works: look through the recorded changes below and apply them, play the agent yourself ($5, $30 or $600), or change the shop behind its back.", "end"); }
     log.dataset.used = used; going = go.disabled = false;
   });
 })();

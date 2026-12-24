@@ -73,6 +73,7 @@ tr:last-child td{border-bottom:0}
 .plan ul{padding-left:18px;margin:14px 0 20px;font-size:15px;flex:1}
 .plan li{margin-bottom:7px}
 .plan .btn{text-align:center}
+.pair{display:grid;gap:10px}.pair .btn{padding:12px 10px}
 details{border-bottom:1px solid var(--rule);padding:14px 0}
 details summary{cursor:pointer;font-weight:600;font-size:17px}
 details p{margin:10px 0 0;max-width:70ch;color:#2A3833}
@@ -203,7 +204,7 @@ jobs:
 
   <section id="pricing">
     <h2>Free to try. Priced for teams.</h2>
-    <p class="intro">The local tool is free for personal use, and everything on public repositories is free, for companies too. For anything else, companies need a plan. Every paid plan starts with a 7-day free trial. You're paying for <a href="https://github.com/dennisgbay22-rgb/rehearse#more-than-an-approval-button">more than an approval button</a>.</p>
+    <p class="intro">The local tool is free for personal use, and everything on public repositories is free, for companies too. For anything else, companies need a plan. Start a paid plan with a 7-day free trial, or subscribe right away. You're paying for <a href="https://github.com/dennisgbay22-rgb/rehearse#more-than-an-approval-button">more than an approval button</a>.</p>
     <div class="plans">
       <div class="plan">
         <h3>Free</h3>
@@ -231,7 +232,8 @@ jobs:
           <li>Budgets across agents, such as 20 emails a day</li>
           <li>Commercial use of the local tool</li>
         </ul>
-        <a class="btn go" href="https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4">Start the free trial</a>
+        <div class="pair"><a class="btn go" href="https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4">Start a free trial</a>
+        <a class="btn quiet" href="https://buy.polar.sh/polar_cl_lDZEvvUvdjJVRA8fMeI5EhZWPk4hhvrdKu9Mj27qdwo">Begin your subscription</a></div>
       </div>
       <div class="plan featured">
         <h3>Team</h3>
@@ -246,7 +248,8 @@ jobs:
           <li>Alerts in Slack, Microsoft Teams or any webhook</li>
           <li>Priority support</li>
         </ul>
-        <a class="btn go" href="https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj">Start the free trial</a>
+        <div class="pair"><a class="btn go" href="https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj">Start a free trial</a>
+        <a class="btn quiet" href="https://buy.polar.sh/polar_cl_h4IP1JD8yZYpdKqas4Z2XgQImoO3eCdqlRsfc37Nzdk">Begin your subscription</a></div>
       </div>
       <div class="plan" id="enterprise">
         <h3>Enterprise</h3>
@@ -258,12 +261,13 @@ jobs:
           <li>Runs inside your network, with licences that work offline</li>
           <li>Support terms that fit your company</li>
         </ul>
-        <p class="small" style="margin:0 0 16px">The trial goes on to $1,500 a month unless you cancel within 7 days. For a call first, or other terms, <a href="mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise">write to us</a>.</p>
-        <a class="btn go" href="https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE">Start the free trial</a>
+        <p class="small" style="margin:0 0 16px">For a call first, or other terms, <a href="mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise">write to us</a>.</p>
+        <div class="pair"><a class="btn go" href="https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE">Start a free trial</a>
+        <a class="btn quiet" href="https://buy.polar.sh/polar_cl_fjyl1Q0IdKOLl9i30uqKPiOAXHNUTpJz5Z2SZ1yHe2I">Begin your subscription</a></div>
       </div>
     </div>
     <p class="small">* On private repositories, escalation by the clock uses your own GitHub Actions minutes: about 720 a month for hourly checks, about 260 on workdays only. Public repositories and self-hosted runners use none.</p>
-    <p class="small" style="margin-top:16px">Prices in US dollars. A trial needs a card. It costs nothing if you cancel within 7 days, and otherwise the plan's price is charged when they end. Cancel any time from the customer portal.</p>
+    <p class="small" style="margin-top:16px">Prices in US dollars. A free trial needs a card. It costs nothing if you cancel within 7 days, and otherwise the plan's price is charged when they end. Without a trial, the first month is charged at once. Either way, the plan goes on month by month until you cancel, which you can do any time in the customer portal.</p>
     <p class="small">Every paid plan comes with the <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/COMMERCIAL.md">commercial licence</a>, which lets you use Rehearse for your business. On Pro, the 5 people are everyone whose agent runs through Rehearse and everyone who approves changes. Someone who only looks doesn't count.</p>
   </section>
 

@@ -869,7 +869,7 @@ class Applying:
                 parsed = None
         if status >= 400 and status not in (u["payload"].get("accept_status") or []):
             said = "HTTP %d: %s" % (status, text.strip()[:500])
-            if status == 408 or status >= 500 and status not in (501, 505):
+            if services.unclear(status):
                 raise Unknown("%s\nA server that breaks down like this may or may not have done it. %s" % (
                     said, services.about_repeating(sent["url"])))
             if status not in (409, 425):  # those can be about an earlier try that is still under way

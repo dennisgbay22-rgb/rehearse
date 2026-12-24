@@ -253,6 +253,20 @@ class OnTheReviewPage(RehearseCase):
         self.assertEqual([k.endswith("-u1") for k in keys()], [True, False, False])
         self.assertEqual(keys()[1], keys()[2])
 
+    def test_the_same_goes_for_taking_it_back(self):
+        self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={"title": "a"}, undo="POST /pay")
+        self.apply()
+        self.api.card = 402
+        self.assertIn("card problem 402", self.undo(1)["stopped"]["error"])
+        self.api.card = 500
+        self.assertRegex(self.undo(1)["stopped"]["error"], r"card problem 500[\s\S]*may or may not have undone it")
+        self.api.card = 200  # the refund may have gone through, so it isn't asked for a second time
+        self.assertIn("card problem 500", self.undo(1)["stopped"]["error"])
+        keys = [r["headers"]["Idempotency-Key"] for r in self.api.requests if r["path"] == "/pay"]
+        self.assertEqual([k.rsplit("-u1-", 1)[1] for k in keys], ["undo", "undo-2", "undo-2"])
+        self.api.by_key[keys[2]] = 200  # what the service would say then, knowing that it did
+        self.assertEqual((len(self.undo(1)["undone"]), self.unit(1)["undo"]["can"]), (1, False))
+
     def test_a_wrong_plan_is_refused_while_the_agent_can_fix_it(self):
         text, err = self.tool("http_request", method="POST", url=self.api.url + "/tickets", undo="DELETE https://evil.example/")
         self.assertTrue(err)

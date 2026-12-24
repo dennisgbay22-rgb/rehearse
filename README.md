@@ -443,7 +443,7 @@ unless you cancel first.
 |---|---|---|---|---|
 | Price | $0 | **$49** a month | **$299** a month | Custom, from **$1,500** a month |
 | Who | Personal and noncommercial use | Up to 5 people | Your whole company | Your whole company |
-| Local tool and review page | ✅ | ✅ commercial use | ✅ commercial use | ✅ |
+| Local tool and review page | ✅ | ✅ commercial use | ✅ commercial use | ✅ commercial use |
 | Files of any kind, conditions, "what if", checks against an API's own description | ✅ | ✅ | ✅ | ✅ |
 | GitHub on public repositories, with every GitHub feature | ✅ | ✅ | ✅ | ✅ |
 | GitHub on private repositories, with a check you can require and apply on merge | | ✅ | ✅ | ✅ |

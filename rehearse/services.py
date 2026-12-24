@@ -113,6 +113,11 @@ def about_repeating(url):
             "look there first.")
 
 
+def unclear(status):
+    """Whether an answer leaves open if the request was carried out: the server broke down, or gave up waiting."""
+    return status == 408 or status >= 500 and status not in (501, 505)
+
+
 def reference(headers):
     """The service's own name for this request, which its support will ask for."""
     found = {k.lower(): str(v) for k, v in (headers or {}).items() if REFERENCE.fullmatch(k)}

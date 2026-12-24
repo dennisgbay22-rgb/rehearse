@@ -24,6 +24,7 @@ from .core import LOCAL_HOSTS, fetch, visible
 KINDS = {"file": ("file", "files"), "db": ("database change", "database changes"), "web": ("web request", "web requests"),
          "email": ("email", "emails"), "tool": ("tool action", "tool actions")}
 SHOWN = 6
+MOST_LINES = 12  # Teams takes 28 KB for a message, and a letter can need six bytes of it
 
 
 def plural(n, one, many=None):
@@ -55,9 +56,8 @@ def slack(a):
     blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": text[:2900]}},
               {"type": "context", "elements": [{"type": "mrkdwn", "text": _escape(" · ".join(filter(None, (
                   a["where"], None if a["link"] else a["how"]))))[:2900]}]}]
-    if a["link"]:
-        blocks.append({"type": "actions", "elements": [{"type": "button", "style": "primary", "url": a["link"],
-                                                        "text": {"type": "plain_text", "text": "Review"}}]})
+    if a["link"]:  # not a button: Slack puts a warning beside one that no app answers, even when all it does is open a page
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": "*<%s|Review>*" % _escape(a["link"])}})
     return {"text": a["title"], "blocks": blocks}
 
 
@@ -152,7 +152,9 @@ class Alerts:
             "1 change is" if len(now) == 1 else "%d changes are" % len(now)), lines)
 
     def say(self, event, title, lines):
-        lines = [visible(" ".join(str(x).split()))[:300] for x in lines if x][:20]  # the agent's text, each on one line
+        lines = [visible(" ".join(str(x).split()))[:300] for x in lines if x]  # the agent's text, each on one line
+        if len(lines) > MOST_LINES:
+            lines[MOST_LINES - 1:] = ["and %d more" % (len(lines) - MOST_LINES + 1)]
         self._queue.put({"event": event, "title": "Rehearse: " + title, "lines": lines,
                          "where": self.where, "link": self.link, "how": self.how})
 

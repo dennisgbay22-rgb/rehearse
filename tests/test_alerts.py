@@ -70,7 +70,8 @@ class Shapes(unittest.TestCase):
         said = alerts.slack(self.alert)
         self.assertEqual(said["text"], self.alert["title"])
         self.assertIn("• #1 POST &lt;https://api.example.com&gt; &amp; more", said["blocks"][0]["text"]["text"])
-        self.assertEqual(said["blocks"][2]["elements"][0]["url"], self.alert["link"])
+        self.assertEqual(said["blocks"][2]["text"]["text"], "*<https://github.com/acme/shop/pull/7|Review>*")
+        self.assertNotIn("button", json.dumps(said))  # an incoming webhook can't answer one, and Slack says so to whoever presses it
         self.assertIn("Run it.", alerts.slack(dict(self.alert, link=None))["blocks"][1]["elements"][0]["text"])
 
     def test_teams(self):
@@ -81,6 +82,16 @@ class Shapes(unittest.TestCase):
         self.assertTrue(all(b["wrap"] for b in card["content"]["body"]))
         card = alerts.teams(dict(self.alert, lines=["[Approve here](https://evil.test)"]))["attachments"][0]
         self.assertEqual(card["content"]["body"][1]["text"], "- [Approve here] (https://evil.test)")
+
+    def test_a_long_list_still_fits(self):
+        said = []
+        a = alerts.Alerts([], where="here")
+        self.addCleanup(a.close)
+        with mock.patch.object(a._queue, "put", said.append):
+            events.emit("apply.stopped", drift=["名" * 500] * 30)
+        self.assertEqual((len(said[0]["lines"]), said[0]["lines"][-1]), (12, "and 19 more"))
+        self.assertLess(len(json.dumps(alerts.teams(said[0]))), 28_000)  # what Teams takes at most
+        self.assertLessEqual(len(alerts.slack(said[0])["blocks"][0]["text"]["text"]), 3000)  # and Slack, in a block
 
     def test_only_https_addresses(self):
         self.assertEqual(alerts.places({"REHEARSE_SLACK_WEBHOOK": " https://hooks.slack.com/x "}),

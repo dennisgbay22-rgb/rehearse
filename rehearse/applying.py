@@ -37,6 +37,7 @@ from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, MASK, PENDING
                    read_rows, refs_in, SecretError, sha, split_ref, sqlite_authorizer, sqlite_ro, substitute, text_in,
                    tls_context, Unresolved, visible, within)
 from .mcpclient import UpstreamError, result_text, result_value
+from .rules import RuleError
 from .schema import validate
 from .undoing import keepable
 
@@ -542,7 +543,7 @@ class Applying:
         with events.acting(actor or events.current() or events.person()):
             return self._apply(ids, accept, force, request, seen)
 
-    def _apply(self, ids, accept=(), force=(), request=None, seen=None):
+    def _apply(self, ids, accept=(), force=(), request=None, seen=None, by_rule=False):
         accept, force = set(accept or ()), set(force or ())
         with self.lock:
             if request:  # the agent asked for these now: apply them, and whatever they need
@@ -565,6 +566,14 @@ class Applying:
                             changes=[self.units[i]["n"] for i in edited])
                 report["problems"] = {"drift": [], "units": {i: {"type": "edited", "message": "The agent changed this after you "
                                                               "last looked at it. This is how it is now."} for i in edited}}
+                report["not_applied"] = list(order)
+                return report
+            try:
+                no = self._ruled(order, by_rule) or self._checks_before(order)
+            except RuleError as e:
+                no = "Nothing was applied. The rules can't be used: %s." % e
+            if no:
+                report["problems"] = {"drift": [], "units": {}, "rules": no}
                 report["not_applied"] = list(order)
                 return report
             over, give_back = self._book(order)
@@ -618,6 +627,7 @@ class Applying:
                     c.close()
                 give_back()
                 self._after_round(bool(report["applied"]))
+            report["after"] = self._checks_after([i for i in report["applied"] if self.units[i]["status"] == APPLIED])
             return report
 
     def _book(self, order):
@@ -691,6 +701,18 @@ class Applying:
                 self.save()
                 self._receipt(u)
                 return True
+        try:
+            no = self._at_its_turn(u)
+        except RuleError as e:
+            no = "The rules can't be used: %s" % e
+        if no:
+            if conn is not None:
+                conn.execute("ROLLBACK")
+                conn.close()
+            u["status"], u["error"] = FAILED, "Not sent: %s." % no
+            self.save()
+            self._receipt(u)
+            return False
         try:
             kind = u["kind"]
             if kind == "file":
@@ -869,7 +891,7 @@ class Applying:
                 parsed = None
         if status >= 400 and status not in (u["payload"].get("accept_status") or []):
             said = "HTTP %d: %s" % (status, text.strip()[:500])
-            if status == 408 or status >= 500 and status not in (501, 505):
+            if services.unclear(status):
                 raise Unknown("%s\nA server that breaks down like this may or may not have done it. %s" % (
                     said, services.about_repeating(sent["url"])))
             if status not in (409, 425):  # those can be about an earlier try that is still under way

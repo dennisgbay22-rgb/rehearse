@@ -8,7 +8,7 @@ sys.path.insert(0, ROOT)
 
 from rehearse import whatif  # noqa: E402
 from rehearse.conditions import ConditionError, evaluate, otherwise, parse  # noqa: E402
-from test_github import GitHubFlow  # noqa: E402
+from test_github import GitHubFlow, seen  # noqa: E402
 
 T = "rh-k3j7xq2a"
 RESULT = {"total": 150, "status": "PAID", "tags": ["vip", "new"], "email": "ada@example.com", "id": "INV-7", "items": []}
@@ -125,7 +125,7 @@ class Trying(RehearseCase):
 class ByComment(GitHubFlow):
     def test_what_if_on_a_pull_request(self):
         self.publish()
-        said = lambda: self.fake.comments[7][-1]["body"]  # noqa: E731
+        said = lambda: seen(self.fake.comments[7][-1]["body"])  # noqa: E731
         self.assertEqual(self.comment_event("alice", "/rehearse what if"), 1)
         self.assertIn("Results that later changes use: #1:", said())
         self.assertEqual(self.comment_event("alice", "/rehearse what if 1.id=77 1.url=\u201chttp://x.test/a b\u201d"), 0, said())

@@ -17,6 +17,7 @@ import os
 import re
 import secrets
 import socketserver
+import time
 import sqlite3
 import ssl
 import tempfile
@@ -442,6 +443,22 @@ def _replace(value, regex, getter, escape=None):
     return value
 
 
+secret_sources = []  # fn(name, environ) -> value or None: a plugin's own places for secrets
+_given = {}          # name -> the values that came from one, so that they are hidden in answers too
+
+
+def secret_value(name, environ):
+    """A secret's value, from the environment or from a plugin. It is asked for when the secret is about to be sent."""
+    if environ.get(name) is not None:
+        return environ[name]
+    for source in secret_sources:
+        value = source(name, environ)
+        if value:
+            _given.setdefault(name, set()).add(value)
+            return value
+    return None
+
+
 def fill_secrets(req, secrets, environ=None):
     """The request as it is sent, with secret values in. Raises SecretError if a secret isn't allowed here."""
     names = secrets_in(req)
@@ -449,7 +466,7 @@ def fill_secrets(req, secrets, environ=None):
         return req
     environ = os.environ if environ is None else environ
     p = urllib.parse.urlsplit(req["url"])
-    host = (p.hostname or "").lower()
+    host, values = (p.hostname or "").lower(), {}
     for name in names:
         if name not in secrets:
             have = ", ".join("%s (for %s)" % (n, ", ".join(h)) for n, h in sorted(secrets.items())) or "none"
@@ -459,11 +476,12 @@ def fill_secrets(req, secrets, environ=None):
                 name, ", ".join(secrets[name]), host or "that address"))
         if p.scheme != "https" and host not in LOCAL_HOSTS:
             raise SecretError("secrets are only sent over https; this request uses %s" % p.scheme)
-        if environ.get(name) is None:
+        values[name] = secret_value(name, environ)
+        if values[name] is None:
             raise SecretError("the secret %s is not set in Rehearse's environment" % name)
 
     def value(m):
-        return environ[m.group(1)]
+        return values[m.group(1)]
 
     headers = req.get("headers") or {}
     ctype = next((str(v) for k, v in headers.items() if k.lower() == "content-type"), "").lower()
@@ -492,9 +510,8 @@ def mask_secrets(text, secrets, environ=None):
         return text
     environ = os.environ if environ is None else environ
     for name in sorted(secrets):
-        v = environ.get(name)
-        if v and len(v) >= 6:
-            for form in _forms(v):
+        for v in {environ.get(name)} | _given.get(name, set()):
+            for form in _forms(v) if v and len(v) >= 6 else ():
                 if len(form) >= 6:
                     text = text.replace(form, "${secret:%s}" % name)
     return text
@@ -560,6 +577,30 @@ def rows_hash(rows):
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 KEPT_ON_THE_WAY = ("accept", "accept-encoding", "accept-language", "range", "user-agent")
+
+
+def bad_address(url):
+    """Why no request can go to this address as it is written, or None. It can still hold placeholders. The reason never quotes the
+    address: by the time it is sent, a secret can be in it."""
+    if re.search(r"[\x00-\x20\x7f]", url):
+        return "there is a space or a line break in it. Inside an address, a space is written as %20"
+    try:
+        p = urllib.parse.urlsplit(url)
+        if "@" in p.netloc:
+            return "there is an @ before or in the server's name. A name and a password go in an Authorization header"
+        open_ends = SECRET_RE.search(p.netloc) or refs_in(p.netloc)  # it is looked at again with the real values
+        if not open_ends:
+            host = p.hostname or ""
+            if not host:
+                return "it names no server"
+            if ":" not in host and not re.fullmatch(r"[A-Za-z0-9_.-]+", host.rstrip(".").encode("idna").decode("ascii")):
+                return "the server's name has a character that a name can't have"
+            p.port  # noqa: B018 - it raises ValueError when this isn't a port
+    except ValueError:
+        return "the server's name or its port can't be read"
+    if not (p.path + p.query).isascii():
+        return "a letter such as \u00e9 is written as %C3%A9 after the server's name"
+    return None
 
 
 def _server(url):
@@ -704,6 +745,9 @@ def ping_review(session_dir, timeout=1.0):
 def fetch(method, url, headers=None, body=None, timeout=30, stay=False):
     """One real HTTP request: (status, headers, text, parsed JSON or None). With stay=True (it carries a secret), a
     redirect to another site is the answer rather than followed."""
+    why = bad_address(url)
+    if why:  # before anything is sent, so it certainly did not happen
+        raise ValueError("The address can't be used: %s." % why)
     headers = {str(k): as_text(v) for k, v in (headers or {}).items()}
     if not any(k.lower() == "user-agent" for k in headers):
         headers["User-Agent"] = "rehearse/" + __version__

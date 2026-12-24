@@ -171,16 +171,23 @@ class Undoing:
 
     def _undo_web(self, u, plan):
         sent = fill_secrets({k: plan[k] for k in ("method", "url", "headers", "body")}, self.secrets)
-        headers = dict(sent["headers"], **{services.repeat_header(sent["url"]): "rehearse-%s-%s-undo" % (self.state["session"], u["id"])})
+        refused = u.get("undo_refused", 0)  # each time it said no: the next try needs a new key, or the service gives the same answer again
+        headers = dict(sent["headers"], **{services.repeat_header(sent["url"]): "rehearse-%s-%s-undo%s" % (
+            self.state["session"], u["id"], "-%d" % (refused + 1) if refused else "")})
         try:
             status, _, text, parsed = fetch(sent["method"], sent["url"], headers, sent["body"], timeout=60, stay=bool(sent.get("stay")))
         except (urllib.error.URLError, socket.timeout, ssl.SSLError, ValueError) as e:
             return "no complete answer came back (%s), so it may or may not have been undone" % getattr(e, "reason", e)
         if status in (404, 410):  # it is already gone
             return None
+        no = services.refused(sent["url"], parsed)
         if status >= 400:
-            return "HTTP %d: %s" % (status, mask_secrets(text, self.secrets).strip()[:400])
-        return services.refused(sent["url"], parsed)
+            no = "HTTP %d: %s" % (status, mask_secrets(text, self.secrets).strip()[:400])
+            if services.unclear(status):
+                return no + "\nA server that breaks down like this may or may not have undone it, so look there before you try again."
+        if no and status not in (409, 425):  # those can be about an earlier try that is still under way
+            u["undo_refused"] = refused + 1
+        return no
 
     def _undo_receipt(self, u, how, error):
         line = "%s  #%-3d %-9s %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), u["n"], "undo", how + ("  (it didn't work: %s)" % error if error else ""))

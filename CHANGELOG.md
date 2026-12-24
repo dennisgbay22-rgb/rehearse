@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.3.11
+
+- **A change's number on a pull request is only a number.** Rehearse counts its changes #1, #2 and so on, and GitHub took these for the
+  issues and pull requests of your repository: it linked to them, and wrote a note under each that it had been mentioned. The commits in
+  which Rehearse records what was applied did the same, and so did a "#12" or "GH-12" in what an agent wrote. None of them links
+  anywhere now. Lists that are already waiting for approval stay as good as they were. Notes that GitHub has written before stay where they are.
+
+## 0.3.10
+
+- **A badly written web address is refused at once.** An address such as `https://api.example.com: POST /refunds`, one with a space in it, or one
+  with an impossible port was accepted, and only failed after someone had approved it. The agent now hears straight away what is wrong, and
+  can correct it. A rule never takes such an address for the real place either. Nothing was ever sent to a wrong place by this.
+- **Your AI judge hears the whole story.** It gets what has already happened as well (`already_happened`), and the values that go with a database
+  statement (`params`). Without them it took an email about a refund that a rule had allowed for a promise that nobody keeps. If you
+  copied `examples/judge.py`, take the new instructions from it.
+- **Your own checks and judge work on Windows with every letter.** With an é or a 日 in a change or a folder's name, a program there could stop, or
+  read something else.
+
+## 0.3.9
+
+Rehearse can tell a $40 refund from a $4,000 one. Everything here is optional: without rules, nothing is different.
+
+- **Rules** about amounts, recipients, tables and rows, which allow, ask or block. What a rule can't tell counts against the change.
+  They come with Pro, as do your own checks, one rules file for the whole company, and alerts on a phone.
+- **Grants (Team):** let agents do something by themselves for a while, with a limit.
+- **Escalation (Team):** other people are told, and may approve, once something has waited too long.
+- **Your own checks** before and after changes happen.
+- **A second opinion (Team)** from an AI of your own, which decides nothing, and notes on what stands out, without AI.
+- **Alerts on your phone,** through the free ntfy app: `REHEARSE_NTFY_TOPIC`.
+- **For plugins:** they can choose which of another server's tools are offered, and give secrets from a place of their own.
+- Budgets take a minute as well: `web=30/minute`.
+- For new customers, Pro is $69 a month and Team $399. Whoever has a plan already keeps its price.
+
 ## 0.3.8
 
 Everything that the plans promise was checked again on the released version, installed as a customer does. This is what that turned up.
@@ -7,10 +40,21 @@ Everything that the plans promise was checked again on the released version, ins
 - **A server that breaks down hasn't said no.** After an answer such as HTTP 500 or 504, a change was shown as "did not happen",
   although the service may have done it. It says "may or may not have happened" now, and what to know before you retry. A clear
   refusal, such as HTTP 403, is still a failure.
+- **Taking something back can be tried again.** When Stripe refused a refund, for example because the balance was too low, it gave
+  the same answer to the next try too, for a day. A new try is a new request now, unless the first one may have gone through.
 - **With a signed Enterprise licence, Rehearse connects to nothing by itself,** as its guide says. It still looked for a newer
   release once a day. `REHEARSE_UPDATE_CHECK=1` turns that back on.
 - **Alerts on GitHub.** On a private repository, the step that publishes needs your licence key to say that changes are waiting. It
   says so now, where it told people with a Team plan to start a trial. The README shows how to set it up.
+- **When GitHub has a problem for a moment,** the same is asked again, for a quarter of a minute, where a single HTTP 500 ended the
+  run. When the list on the pull request can't be written after something happened, the reply says what did.
+- **A connection to Postgres that breaks before it is signed in** is made again. Hosted databases move to another machine now and then.
+- **A Python file at the top of your repository can't get in the Action's way.** With a `platform.py` or a `types.py` there, for
+  example, publishing failed, because Python took it for its own.
+- **Alerts in Slack** have a link to the pull request instead of a button. Slack put a warning beside the button when someone pressed
+  it. A long list of what changed says how many more there are at its end, so that it always fits in a message.
+- **A key that isn't valid any more** is most often one from before a change of plan. The message says where to find the new one, where
+  it only offered a trial.
 - When a changeset needs something that the approval workflow doesn't have, such as a plugin for its database, the workflow says so
   on the pull request. It stopped without a word before.
 - The README has the engineering behind Rehearse, with the tests for each part, and every paid feature has a heading of its own.

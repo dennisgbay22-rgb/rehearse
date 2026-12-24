@@ -14,7 +14,7 @@ from helpers import ROOT
 sys.path.insert(0, ROOT)
 
 from rehearse import github  # noqa: E402
-from test_github import REPO, GitHubFlow, Session, git  # noqa: E402
+from test_github import REPO, GitHubFlow, Session, git, row, seen  # noqa: E402
 
 LINK = re.compile(r"\]\(https://github\.com/%s/blob/([0-9a-f]{40})/(\S+?/pages/\d+\.md)\)" % REPO)
 
@@ -44,7 +44,7 @@ class ManyChanges(GitHubFlow):
         return self.fake.changeset_comment()["body"]
 
     def said(self):
-        return self.fake.comments[7][-1]["body"]
+        return seen(self.fake.comments[7][-1]["body"])
 
     def commits(self):
         return int(git(self.remote, "rev-list", "--count", "feature"))
@@ -64,7 +64,7 @@ class ManyChanges(GitHubFlow):
             self.assertIn("+# file %d\n" % i, page)
         self.assertIn('"title": "Tidy up"', page)
         c, before = self.fake.changeset_comment(), self.commits()
-        c["body"] = body.replace("- [x] **#7 ", "- [ ] **#7 ")
+        c["body"] = body.replace(row(7), row(7, " "))
         t = time.time()
         self.assertEqual(self.comment_event("alice", "/rehearse apply"), 0, self.said())
         self.assertLess(time.time() - t, 60)
@@ -120,13 +120,13 @@ class ManyChanges(GitHubFlow):
         body = self.body()
         self.assertLessEqual(len(body), github.MAX_COMMENT)
         self.assertEqual(len(github.ticks(body)), 700)
-        self.assertIn("**#700 File:** ", body)
-        self.assertIn("part0700.py", body.split("**#700 File:** ")[1].split("\n")[0])  # the name, not the start of the path
+        self.assertIn("**#700 File:** ", seen(body))
+        self.assertIn("part0700.py", seen(body).split("**#700 File:** ")[1].split("\n")[0])  # the name, not the start of the path
         info = github.read_marker(body)
         self.assertEqual((info["pending"], github._numbers(info["pending"])), ("1-700", list(range(1, 701))))
         c = self.fake.changeset_comment()
         ws = os.path.join(self.tmp, "tick")
-        c["body"] = body.replace("- [x] **#9 ", "- [ ] **#9 ")
+        c["body"] = body.replace(row(9), row(9, " "))
         ev = {"action": "edited", "issue": {"number": 7, "pull_request": {"url": "x"}}, "comment": c, "changes": {"body": {"from": body}},
               "sender": {"login": "alice", "type": "User"}}
         self.assertEqual(github.main("run", self.env(ws, "issue_comment", ev, REHEARSE_WORKDIR=ws)), 0)
@@ -153,8 +153,9 @@ class ManyChanges(GitHubFlow):
 
 class Numbers(unittest.TestCase):
     def test_many_numbers_take_little_room(self):
-        self.assertEqual(github._names([3, 1, 2]), "#3, #1, #2")
-        self.assertEqual(github._names(list(range(1, 60)) + [61, 63, 64]), "#1 to #59, #61, #63, #64")
+        many = list(range(1, 60)) + [61, 63, 64]
+        self.assertEqual((seen(github._names([3, 1, 2])), seen(github._names(many))), ("#3, #1, #2", "#1 to #59, #61, #63, #64"))
+        self.assertEqual([github._in_commit(ns) for ns in ([], [4], [3, 1, 2], many)], ["nothing", "change 4", "changes 3, 1, 2", "changes 1 to 59, 61, 63, 64"])
         for ns in ([], [4], [1, 2, 9], list(range(1, 200)) + [400, 402]):
             self.assertEqual(github._numbers(json.loads(json.dumps(github._packed(ns)))), ns)
         self.assertEqual(len(github._numbers("1-999999999")), 100000)

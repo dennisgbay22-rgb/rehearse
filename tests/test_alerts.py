@@ -70,7 +70,8 @@ class Shapes(unittest.TestCase):
         said = alerts.slack(self.alert)
         self.assertEqual(said["text"], self.alert["title"])
         self.assertIn("• #1 POST &lt;https://api.example.com&gt; &amp; more", said["blocks"][0]["text"]["text"])
-        self.assertEqual(said["blocks"][2]["elements"][0]["url"], self.alert["link"])
+        self.assertEqual(said["blocks"][2]["text"]["text"], "*<https://github.com/acme/shop/pull/7|Review>*")
+        self.assertNotIn("button", json.dumps(said))  # an incoming webhook can't answer one, and Slack says so to whoever presses it
         self.assertIn("Run it.", alerts.slack(dict(self.alert, link=None))["blocks"][1]["elements"][0]["text"])
 
     def test_teams(self):
@@ -81,6 +82,16 @@ class Shapes(unittest.TestCase):
         self.assertTrue(all(b["wrap"] for b in card["content"]["body"]))
         card = alerts.teams(dict(self.alert, lines=["[Approve here](https://evil.test)"]))["attachments"][0]
         self.assertEqual(card["content"]["body"][1]["text"], "- [Approve here] (https://evil.test)")
+
+    def test_a_long_list_still_fits(self):
+        said = []
+        a = alerts.Alerts([], where="here")
+        self.addCleanup(a.close)
+        with mock.patch.object(a._queue, "put", said.append):
+            events.emit("apply.stopped", drift=["名" * 500] * 30)
+        self.assertEqual((len(said[0]["lines"]), said[0]["lines"][-1]), (12, "and 19 more"))
+        self.assertLess(len(json.dumps(alerts.teams(said[0]))), 28_000)  # what Teams takes at most
+        self.assertLessEqual(len(alerts.slack(said[0])["blocks"][0]["text"]["text"]), 3000)  # and Slack, in a block
 
     def test_only_https_addresses(self):
         self.assertEqual(alerts.places({"REHEARSE_SLACK_WEBHOOK": " https://hooks.slack.com/x "}),
@@ -112,6 +123,42 @@ class Sending(unittest.TestCase):
         events.emit("change.updated", change=waiting[0])  # the same list again says nothing new
         time.sleep(0.6)
         self.assertEqual(len(hooks.got), 1)
+
+    def test_the_next_person_after_a_while(self):
+        hooks, waiting = Hooks(), [{"n": 1, "kind": "email", "title": "One"}, {"n": 2, "kind": "email", "title": "Two"}]
+        self.alerts(hooks, waiting=lambda: list(waiting), escalate=lambda: [(1, ["bob"]), (2, ["carol"])])
+        events.emit("change.staged", change=waiting[0])
+        hooks.wait(1)
+        waiting.pop(0)  # the first is dealt with meanwhile
+        said = hooks.wait(2)[1][1]
+        self.assertEqual((said["title"], said["lines"]), ("Rehearse: Still waiting after 1 second", ["Now also for: bob", "Changes: #2"]))
+        waiting.clear()
+        time.sleep(1.5)
+        self.assertEqual(len(hooks.got), 2)  # nothing waits any more, so carol isn't called
+
+    def test_on_a_phone(self):
+        hooks = Hooks()
+        self.addCleanup(hooks.close)
+        a = alerts.Alerts([("phone", hooks.url + "rehearse-7hq2xk9d")], where="here", link="https://github.com/a/b/pull/1")
+        self.addCleanup(a.close)
+        a.say("asked", "The agent is waiting", ["why"])
+        path, said = hooks.wait(1)[0]
+        self.assertEqual((path, said), ("", {"topic": "rehearse-7hq2xk9d", "title": "Rehearse: The agent is waiting", "message": "why\nhere",
+                                             "priority": 4, "click": "https://github.com/a/b/pull/1"}))
+        self.assertEqual(alerts.places({"REHEARSE_NTFY_TOPIC": "https://ntfy.sh/x-1"}), [("phone", "https://ntfy.sh/x-1")])
+        for wrong in ("https://ntfy.sh", "https://ntfy.sh/", "http://ntfy.sh/x", "https://ntfy.sh/x?auth=1"):
+            with self.assertRaises(SystemExit):
+                alerts.places({"REHEARSE_NTFY_TOPIC": wrong})
+
+    def test_a_phone_comes_with_pro_and_the_team_channels_with_team(self):
+        for plan, kinds in (("free", set()), ("pro", {""}), ("team", {"", "json"})):
+            hooks, said = Hooks(), []
+            self.addCleanup(hooks.close)
+            a = alerts.Alerts([("json", hooks.url + "json"), ("phone", hooks.url + "topic")], where="here", plan=lambda: plan, log=said.append)
+            a.say("asked", "x", ["y"])
+            a.close()
+            self.assertEqual({k for k, _ in hooks.got}, kinds, plan)
+            self.assertEqual(len(said), 2 - len(kinds), plan)
 
     def test_only_counts_when_asked(self):
         hooks = Hooks()
@@ -175,6 +222,17 @@ class WithAnAgent(RehearseCase):
         self.assertEqual(self.hooks.wait(3)[-1][1].get("title", "Rehearse: 1 change is waiting for your approval"),
                          "Rehearse: 1 change is waiting for your approval")
         self.assertEqual(len(self.hooks.got), 3)
+
+
+    def test_in_a_run_on_github_only_the_step_that_publishes_tells(self):
+        """The agent's own Rehearse has no review page there that anyone could open."""
+        self.stop()
+        self.env.update(GITHUB_RUN_ID="1", GITHUB_RUN_ATTEMPT="1", GITHUB_JOB="agent")
+        self.start()
+        self.ok("write_file", path="a.txt", content="x\n")
+        self.stop()
+        time.sleep(0.5)
+        self.assertEqual(self.hooks.got, [])
 
 
 class OnGitHub(GitHubFlow):

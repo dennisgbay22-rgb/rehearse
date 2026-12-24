@@ -11,7 +11,7 @@ sys.path.insert(0, ROOT)
 
 from rehearse import services  # noqa: E402
 from rehearse.undoing import keepable  # noqa: E402
-from test_github import GitHubFlow, git  # noqa: E402
+from test_github import GitHubFlow, git, seen  # noqa: E402
 
 GH = "https://api.github.com/repos/acme/shop"
 KNOWN = [  # the first request, its answer, and the request that takes it back (or why not)
@@ -253,6 +253,20 @@ class OnTheReviewPage(RehearseCase):
         self.assertEqual([k.endswith("-u1") for k in keys()], [True, False, False])
         self.assertEqual(keys()[1], keys()[2])
 
+    def test_the_same_goes_for_taking_it_back(self):
+        self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={"title": "a"}, undo="POST /pay")
+        self.apply()
+        self.api.card = 402
+        self.assertIn("card problem 402", self.undo(1)["stopped"]["error"])
+        self.api.card = 500
+        self.assertRegex(self.undo(1)["stopped"]["error"], r"card problem 500[\s\S]*may or may not have undone it")
+        self.api.card = 200  # the refund may have gone through, so it isn't asked for a second time
+        self.assertIn("card problem 500", self.undo(1)["stopped"]["error"])
+        keys = [r["headers"]["Idempotency-Key"] for r in self.api.requests if r["path"] == "/pay"]
+        self.assertEqual([k.rsplit("-u1-", 1)[1] for k in keys], ["undo", "undo-2", "undo-2"])
+        self.api.by_key[keys[2]] = 200  # what the service would say then, knowing that it did
+        self.assertEqual((len(self.undo(1)["undone"]), self.unit(1)["undo"]["can"]), (1, False))
+
     def test_a_wrong_plan_is_refused_while_the_agent_can_fix_it(self):
         text, err = self.tool("http_request", method="POST", url=self.api.url + "/tickets", undo="DELETE https://evil.example/")
         self.assertTrue(err)
@@ -281,15 +295,15 @@ class ByComment(GitHubFlow):
             self.assertEqual(self.comment_event("alice", "/rehearse undo"), 1)
             self.assertIn("Say which changes", self.fake.comments[7][-1]["body"])
             self.assertEqual(self.comment_event("alice", "/rehearse undo 1 3"), 0, self.fake.comments[7][-1]["body"])
-            self.assertIn("↩️ Undid #3, #1.", self.fake.comments[7][-1]["body"])
+            self.assertIn("↩️ Undid #3, #1.", seen(self.fake.comments[7][-1]["body"]))
             self.assertEqual(self.api.tickets, {})
             self.assertEqual(self.branch_file("notes.txt"), "line one\n")
             self.assertIn("~~ undone", self.fake.changeset_comment()["body"])
             self.assertEqual(self.comment_event("alice", "/rehearse undo 2"), 1)
             self.assertIn("#2 can't be undone here: an email that was sent can't be called back",
-                          self.fake.comments[7][-1]["body"])
+                          seen(self.fake.comments[7][-1]["body"]))
             self.assertEqual(self.comment_event("alice", "/rehearse undo 1 3"), 1)
-            self.assertIn("#1, #3 were undone already.", self.fake.comments[7][-1]["body"])
+            self.assertIn("#1, #3 were undone already.", seen(self.fake.comments[7][-1]["body"]))
 
     def test_undo_all_takes_back_what_it_can(self):
         """An email that was sent can't be taken back. The rest still can."""
@@ -300,14 +314,14 @@ class ByComment(GitHubFlow):
             self.assertIn("Nothing here has happened yet", self.fake.comments[7][-1]["body"])
             self.assertEqual(self.comment_event("alice", "/rehearse apply"), 0)
             self.assertEqual(self.comment_event("alice", "/rehearse undo all"), 0, self.fake.comments[7][-1]["body"])
-            said = self.fake.comments[7][-1]["body"]
+            said = seen(self.fake.comments[7][-1]["body"])
             self.assertIn("↩️ Undid #6, #3, #1.\n#2 stays as it is: an email that was sent can't be called back.\n"
                           "#4 stays as it is: a database change that was committed can't be taken back by itself.", said)
             self.assertEqual((self.api.tickets, self.branch_file("notes.txt")), ({}, "line one\n"))
             self.assertNotIn("unrelated.txt", git(self.remote, "ls-tree", "--name-only", "feature"))
             self.assertEqual(self.comment_event("alice", "/rehearse undo all"), 1)  # only what can't be undone is left
             self.assertNotIn("Undid", self.fake.comments[7][-1]["body"])
-            self.assertIn("#2 stays as it is", self.fake.comments[7][-1]["body"])
+            self.assertIn("#2 stays as it is", seen(self.fake.comments[7][-1]["body"]))
 
 
 for name in [n for n in dir(GitHubFlow) if n.startswith("test_")]:

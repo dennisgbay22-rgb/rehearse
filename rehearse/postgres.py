@@ -180,6 +180,7 @@ class PostgresBackend:
             res = None if deferred else self._rehearse(conn, staged, sql, params)[0]
         finally:
             conn.close()
+        s._may_stage_sql(sql, None if deferred else res.rowcount)
         unit = s._db_unit()
         stmt = {"kind": "write", "sql": sql, "params": params, "rowcount": None if deferred else res.rowcount,
                 "lastrowid": None, "volatile": volatile}

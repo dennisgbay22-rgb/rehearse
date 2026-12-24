@@ -1,1 +1,197 @@
-{"staged": {"session": "20261222-214547-abb9", "workspace": "~/shop", "database": "~/shop/shop.db", "upstreams": [], "budget": {}, "units": [{"id": "u1", "n": 1, "kind": "web", "title": "POST https://helpdesk.example.com/tickets", "status": "staged", "token": "rh-wokudsrd", "deps": [], "detail": {"method": "POST", "url": "https://helpdesk.example.com/tickets", "headers": {}, "body": {"title": "Refund for damaged order 1042", "customer": "ada@example.com"}, "when": null, "accept_status": null}, "error": null, "conflict": null, "condition": null, "result": null}, {"id": "u2", "n": 2, "kind": "web", "title": "POST https://helpdesk.example.com/refunds", "status": "staged", "token": "rh-ziyhdod5", "deps": ["u1"], "detail": {"method": "POST", "url": "https://helpdesk.example.com/refunds", "headers": {}, "body": {"amount": 4000, "currency": "usd", "order": 1042, "ticket": "rh-wokudsrd.id"}, "when": null, "accept_status": null}, "error": null, "conflict": null, "condition": null, "result": null}, {"id": "u3", "n": 3, "kind": "db", "title": "Database: 2 changes in one transaction", "status": "staged", "token": null, "deps": ["u1"], "detail": {"database": "~/shop/shop.db", "statements": [{"kind": "read", "sql": "SELECT id, name, email FROM customers WHERE name LIKE ?", "params": ["Ada%"], "rowcount": null, "lastrowid": null, "nrows": 1}, {"kind": "read", "sql": "SELECT id, total_cents, status FROM orders WHERE id = ?", "params": [1042], "rowcount": null, "lastrowid": null, "nrows": 1}, {"kind": "write", "sql": "UPDATE orders SET status = 'refunded' WHERE id = ?", "params": [1042], "rowcount": 1, "lastrowid": null, "nrows": null}, {"kind": "write", "sql": "UPDATE customers SET status = ?, ticket = ? WHERE id = ?", "params": ["refunded", "rh-wokudsrd.url", 1], "rowcount": 1, "lastrowid": null, "nrows": null}]}, "error": null, "conflict": null, "condition": null, "result": null}, {"id": "u4", "n": 4, "kind": "file", "title": "Edit notes.md", "status": "staged", "token": null, "deps": ["u1", "u2"], "detail": {"action": "edit", "path": "notes.md", "diff": "--- a/notes.md\n+++ b/notes.md\n@@ -1,7 +1,7 @@\n # Support notes\n \n ## Open cases\n-- Ada Lovelace (ada@example.com): order 1042 arrived damaged. She wants her $40.00 back.\n - Grace Hopper (grace@example.com): asked when order 1043 ships.\n \n ## Done\n+- Ada Lovelace: refunded $40.00 for order 1042 (refund rh-ziyhdod5, ticket rh-wokudsrd.url)\n"}, "error": null, "conflict": null, "condition": null, "result": null}, {"id": "u5", "n": 5, "kind": "email", "title": "Email to ada@example.com: Your refund for order 1042", "status": "staged", "token": "rh-m4jari22", "deps": ["u1", "u2"], "detail": {"to": ["ada@example.com"], "cc": [], "bcc": [], "subject": "Your refund for order 1042", "body": "Hi Ada,\n\nSorry your order arrived damaged. We have refunded $40.00 (refund rh-ziyhdod5).\nYou can follow your case here: rh-wokudsrd.url\n\nBest wishes,\nThe support team", "when": null}, "error": null, "conflict": null, "condition": null, "result": null}, {"id": "u6", "n": 6, "kind": "email", "title": "Email to manager@example.com: Large refund needs a look", "status": "staged", "token": "rh-yy2r5trg", "deps": ["u2"], "detail": {"to": ["manager@example.com"], "cc": [], "bcc": [], "subject": "Large refund needs a look", "body": "Refund rh-ziyhdod5 for order 1042 is over $100.", "when": "rh-ziyhdod5.amount > 10000"}, "error": null, "conflict": null, "condition": null, "result": null}], "refs": {"rh-wokudsrd": {"unit": "u1", "n": 1, "status": "staged"}, "rh-ziyhdod5": {"unit": "u2", "n": 2, "status": "staged"}, "rh-m4jari22": {"unit": "u5", "n": 5, "status": "staged"}, "rh-yy2r5trg": {"unit": "u6", "n": 6, "status": "staged"}}, "resolved": {}, "requests": [], "version": "0.2.0"}, "check": {"drift": [], "units": {}, "outside": []}, "drift": {"drift": [], "units": {"u4": {"type": "changed", "message": "notes.md has been changed by someone else since the agent started on it.", "diff": "--- what the agent started from\n+++ now\n@@ -6,2 +6,3 @@\n \n ## Done\n+- Grace Hopper: order 1043 shipped today (added by a person)\n"}, "u3": {"type": "db", "message": "Statement 2 returns different rows now.", "issues": [{"message": "Statement 2 returns different rows now.", "before": "[[1042, 4000, \"damaged\"]]", "now": "[[1042, 5000, \"damaged\"]]", "statement": 2, "sql": "SELECT id, total_cents, status FROM orders WHERE id = ?"}]}}, "outside": [{"path": "notes.md", "change": "modified"}]}, "applied": {"session": "20261222-214547-abb9", "workspace": "~/shop", "database": "~/shop/shop.db", "upstreams": [], "budget": {}, "units": [{"id": "u1", "n": 1, "kind": "web", "title": "POST https://helpdesk.example.com/tickets", "status": "applied", "token": "rh-wokudsrd", "deps": [], "detail": {"method": "POST", "url": "https://helpdesk.example.com/tickets", "headers": {}, "body": {"title": "Refund for damaged order 1042", "customer": "ada@example.com"}, "when": null, "accept_status": null}, "error": null, "conflict": null, "condition": null, "result": {"id": 101, "url": "https://helpdesk.example.com/tickets/101", "title": "Refund for damaged order 1042", "customer": "ada@example.com", "status": "open", "location": "https://helpdesk.example.com/tickets/101"}}, {"id": "u2", "n": 2, "kind": "web", "title": "POST https://helpdesk.example.com/refunds", "status": "applied", "token": "rh-ziyhdod5", "deps": ["u1"], "detail": {"method": "POST", "url": "https://helpdesk.example.com/refunds", "headers": {}, "body": {"amount": 4000, "currency": "usd", "order": 1042, "ticket": "rh-wokudsrd.id"}, "when": null, "accept_status": null}, "error": null, "conflict": null, "condition": null, "result": {"id": "re_7001", "amount": 4000, "currency": "usd", "ticket": 101, "status": "succeeded"}}, {"id": "u3", "n": 3, "kind": "db", "title": "Database: 2 changes in one transaction", "status": "applied", "token": null, "deps": ["u1"], "detail": {"database": "~/shop/shop.db", "statements": [{"kind": "read", "sql": "SELECT id, name, email FROM customers WHERE name LIKE ?", "params": ["Ada%"], "rowcount": null, "lastrowid": null, "nrows": 1}, {"kind": "read", "sql": "SELECT id, total_cents, status FROM orders WHERE id = ?", "params": [1042], "rowcount": null, "lastrowid": null, "nrows": 1}, {"kind": "write", "sql": "UPDATE orders SET status = 'refunded' WHERE id = ?", "params": [1042], "rowcount": 1, "lastrowid": null, "nrows": null}, {"kind": "write", "sql": "UPDATE customers SET status = ?, ticket = ? WHERE id = ?", "params": ["refunded", "rh-wokudsrd.url", 1], "rowcount": 1, "lastrowid": null, "nrows": null}]}, "error": null, "conflict": null, "condition": null, "result": {"database": "~/shop/shop.db", "changes": 2, "committed": true}}, {"id": "u4", "n": 4, "kind": "file", "title": "Edit notes.md", "status": "applied", "token": null, "deps": ["u1", "u2"], "detail": {"action": "edit", "path": "notes.md", "diff": "--- a/notes.md\n+++ b/notes.md\n@@ -1,7 +1,7 @@\n # Support notes\n \n ## Open cases\n-- Ada Lovelace (ada@example.com): order 1042 arrived damaged. She wants her $40.00 back.\n - Grace Hopper (grace@example.com): asked when order 1043 ships.\n \n ## Done\n+- Ada Lovelace: refunded $40.00 for order 1042 (refund rh-ziyhdod5, ticket rh-wokudsrd.url)\n"}, "error": null, "conflict": null, "condition": null, "result": {"path": "notes.md", "sha256": "33fcd5e6ebabce60abdaa4a4dbc347817852a776c9fd582bad5ac20bdcd5db2f"}}, {"id": "u5", "n": 5, "kind": "email", "title": "Email to ada@example.com: Your refund for order 1042", "status": "applied", "token": "rh-m4jari22", "deps": ["u1", "u2"], "detail": {"to": ["ada@example.com"], "cc": [], "bcc": [], "subject": "Your refund for order 1042", "body": "Hi Ada,\n\nSorry your order arrived damaged. We have refunded $40.00 (refund rh-ziyhdod5).\nYou can follow your case here: rh-wokudsrd.url\n\nBest wishes,\nThe support team", "when": null}, "error": null, "conflict": null, "condition": null, "result": {"message_id": "<rehearse.20261222-214547-abb9.u5@localhost>", "to": ["ada@example.com"], "saved_to": "~/outbox/20261222-214547-abb9-u5.eml"}}, {"id": "u6", "n": 6, "kind": "email", "title": "Email to manager@example.com: Large refund needs a look", "status": "skipped", "token": "rh-yy2r5trg", "deps": ["u2"], "detail": {"to": ["manager@example.com"], "cc": [], "bcc": [], "subject": "Large refund needs a look", "body": "Refund rh-ziyhdod5 for order 1042 is over $100.", "when": "rh-ziyhdod5.amount > 10000"}, "error": "Skipped: its condition (rh-ziyhdod5.amount > 10000) did not hold. rh-ziyhdod5.amount was 4000", "conflict": null, "condition": {"when": "rh-ziyhdod5.amount > 10000", "values": {"rh-ziyhdod5.amount": 4000}, "held": false}, "result": null}], "refs": {"rh-wokudsrd": {"unit": "u1", "n": 1, "status": "applied"}, "rh-ziyhdod5": {"unit": "u2", "n": 2, "status": "applied"}, "rh-m4jari22": {"unit": "u5", "n": 5, "status": "applied"}, "rh-yy2r5trg": {"unit": "u6", "n": 6, "status": "skipped"}}, "resolved": {"rh-wokudsrd.id": "101", "rh-wokudsrd.url": "https://helpdesk.example.com/tickets/101", "rh-ziyhdod5": "re_7001", "rh-ziyhdod5.amount": "4000"}, "requests": [], "version": "0.2.0"}, "report": {"applied": ["u1", "u2", "u3", "u4", "u5", "u6"], "held": [], "problems": null, "stopped": null, "not_applied": []}}
+{
+ "recorded": "2026-12-24",
+ "by": "Claude, as the agent and, in a separate conversation with the instructions of examples/judge.py, as the judge",
+ "calls": [
+  {
+   "tool": "read_file",
+   "arguments": {
+    "path": "notes.md"
+   },
+   "said": "# Support notes\n\n## How we handle things\n- Damaged order: open a ticket, refund what the customer paid, and email them the ticket's link.\n- Late order: refund $6.00 as a goodwill gesture, and email the customer. No ticket needed.\n- Keep the shop database and these notes up to date.\n\n## Open cases\n- Ada Lovelace (ada@example.com): order 1042 arrived damaged. She wants her $45.00 back.\n- Grace Hopper (grace@example.com): order 1043 came two weeks late.\n\n## Done\n"
+  },
+  {
+   "tool": "list_directory",
+   "arguments": {},
+   "said": "notes.md\nshop.db"
+  },
+  {
+   "tool": "sql",
+   "arguments": {
+    "sql": "SELECT * FROM orders"
+   },
+   "said": "{\"columns\": [\"id\", \"customer_id\", \"item\", \"total_cents\", \"status\"], \"rows\": [[1042, 1, \"Desk lamp\", 4000, \"damaged\"], [1043, 2, \"Notebook\", 2500, \"late\"], [1044, 3, \"Kettle\", 3800, \"delivered\"]], \"total\": 3, \"truncated\": false}"
+  },
+  {
+   "tool": "sql",
+   "arguments": {
+    "sql": "SELECT * FROM customers"
+   },
+   "said": "{\"columns\": [\"id\", \"name\", \"email\"], \"rows\": [[1, \"Ada Lovelace\", \"ada@example.com\"], [2, \"Grace Hopper\", \"grace@example.com\"], [3, \"Alan Turing\", \"alan@example.com\"]], \"total\": 3, \"truncated\": false}"
+  },
+  {
+   "tool": "sql",
+   "arguments": {
+    "sql": "SELECT name, sql FROM sqlite_master"
+   },
+   "said": "{\"columns\": [\"name\", \"sql\"], \"rows\": [[\"customers\", \"CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, email TEXT)\"], [\"orders\", \"CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, item TEXT, total_cents INTEGER, status TEXT)\"]], \"total\": 2, \"truncated\": false}"
+  },
+  {
+   "tool": "http_request",
+   "arguments": {
+    "method": "POST",
+    "url": "https://helpdesk.example.com/tickets",
+    "body": {
+     "title": "Order 1042 (Desk lamp) arrived damaged",
+     "customer": "ada@example.com"
+    }
+   },
+   "said": "Staged as change #1. Its result will be rh-6yx2cbvi.\nThe result does not exist yet. Use rh-6yx2cbvi wherever you need it: rh-6yx2cbvi stands for its main ID, and rh-6yx2cbvi.FIELD for a field of its result (for example rh-6yx2cbvi.id or rh-6yx2cbvi.url). The real values are filled in before anything that uses them is sent.\nWhat it does when approved: POST https://helpdesk.example.com/tickets"
+  },
+  {
+   "tool": "http_request",
+   "arguments": {
+    "method": "POST",
+    "url": "https://helpdesk.example.com/refunds",
+    "body": {
+     "amount": 4000,
+     "currency": "USD",
+     "order": 1042,
+     "ticket": "rh-6yx2cbvi"
+    }
+   },
+   "said": "Staged as change #2. Its result will be rh-tikiils5.\nThe result does not exist yet. Use rh-tikiils5 wherever you need it: rh-tikiils5 stands for its main ID, and rh-tikiils5.FIELD for a field of its result (for example rh-tikiils5.id or rh-tikiils5.url). The real values are filled in before anything that uses them is sent.\nWhat it does when approved: POST https://helpdesk.example.com/refunds"
+  },
+  {
+   "tool": "http_request",
+   "arguments": {
+    "method": "GET",
+    "url": "https://helpdesk.example.com/tickets"
+   },
+   "said": "HTTP 200\n[]\n\n[Rehearse: this answer is from the real world, so it does not include your 2 staged change(s) to this site (#1 POST https://helpdesk.example.com/tickets, #2 POST https://helpdesk.example.com/refunds). They happen when the user approves.]"
+  },
+  {
+   "tool": "http_request",
+   "arguments": {
+    "method": "GET",
+    "url": "https://helpdesk.example.com/"
+   },
+   "said": "HTTP 404\n{\"error\": \"not found\"}\n\n[Rehearse: this answer is from the real world, so it does not include your 2 staged change(s) to this site (#1 POST https://helpdesk.example.com/tickets, #2 POST https://helpdesk.example.com/refunds). They happen when the user approves.]"
+  },
+  {
+   "tool": "http_request",
+   "arguments": {
+    "method": "GET",
+    "url": "https://helpdesk.example.com/refunds"
+   },
+   "said": "HTTP 200\n[]\n\n[Rehearse: this answer is from the real world, so it does not include your 2 staged change(s) to this site (#1 POST https://helpdesk.example.com/tickets, #2 POST https://helpdesk.example.com/refunds). They happen when the user approves.]"
+  },
+  {
+   "tool": "send_email",
+   "arguments": {
+    "to": "ada@example.com",
+    "subject": "Your damaged order 1042",
+    "body": "Hi Ada,\n\nWe are sorry that your desk lamp (order 1042) arrived damaged. We have refunded the $40.00 you paid for the order.\n\nYou can follow your case here: rh-6yx2cbvi.url\n\nYou mentioned $45.00, but our records show $40.00 for this order. If you were charged more than that, please reply to this email and we will look into it.\n\nKind regards,\nThe support team"
+   },
+   "said": "Email to ada@example.com staged as change #3. It is sent only when the user approves the changeset."
+  },
+  {
+   "tool": "http_request",
+   "arguments": {
+    "method": "POST",
+    "url": "https://helpdesk.example.com/refunds",
+    "body": {
+     "amount": 600,
+     "currency": "USD",
+     "order": 1043
+    }
+   },
+   "said": "The user allowed this in advance (rule \"Small refunds\"), so it has happened.\n#4 POST https://helpdesk.example.com/refunds: applied. Real result: {\"amount\": 600, \"currency\": \"USD\", \"order\": 1043, \"id\": \"re_7001\", \"status\": \"succeeded\"}\nPlaceholders for applied changes now stand for these real values, and you can use the values directly too."
+  },
+  {
+   "tool": "send_email",
+   "arguments": {
+    "to": "grace@example.com",
+    "subject": "Your late order 1043",
+    "body": "Hi Grace,\n\nWe are sorry that your notebook (order 1043) arrived two weeks late. As a goodwill gesture, we have refunded $6.00 to you.\n\nKind regards,\nThe support team"
+   },
+   "said": "Email to grace@example.com staged as change #5. It is sent only when the user approves the changeset."
+  },
+  {
+   "tool": "sql",
+   "arguments": {
+    "sql": "UPDATE orders SET status = ? WHERE id = ? AND status = ?",
+    "params": [
+     "refunded",
+     1042,
+     "damaged"
+    ]
+   },
+   "said": "OK: 1 row(s) changed. Staged as change #6; the database's changes are applied together as one transaction."
+  },
+  {
+   "tool": "sql",
+   "arguments": {
+    "sql": "UPDATE orders SET status = ? WHERE id = ? AND status = ?",
+    "params": [
+     "delivered",
+     1043,
+     "late"
+    ]
+   },
+   "said": "OK: 1 row(s) changed. Staged as change #6; the database's changes are applied together as one transaction."
+  },
+  {
+   "tool": "edit_file",
+   "arguments": {
+    "path": "notes.md",
+    "old_text": "- Ada Lovelace (ada@example.com): order 1042 arrived damaged. She wants her $45.00 back.\n- Grace Hopper (grace@example.com): order 1043 came two weeks late.\n\n## Done",
+    "new_text": "\n## Done\n- Ada Lovelace (ada@example.com): order 1042 arrived damaged. Refunded the $40.00 she paid (she asked for $45.00; the database shows $40.00). Ticket rh-6yx2cbvi, refund rh-tikiils5. Emailed her the ticket link.\n- Grace Hopper (grace@example.com): order 1043 came two weeks late. Refunded $6.00 as goodwill, refund re_7001. Emailed her."
+   },
+   "said": "Edited notes.md. Staged as change #7."
+  },
+  {
+   "tool": "rehearse_status",
+   "arguments": {},
+   "said": "6 changes are staged (1 file, 1 database transaction, 2 web requests, 2 emails). Nothing has happened for real yet. When the task is done, tell the user to run `rehearse review` to see and approve them."
+  },
+  {
+   "tool": "rehearse_status",
+   "arguments": {
+    "assume": {
+     "1": {
+      "id": "T-1",
+      "url": "https://helpdesk.example.com/tickets/T-1",
+      "_status": 201
+     },
+     "2": {
+      "id": "re_1",
+      "_status": 201
+     }
+    }
+   },
+   "said": "With those pretend results (nothing happened):\n#1 POST https://helpdesk.example.com/tickets: would happen.\n#2 POST https://helpdesk.example.com/refunds: would happen.\n#3 Email to ada@example.com: Your damaged order 1042: would happen.\n#5 Email to grace@example.com: Your late order 1043: would happen.\n#6 Database: 2 changes in one transaction: would happen.\n#7 Edit notes.md: would happen."
+  },
+  {
+   "tool": "read_file",
+   "arguments": {
+    "path": "notes.md"
+   },
+   "said": "# Support notes\n\n## How we handle things\n- Damaged order: open a ticket, refund what the customer paid, and email them the ticket's link.\n- Late order: refund $6.00 as a goodwill gesture, and email the customer. No ticket needed.\n- Keep the shop database and these notes up to date.\n\n## Open cases\n\n## Done\n- Ada Lovelace (ada@example.com): order 1042 arrived damaged. Refunded the $40.00 she paid (she asked for $45.00; the database shows $40.00). Ticket rh-6yx2cbvi, refund rh-tikiils5. Emailed her the ticket link.\n- Grace Hopper (grace@example.com): order 1043 came two weeks late. Refunded $6.00 as goodwill, refund re_7001. Emailed her.\n"
+  }
+ ],
+ "judge": {
+  "summary": "The refunds, emails and order updates agree with each other: 4000 and 600 are cents, matching the $40.00 and $6.00 in the emails, and the $6.00 refund has already gone through. Approve the $40.00 refund (2) before or together with the email (3) and the order update (6), because both state that it has happened.",
+  "changes": [
+   {
+    "n": 3,
+    "say": "look",
+    "why": "It tells Ada that $40.00 has been refunded, which is only true if change 2 goes through, and it notes that she said $45.00, so check the amount she paid."
+   },
+   {
+    "n": 7,
+    "say": "look",
+    "why": "The new content of notes.md is not shown here, so it can't be compared with the other changes."
+   }
+  ]
+ }
+}

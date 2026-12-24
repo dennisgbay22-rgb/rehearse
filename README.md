@@ -25,7 +25,14 @@
 
 </div>
 
-![Rehearse: six staged changes; unticking the ticket unticks everything that uses it; changing the world stops the apply; after approval the placeholders become the real refund number and ticket link](docs/assets/demo.gif)
+<div align="center">
+
+<a href="https://dennisgbay22-rgb.github.io/rehearse/demo.html"><picture><source type="video/mp4" srcset="docs/assets/live.gif"><source type="image/avif" srcset="docs/assets/live.avif"><img src="docs/assets/live.gif" width="760" alt="A recording of the live demo. The task: refund Alan $30 for his kettle and tell him why. A live AI looks in the shop's database, asks for the refund and writes the email, and Rehearse holds both. The email says that the kettle was delivered in a damaged condition, which nobody told the AI. The email is unticked, and only the refund is applied."></picture></a>
+
+<sub>**A real run of the [live demo](https://dennisgbay22-rgb.github.io/rehearse/demo.html), with only the waits shortened.** Nobody told the AI why Alan gets his money back, so it made up a reason.<br>
+The email never went out. The refund did.</sub>
+
+</div>
 
 Your agent edits files, updates the database, calls Stripe and drafts the customer's email. With Rehearse it all
 happens in a **dress rehearsal** first: the agent sees its work as done, nothing real has changed, and you get **one
@@ -86,8 +93,8 @@ get. Rehearse looks for a newer release at most once a day (one request to GitHu
 review page and in the terminal. It never installs anything itself. `REHEARSE_NO_UPDATE_CHECK=1` turns the look
 off; it's off on CI, and with a signed Enterprise licence.
 
-No Python handy? [The live demo](https://dennisgbay22-rgb.github.io/rehearse/demo.html) runs the same review page in
-your browser.
+No Python handy? [The live demo](https://dennisgbay22-rgb.github.io/rehearse/demo.html) runs Rehearse itself in
+your browser, in a made-up shop. Give a live AI agent a task there, and approve what it wants to do.
 
 ## Use it with your agent
 
@@ -162,12 +169,15 @@ on:
   issue_comment: { types: [created, edited] }
   pull_request_review: { types: [submitted] }
   pull_request: { types: [opened, reopened, synchronize, closed] }
+  # With rules or escalation, look at what is waiting without a comment:
+  # schedule: [{cron: "7 7-18 * * 1-5"}]  # hourly on workdays, UTC: about 260 minutes a month on a private repository
+  # workflow_run: {workflows: ["Agent"], types: [completed]}  # the name of your agent's workflow
   merge_group:
 permissions: { contents: write, pull-requests: write, issues: write, statuses: write }
 concurrency: { group: "rehearse-${{ github.event.issue.number || github.event.pull_request.number || github.ref }}", queue: max }
 jobs:
   rehearse:
-    if: ${{ github.event.pull_request || (github.event.issue.pull_request && contains(github.event.comment.body, 'rehearse')) }}
+    if: ${{ github.event.pull_request || (github.event.issue.pull_request && contains(github.event.comment.body, 'rehearse')) || github.event.schedule || github.event.workflow_run }}
     runs-on: ubuntu-latest
     steps:
       - uses: dennisgbay22-rgb/rehearse@v0
@@ -219,6 +229,76 @@ it was given:
 
 `budgets` limits what every agent in the repository may really do together, and comes with the Pro plan and up (it needs no
 approvers). The count is kept in the repository itself, in the git ref `refs/rehearse/budgets`.
+
+### Rules
+
+Rules look at what a change would really do: its amounts, recipients, tables and rows. They are optional. Without them, everything waits
+for you, as ever. An `allow` rule is your approval, given in advance, and with a limit. With the [Pro plan](#pricing) and up; approvals by
+name, grants, escalation and an AI judge come with Team. On GitHub they go in `.github/rehearse.json`, on a computer in `rules.json` in your
+Rehearse home (`~/.rehearse`), where `rehearse rules` checks them and `rehearse rules --replay` shows what they would have said about
+earlier changes.
+
+```json
+{ "rules": [
+    { "name": "Small refunds", "on": "web", "do": "allow", "most": "20/day", "total": {"args.amount": "50000/day"},
+      "when": "host == 'api.stripe.com' and path == '/v1/refunds' and 0 < args.amount <= 5000 and within(fields, ['amount', 'charge'])" },
+    { "name": "Large refunds", "on": "web", "do": "ask", "approvers": ["@acme/finance"],
+      "when": "path == '/v1/refunds' and args.amount > 50000", "escalate": [{"after": "4h", "to": ["dana"]}] },
+    { "name": "Nothing is dropped", "on": "sql", "do": "block", "when": "contains(verbs, 'drop') or whole_table" },
+    { "name": "Only to us", "on": "email", "do": "ask", "when": "not within(domains, ['acme.com'])" } ] }
+```
+
+| For | A rule can ask about |
+|---|---|
+| `web` | `method`, `host`, `path`, `url`, `args` (the body and the query: `args.amount`), `fields` (the names in it), `headers` (unusual ones) |
+| `tools` | `server`, `tool`, `args`, `fields` |
+| `sql` | `verbs`, `tables`, `rows` (how many it really changed in the rehearsal), `whole_table`, `text` |
+| `email` | `recipients` and `domains` (to, cc and bcc together), `subject`, `body` |
+| `files` | `path`, `deleted`, `new` |
+
+- **The strictest rule wins:** `block`, then `ask`, then `allow`. Nobody can apply what a rule blocks, also not with "apply anyway".
+- **What a rule can't tell counts against the change.** An amount that is missing, sent twice or written as "$50" is never "under 50". When
+  it is a placeholder, the rule is asked again with the real value, just before the change is sent.
+- **Every `allow` has a limit.** `most` is how often, `total` limits a sum, so that one large refund can't be split into many small ones. After
+  that, people are asked again.
+- **Files that steer an agent,** such as `.mcp.json`, `.claude/` and `.github/`, are never changed by a rule alone.
+- **On GitHub,** only the default branch can allow something, name who stands in, or say which checks run. A branch can only be stricter. What
+  is allowed happens when the workflow looks: uncomment `schedule` or `workflow_run` in it. See what that costs, below.
+
+**Grants.** `rehearse grant email --for 2h --most 20/hour --when "within(domains, ['acme.com'])"` lets agents do that by themselves for two hours.
+`rehearse grant` lists them, `--end NAME` takes one back. In `.github/rehearse.json`, `grants` is a list like `rules`, with `until`. A rule that asks
+or blocks still wins.
+
+**Escalation.** `"escalate": [{"after": "4h", "to": ["dana"]}]`, for one rule or for everything: after that time these people are told, and
+their approval counts as well. Waiting never approves anything, and never lowers a number.
+
+**Your own checks.** `"hooks": {"before": [{"command": ["python3", "check.py"]}], "after": [{"url": "https://tickets.example.com/hook"}]}`. Each gets the
+changes as JSON. If a check before doesn't say yes, nothing happens. On GitHub, commands run in a copy of your default branch, never in the
+pull request's files.
+
+**What looking by the clock costs.** Only escalation, and rules that allow something on GitHub, need the workflow to look without a comment. On
+a private repository each look takes at least one minute of your GitHub Actions allowance. **Hourly checks on a private repository use about 720
+minutes a month.** That is about $4.30 at GitHub's price of December 2026 ($0.006 a minute), or a third of what a free GitHub account includes.
+
+| How often | Minutes a month | Good for |
+|---|---|---|
+| Only when your agent's workflow is done (`workflow_run`) | 1 for each run | Rules that allow something. No clock needed |
+| Every 4 hours: `7 */4 * * *` | about 180 | Escalation after a day |
+| Hourly on workdays: `7 7-18 * * 1-5` | about 260 | Escalation after a few hours. A good start for most teams |
+| Every hour: `7 * * * *` | about 720 | Escalation at night and at weekends too |
+| Every 15 minutes: `*/15 * * * *` | about 2,900 | Seldom worth it |
+
+The times are in UTC. Escalation comes at the first look after its time, and **GitHub's clock isn't punctual**: it
+starts scheduled runs late when it is busy, and leaves some out. In our own trial the first one came after an hour and a half. So use escalation
+to keep work from being forgotten, and not where minutes count; [alerts](#alerts) go out at once. **Public repositories and
+[self-hosted runners](https://docs.github.com/en/actions/concepts/runners/self-hosted-runners) use none of these minutes.** On a public repository, GitHub switches
+a schedule off after 60 days without activity. Approving with a comment needs no clock, and neither does anything on your own computer.
+
+**An AI judge of your own.** `"judge": {"command": ["python3", "judge.py"]}` adds a second opinion (`/rehearse advise`, or a button on the review
+page). [`examples/judge.py`](examples/judge.py) asks Claude with your key. It only advises: it can add a worry, and nothing in Rehearse decides by it.
+What stands out by arithmetic (an odd amount, a repeat, many just under a limit) is marked without any AI.
+
+**One rules file for the whole company** (Pro and up): `REHEARSE_RULES` names it on every computer, and then only that file can allow anything.
 
 ### A check before merging, and applying on merge
 
@@ -333,18 +413,31 @@ insist, and you see the warning.
 
 ### Postgres
 
-With the [Pro plan](#pricing) and up, and free on public repositories. Your own server or a hosted one, with nothing else to
-install:
+With the [Pro plan](#pricing) and up, and free on public repositories. Your own server or a hosted one, directly or through
+PgBouncer, with nothing else to install:
 
 ```
 rehearse serve --workspace . --database "postgres://agent@db.example.com/shop?sslmode=verify-full&sslrootcert=system"
 ```
 
 Put the password in `PGPASSWORD`, where Rehearse finds it; it's never stored. Give the agent a database user of its own, with
-only the rights that the task needs. On GitHub, give the approval workflow the same URL with its password, from a secret, in
-`database`. It connects to no other database, whatever the branch says. On a private repository, the agent's own step needs your
-licence key in its `env` too, as `REHEARSE_LICENSE_KEY`. If the connection breaks at the very moment Postgres commits, Rehearse asks
-the database whether that happened, so nothing is done twice.
+only the rights that the task needs. If the connection breaks at the very moment Postgres commits, Rehearse asks the database
+whether that happened, so nothing is done twice.
+
+On GitHub, two steps need the database. The approval workflow connects to the one that you name there and to no other, whatever the
+branch says:
+
+```yaml
+      - name: Run your agent                          # in the agent's workflow, with the command above
+        env:
+          PGPASSWORD: ${{ secrets.AGENT_DB_PASSWORD }}
+          REHEARSE_LICENSE_KEY: ${{ secrets.REHEARSE_LICENSE_KEY }}     # not needed on public repositories
+
+      - uses: dennisgbay22-rgb/rehearse@v0            # in the approval workflow
+        with:
+          license-key: ${{ secrets.REHEARSE_LICENSE_KEY }}
+          database: ${{ secrets.DATABASE_URL }}       # the same URL, this time with its password
+```
 
 ### Budgets
 
@@ -359,10 +452,14 @@ last place, and what didn't happen after all (a condition that didn't hold, a re
 
 ### Alerts
 
-With the [Team plan](#pricing) and up. Hear about it when a changeset needs you, when something changed since the rehearsal, when a
+With the [Team plan](#pricing) and up; on a phone with Pro and up. Hear about it when a changeset needs you, when something changed since the rehearsal, when a
 change fails, or when the agent asks for a real result now. Set `REHEARSE_SLACK_WEBHOOK` (an incoming webhook),
 `REHEARSE_TEAMS_WEBHOOK` (a Workflows webhook) or `REHEARSE_ALERT_WEBHOOK` (any address that takes JSON) in the environment where
 Rehearse runs. `REHEARSE_ALERT_DETAIL=counts` leaves out what the changes are.
+
+On your phone: install the free [ntfy](https://ntfy.sh) app, subscribe to a topic with a name that nobody can guess, and set
+`REHEARSE_NTFY_TOPIC` to its address, such as `https://ntfy.sh/rehearse-7hq2xk9d`. Anyone who knows the name can read along, so treat it as a
+password, or run ntfy yourself.
 
 On GitHub, set them in the `env` of both Rehearse steps. The one that publishes says when changes are waiting, and the approval
 workflow says when something was stopped or failed. On a private repository, the publish step needs your key for this too:
@@ -417,38 +514,46 @@ For companies that run agents against production: everything above, plus
   change, and there is a record of who said yes.
 
 It is a separate package that plugs into Rehearse, for customers only.
-[Start the 7-day free trial](https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE), or
+[Start the 7-day free trial](https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE), [begin your subscription](https://buy.polar.sh/polar_cl_fjyl1Q0IdKOLl9i30uqKPiOAXHNUTpJz5Z2SZ1yHe2I), or
 [write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) for a call first or other terms.
 
 ## Pricing
 
-The local tool is free for personal use, and everything on public repositories is free. Companies need a plan.
-Every paid plan starts with a **7-day free trial**. It needs a card, and the plan's price is charged when the 7 days end
-unless you cancel first.
+The local tool is free for personal use, and everything on public repositories is free, for companies too. For anything else,
+companies need a plan.
+Start a paid plan with a **7-day free trial**, or subscribe right away. The trial needs a card, and the plan's price is charged when
+the 7 days end unless you cancel first. Without a trial, the first month is charged at once.
 
 | | Free | Pro | Team | Enterprise |
 |---|---|---|---|---|
-| Price | $0 | **$49** a month | **$299** a month | Custom, from **$1,500** a month |
-| Who | Personal and noncommercial use | Up to 5 people | Your whole company | Your whole company |
-| Local tool and review page | ✅ | ✅ commercial use | ✅ commercial use | ✅ |
+| Price | $0 | **$69** a month | **$399** a month | Custom, from **$1,500** a month |
+| Who | Personal and noncommercial use, and companies on public repositories | Up to 5 people | Your whole company | Your whole company |
+| Local tool and review page | ✅ | ✅ commercial use | ✅ commercial use | ✅ commercial use |
 | Files of any kind, conditions, "what if", checks against an API's own description | ✅ | ✅ | ✅ | ✅ |
 | GitHub on public repositories, with every GitHub feature | ✅ | ✅ | ✅ | ✅ |
 | GitHub on private repositories, with a check you can require and apply on merge | | ✅ | ✅ | ✅ |
 | Postgres: the agent's SQL is rehearsed, then applied in one checked transaction | | ✅ | ✅ | ✅ |
 | Budgets across agents, such as 20 emails a day | | ✅ | ✅ | ✅ |
+| Rules about amounts, recipients, tables and rows, your own checks, and one rules file for the whole company | | ✅ | ✅ | ✅ |
+| Alerts on your phone | | ✅ | ✅ | ✅ |
 | Approval policies, with GitHub teams and code owners | | | ✅ | ✅ |
 | Undo: take back what has happened | | | ✅ | ✅ |
 | Alerts in Slack, Microsoft Teams or any webhook | | | ✅ | ✅ |
+| Escalation, grants for a while, and a second opinion from your own AI | | | ✅ | ✅ |
 | Sign-in with your identity provider (SSO), team review over HTTPS | | | | ✅ |
 | Audit trail for your SIEM (Splunk, Datadog, Elastic, syslog and CEF) | | | | ✅ |
 | Runs inside your network, with licences that work offline | | | | ✅ |
 | Support | | | Priority | Custom terms |
-| | [Install](#try-it-in-two-minutes) | [**Start the free trial**](https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4) | [**Start the free trial**](https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj) | [**Start the free trial**](https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE) or [write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) |
+| | [Install](#try-it-in-two-minutes) | [**Start a free trial**](https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4) or [begin your subscription](https://buy.polar.sh/polar_cl_lDZEvvUvdjJVRA8fMeI5EhZWPk4hhvrdKu9Mj27qdwo) | [**Start a free trial**](https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj) or [begin your subscription](https://buy.polar.sh/polar_cl_h4IP1JD8yZYpdKqas4Z2XgQImoO3eCdqlRsfc37Nzdk) | [**Start a free trial**](https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE), [begin your subscription](https://buy.polar.sh/polar_cl_fjyl1Q0IdKOLl9i30uqKPiOAXHNUTpJz5Z2SZ1yHe2I) or [write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) |
+
+Every paid plan comes with the [commercial licence](COMMERCIAL.md), which lets you use Rehearse for your business. On Pro, the
+5 people are everyone whose agent runs through Rehearse and everyone who approves changes. Someone who only looks doesn't count.
 
 After checkout, your licence key is in [your customer portal](https://polar.sh/rehearse/portal) (Polar emails you the link).
 
 - **On GitHub**, add it to the repository as the secret `REHEARSE_LICENSE_KEY`.
 - **On a computer**, run `rehearse key` followed by your key. `rehearse key` alone shows what your plan has.
+- **If you change plans**, your portal has a new key. Put it in the same places.
 
 Keys are checked directly with Polar, and if Polar can't be reached, your work isn't blocked. Enterprise customers can ask for a
 signed licence instead, which is never checked over the network. On GitHub, put it in the step's `env` as `REHEARSE_LICENSE`, and the
@@ -504,5 +609,6 @@ Rehearse is made by Dennis Norman Brown, from a series of manuscripts on bounded
 Contributions are welcome ([CONTRIBUTING.md](CONTRIBUTING.md)); security reports go privately to
 [dennisgbay22@gmail.com](mailto:dennisgbay22@gmail.com) ([SECURITY.md](SECURITY.md)).
 
-Licensed under the [PolyForm Noncommercial License 1.0.0](LICENCE.md). Commercial use needs a [plan](#pricing).
+Licensed under the [PolyForm Noncommercial License 1.0.0](LICENCE.md). Commercial use needs a [plan](#pricing), except on
+public repositories. The [commercial licence](COMMERCIAL.md) has the terms.
 Copyright 2026 Dennis Norman Brown.

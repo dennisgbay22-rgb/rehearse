@@ -10,6 +10,9 @@ on:
   # (Settings, Rules, Require status checks to pass, rehearse).
   pull_request:
     types: [opened, reopened, synchronize, closed]
+  # With rules or escalation, look at what is waiting without a comment:
+  # schedule: [{cron: "7 7-18 * * 1-5"}]  # hourly on workdays, UTC: about 260 minutes a month on a private repository
+  # workflow_run: {workflows: ["Agent"], types: [completed]}  # the name of your agent's workflow
   merge_group:  # a merge queue waits for this workflow when the check is required
 permissions:
   contents: write
@@ -21,7 +24,7 @@ concurrency:  # one at a time for each pull request, and none is dropped
   queue: max
 jobs:
   rehearse:
-    if: ${{ github.event.pull_request || (github.event.issue.pull_request && contains(github.event.comment.body, 'rehearse')) }}
+    if: ${{ github.event.pull_request || (github.event.issue.pull_request && contains(github.event.comment.body, 'rehearse')) || github.event.schedule || github.event.workflow_run }}
     runs-on: ubuntu-latest
     steps:
       - uses: dennisgbay22-rgb/rehearse@v0

@@ -10,6 +10,8 @@ import base64
 import re
 import urllib.parse
 
+from .rules import reached
+
 PLACES = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")  # GitHub uses the first of these it finds
 
 
@@ -74,7 +76,9 @@ class People:
         try:
             self.gh.token = self.org_token or saved
             return self.gh.request("GET", path, ok404=True)
-        except Exception as e:  # noqa: BLE001 - refused, or unreachable: either way it isn't known
+        except Exception as e:  # noqa: BLE001 - refused, or not an answer: either way it isn't known
+            if getattr(e, "passes", False):  # GitHub has a problem, and the token is not to blame for it
+                raise
             raise CantSee(str(e))
         finally:
             self.gh.token = saved
@@ -129,6 +133,18 @@ class Approvers:
         """Whether this person owns some of the repository's files. That counts for those files, and for nothing else."""
         return any(self.people.one_of(user, [o for o in owners if o.startswith("@")]) for rules in self.rules for _, owners in rules)
 
+    def stands_in(self, user, since):
+        """Whether a rule names this person, or the changes have waited long enough for them to be asked."""
+        g = self.policy.get("governance")
+        names = [p for r in g.rules for p in r.approvers + reached(r.escalate, since)] + reached(g.escalate, since) if g else []
+        return bool(names) and self.people.one_of(user, names)
+
+    def for_rule(self, rule, also, people):
+        """Those of these people whose approval counts for a rule."""
+        names = rule.approvers + also
+        return self._those(people, lambda p: self.people.one_of(p, names) if rule.approvers else self.may_approve(p) or bool(also) and self.people.one_of(p, also),
+                           rule.approvals)
+
     @staticmethod
     def _those(people, test, enough):
         """The people for whom test holds. A team that can't be looked into only matters if they aren't enough."""
@@ -142,9 +158,9 @@ class Approvers:
             raise unseen
         return out
 
-    def counted(self, people, needed):
-        """The people whose approval counts."""
-        return self._those(people, self.may_approve, needed)
+    def counted(self, people, needed, also=()):
+        """The people whose approval counts. also: those who stand in by now."""
+        return self._those(people, lambda p: bool(also) and self.people.one_of(p, also) or self.may_approve(p), needed)
 
     def missing_owners(self, people_for, units):
         """The file changes that none of their code owners has approved yet: [(change, owners)]. people_for(change) gives

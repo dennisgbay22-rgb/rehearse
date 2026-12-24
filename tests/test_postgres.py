@@ -2,6 +2,7 @@
 requests. Skipped where there is no Postgres (see pgserver.py)."""
 import json
 import os
+import re
 import shutil
 import socket
 import ssl
@@ -214,6 +215,45 @@ class Rehearsal(PostgresCase):
         self.assertEqual([out[n]["would"] for n in (1, 2, 3)], ["happen", "happen", "skip"])
         self.assertEqual(out[2]["sent"]["subject"], "Order 500")
         self.assertIn("can't be taken back by itself", s.undo_outlook(s.units["u1"])["why"])
+
+
+class WithRules(PostgresCase):
+    def test_rules_about_tables_and_rows(self):
+        os.makedirs(os.path.join(self.tmp, "home"), exist_ok=True)
+        with open(os.path.join(self.tmp, "home", "rules.json"), "w", encoding="utf-8") as f:
+            json.dump({"rules": [
+                {"name": "One order", "on": "sql", "do": "allow", "most": "1/day", "when": "within(tables, ['orders']) and within(verbs, ['update']) and rows == 1"},
+                {"name": "No dropping", "on": "sql", "do": "block", "when": "contains(verbs, 'drop') or contains(verbs, 'truncate')"},
+                {"name": "Few rows", "on": "sql", "do": "block", "when": "rows > 1"}]}, f)
+        s = self.session()
+        s.tier = lambda wait=True: "team"
+        for bad in ("DROP TABLE orders CASCADE", "TRUNCATE orders, refunds", "UPDATE orders SET status = 'x'", "WITH g AS (UPDATE orders SET status = 'x' RETURNING *) SELECT * FROM g"):
+            text, err = self.sql(s, bad)
+            self.assertTrue(err and "Nothing was staged" in text, text)
+        self.assertEqual(s.units, {})
+        self.assertIn("so it has happened", self.sql(s, "UPDATE orders SET status = 'paid' WHERE id = 1")[0])
+        self.assertEqual(self.real("SELECT status FROM orders ORDER BY id"), [["paid"], ["open"]])
+        self.assertIn("Staged", self.sql(s, "UPDATE orders SET status = 'paid' WHERE id = 2")[0])  # its one for today is used
+        self.assertIn("Staged", self.sql(s, "INSERT INTO refunds (order_id, amount) VALUES (1, 5)")[0])
+        self.assertEqual(self.real("SELECT status FROM orders WHERE id = 2"), [["open"]])
+        self.assertIsNone(s.apply(list(s.units))["problems"])
+        self.assertEqual(self.real("SELECT status FROM orders WHERE id = 2"), [["paid"]])
+
+
+    def test_what_can_never_be_known_counts_as_forbidden(self):
+        """How many rows a statement changes that waits for another result isn't known until it runs, which is too late to ask."""
+        os.makedirs(os.path.join(self.tmp, "home"), exist_ok=True)
+        with open(os.path.join(self.tmp, "home", "rules.json"), "w", encoding="utf-8") as f:
+            json.dump({"rules": [{"name": "Few rows", "on": "sql", "do": "block", "when": "rows > 1"}]}, f)
+        api = FakeAPI()
+        self.addCleanup(api.close)
+        s = self.session()
+        out = s.call("http_request", {"method": "POST", "url": api.url + "/tickets", "body": {"title": "t"}})["content"][0]["text"]
+        ref = re.search(r"rh-[a-z2-7]{8}", out).group(0)
+        self.assertIn("runs with the real values", self.sql(s, "UPDATE orders SET ticket = $1", [ref + ".id"])[0])
+        report = s.apply(list(s.units))
+        self.assertIn("can't tell", report["stopped"]["error"])
+        self.assertEqual(self.real("SELECT ticket FROM orders"), [[None], [None]])
 
 
 class NothingBeforeApproval(PostgresCase):
@@ -459,6 +499,7 @@ class Client(PostgresCase):
                             data = c.recv(1000)
                         c.sendall(b"R" + struct.pack("!ii", 8, 3))
                         got.append(c.recv(1000))
+                fake.close()
             t = threading.Thread(target=serve, daemon=True)
             t.start()
             url = "postgres://a:secret@127.0.0.1:%d/d" % fake.getsockname()[1]
@@ -466,7 +507,7 @@ class Client(PostgresCase):
                 with self.assertRaises(pg.PgError) as e:
                     pg.connect(url)
                 self.assertIn("so it wasn't sent", str(e.exception))
-                with self.assertRaises(pg.PgError):
+                with self.assertRaises((pg.PgError, OSError)):
                     pg.connect(url + "?sslmode=disable")  # that is up to whoever says so
             t.join(10)
         self.assertNotIn(b"secret", got[0])
@@ -537,6 +578,27 @@ class Client(PostgresCase):
             self.assertIn(why, str(e.exception), more)
         with mock.patch.object(pg.Connection, "_certificate_hash", lambda self: b"\0" * 48), self.assertRaises(pg.PgError):
             self.connect("")  # someone in between, with another certificate
+
+    def test_a_connection_that_breaks_before_it_is_signed_in(self):
+        real, tries = pg.Connection._authenticate, []
+
+        def shaky(c):
+            tries.append(c)
+            if len(tries) < broken:
+                c.sock.close()
+            return real(c)
+        with mock.patch.object(pg.Connection, "_authenticate", shaky), mock.patch.object(pg.time, "sleep"):
+            broken = 3
+            self.assertEqual(self.connect("").query("SELECT 1").rows, [[1]])
+            self.assertEqual(len(tries), 3)
+            tries[:], broken = [], 100
+            with self.assertRaisesRegex(pg.PgError, "the connection to the database broke"):
+                self.connect("")
+            self.assertEqual(len(tries), 3)
+            tries[:], broken = [], 0
+            with self.assertRaisesRegex(pg.PgError, "authentication failed"):  # that is an answer, and asking again won't change it
+                pg.connect(SERVER.url.replace(pgserver.PASSWORD, "wrong"))
+            self.assertEqual(len(tries), 1)
 
     def test_a_server_that_does_not_offer_it_after_all(self):
         """If someone in between hides that the server can tie the sign-in to the connection, the server notices."""
@@ -635,7 +697,7 @@ class OnPullRequests(GitHubFlow):
         for key, url, code, said in (("", SERVER.url, 1, "has no licence key"), ("pro-key", None, 1, "give the approval workflow this same URL with its password"),
                                      ("pro-key", SERVER.url, 0, "Applied #1")):
             self.assertEqual(self.say("/rehearse apply", key, url), code, self.fake.comments[7][-1]["body"])
-            self.assertIn(said, self.fake.comments[7][-1]["body"])
+            self.assertIn(said, self.fake.comments[7][-1]["body"].replace("#<!-- -->", "#"))
             self.assertEqual(db.query("SELECT status FROM %s" % table).rows, [["open" if code else "refunded"]])
 
     def test_a_run_that_was_cut_off_while_the_database_committed(self):

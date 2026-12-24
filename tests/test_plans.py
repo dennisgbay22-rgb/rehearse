@@ -22,16 +22,16 @@ PRO, TEAM, ENTERPRISE = (github.BENEFITS[p] for p in ("pro", "team", "enterprise
 
 class WhatEachPlanHas(unittest.TestCase):
     def test_the_table(self):
-        everything = "budgets postgres undo alerts policies"
-        for plan, has in (("free", ""), (None, ""), ("pro", "budgets postgres"), ("team", everything), ("enterprise", everything), ("public", everything),
-                          ("unverified", everything)):
+        everything = "budgets postgres rules phone undo alerts policies grants escalation advice"
+        for plan, has in (("free", ""), (None, ""), ("pro", "budgets postgres rules phone"), ("team", everything), ("enterprise", everything),
+                          ("public", everything), ("unverified", everything)):
             self.assertEqual([f for f in plans.NEEDS if plans.includes(plan, f)], [f for f in plans.NEEDS if f in has.split()], plan)
 
     def test_a_missing_feature_says_how_to_get_it(self):
         for feature, plan in plans.NEEDS.items():
             text = plans.missing(feature)
             self.assertIn("with the %s plan" % plan.capitalize(), text)
-            self.assertIn(github.CHECKOUT[plan], text)
+            self.assertIn(github.CHECKOUT.get(plan) or github.SITE, text)
             self.assertIn("rehearse key", text)
             self.assertNotIn("rehearse key", plans.missing(feature, on_github=True))
 
@@ -135,7 +135,8 @@ class OnAComputer(unittest.TestCase):
             said = str(self.run_cli("budget", "email=20/day")[0])
             self.assertEqual("then give this step your key in its env: REHEARSE_LICENSE_KEY: ${{ secrets.REHEARSE_LICENSE_KEY }}" in said, not public, said)
         os.environ["GITHUB_API_URL"] = "http://127.0.0.1:9"  # GitHub can't be reached: a key is asked for
-        self.assertIs(plans.public_run(), False)
+        with mock.patch.object(github, "AGAIN", (0,)):
+            self.assertIs(plans.public_run(), False)
         self.assertIsNone(plans.public_run({}))
 
     def test_alerts_come_with_team(self):
@@ -202,7 +203,9 @@ class TheWords(unittest.TestCase):
     def test_the_readme_says_the_same(self):
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
             rows = {m.group(1).strip(): [bool(c.strip()) for c in m.group(2).split("|")[:4]] for m in re.finditer(r"^\| ([^|]+)\|(.+)\|$", f.read(), re.M)}
-        for name, feature in (("Budgets across agents", "budgets"), ("Postgres", "postgres"), ("Undo", "undo"), ("Alerts", "alerts"), ("Approval policies", "policies")):
+        for name, feature in (("Budgets across agents", "budgets"), ("Postgres", "postgres"), ("Undo", "undo"), ("Alerts in Slack", "alerts"), ("Approval policies", "policies"),
+                              ("Alerts on your phone", "phone"), ("Rules", "rules"), ("Escalation, grants", "escalation"), ("Escalation, grants", "grants"),
+                              ("Escalation, grants", "advice")):
             row = next(v for k, v in rows.items() if k.startswith(name))
             self.assertEqual(row, [plans.includes(p, feature) for p in plans.ORDER], name)
 

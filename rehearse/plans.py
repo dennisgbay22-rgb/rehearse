@@ -3,10 +3,15 @@
 Everything it takes to hold an agent's work until a person approves it is free. These come with a paid plan:
 
     budgets    Pro and up    one budget that every agent shares
+    rules      Pro and up    rules about amounts, recipients, tables and rows, and a company's own checks
     postgres   Pro and up    Postgres behind the sql tool
     undo       Team and up   taking back what has happened
+    phone      Pro and up    alerts on a phone
     alerts     Team and up   Slack, Microsoft Teams and webhooks
     policies   Team and up   approval rules, GitHub teams and code owners
+    grants     Team and up   letting an agent do something by itself for a while
+    escalation Team and up   other people may approve once something has waited too long
+    advice     Team and up   a second opinion from an AI of the customer's own
 
 On GitHub the key is the workflow's `license-key`; public repositories have all of these for free. On a computer it's
 the key given to `rehearse key`, or REHEARSE_LICENSE_KEY. It is checked with Polar at most once a day, and trouble in
@@ -24,9 +29,11 @@ import types
 from .core import atomic_write, sha
 
 ORDER = ("free", "pro", "team", "enterprise")
-NEEDS = {"budgets": "pro", "postgres": "pro", "undo": "team", "alerts": "team", "policies": "team"}
+NEEDS = {"budgets": "pro", "postgres": "pro", "undo": "team", "alerts": "team", "policies": "team",
+         "rules": "pro", "phone": "pro", "grants": "team", "escalation": "team", "advice": "team"}
 NAMES = {"budgets": "A budget that every agent shares comes", "postgres": "Postgres comes", "undo": "Undo comes",
-         "alerts": "Alerts come", "policies": "Approval rules come"}
+         "alerts": "Alerts come", "policies": "Approval rules come", "rules": "Rules about what a change does come",
+         "phone": "Alerts on a phone come", "grants": "Grants come", "escalation": "Escalation comes", "advice": "Advice from an AI of your own comes"}
 DAY = 24 * 60 * 60
 _looking = set()
 _lent = []

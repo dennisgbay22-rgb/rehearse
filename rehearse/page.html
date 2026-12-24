@@ -307,6 +307,10 @@ function detailHTML(u) {
     h += '<p class="meta"><code>' + esc(d.tool) + "</code> on " + esc(d.server) + "</p><pre>" + show(d.args) + "</pre>";
   }
   if (d.when) h += '<p class="meta">Only if <code>' + refs(esc(d.when)) + "</code>" + (u.condition ? (u.condition.held ? ": it held." : ": it did not hold.") : ". This is checked with the real values when its turn comes.") + "</p>";
+  if (u.by_rule) h += '<p class="meta">Allowed in advance by "' + esc(u.by_rule) + '".</p>';
+  for (const x of u.rules || []) h += '<p class="meta">' + esc(x) + ".</p>";
+  const said = data.advice && (data.advice.changes || {})[u.n];
+  if (said && isPending(u)) h += '<p class="meta' + (said.say === "fine" ? "" : " warn") + '">Your AI judge says: ' + {fine: "looks fine", look: "look closely", reject: "leave it out"}[said.say] + (said.why ? ". " + esc(said.why) : "") + "</p>";
   for (const x of u.doubts || []) h += '<p class="meta warn">Look closely: ' + esc(x) + ".</p>";
   if (d.accept_status && d.accept_status.length) h += '<p class="meta">Also counts as done if the answer is HTTP ' + esc(d.accept_status.join(" or ")) + ".</p>";
   const users = data.units.filter((x) => x.deps.includes(u.id));
@@ -341,6 +345,11 @@ function problemHTML(u) {
   return h + "</div>";
 }
 
+function remarkable(u) {
+  const said = data.advice && (data.advice.changes || {})[u.n];
+  return (u.doubts || []).length || said && said.say !== "fine" || (u.rules || []).some((x) => !x.includes('" would allow this'));
+}
+
 function itemHTML(u, done) {
   const p = !done && problemFor(u);
   const open = opened.has(u.id) || !!p;
@@ -351,7 +360,7 @@ function itemHTML(u, done) {
     '<span class="light" title="' + esc(LIGHT[shown] || shown) + '" role="img" aria-label="' + esc(LIGHT[shown] || shown) + '"></span>' +
     '<span class="num">' + u.n + "</span>" +
     '<label class="title" for="t-' + u.id + '">' + esc(u.title) + "</label>" +
-    '<span class="kind">' + esc(KIND[u.kind] || u.kind) + "</span>" + uses +
+    '<span class="kind">' + (!done && remarkable(u) ? "<strong>Look closely</strong> · " : "") + esc(KIND[u.kind] || u.kind) + "</span>" + uses +
     '<button class="more" data-more="' + u.id + '" aria-expanded="' + open + '">' + (open ? "Hide" : "Details") + "</button></div>" +
     '<div class="detail"' + (open ? ">" + (done ? "" : problemHTML(u)) + detailHTML(u) : " hidden>") + "</div></li>";
 }
@@ -437,7 +446,10 @@ function partwayHTML() {
 }
 function renderAsks() {
   const asks = (data.requests || []).filter((r) => r.ns.length);
-  $("asks").innerHTML = partwayHTML() + asks.map((r) => {
+  const a = data.advice, ask = '<button class="quiet" id="advise"' + (busy ? " disabled" : "") + ">Ask your AI judge" + (a ? " again" : "") + "</button>";
+  const kinds = (data.kinds || []).length ? '<div class="ask"><p><strong>In short</strong></p><ul>' + data.kinds.slice(0, 12).map((x) => "<li>" + esc(x) + "</li>").join("") + (data.kinds.length > 12 ? "<li>and " + (data.kinds.length - 12) + " more kinds</li>" : "") + "</ul></div>" : "";
+  const judge = data.judge && pending().length ? '<div class="ask"><p><strong>A second opinion.</strong> ' + (a ? esc(a.problem ? "Your AI judge couldn't say anything: " + a.problem : a.summary || "See each change below.") + " It can be wrong, and the agent's own words can sway it. You decide." : "Your AI judge can look through these first. It only advises.") + '</p><div class="row2">' + ask + "</div></div>" : "";
+  $("asks").innerHTML = partwayHTML() + kinds + judge + asks.map((r) => {
     const which = andList(r.ns.map((n) => "#" + n));
     return '<div class="ask"><p><strong>The agent is waiting for ' + esc(which) + " to happen now.</strong> It needs the real result" + (r.ns.length > 1 ? "s" : "") + ' to carry on. Its reason: <span class="why">' + esc(r.reason) + '</span></p><div class="row2"><button class="go" data-ask="' + esc(r.id) + '"' + (busy ? " disabled" : "") + ">Apply " + esc(which) + ' now</button><button class="quiet" data-decline="' + esc(r.id) + '"' + (busy ? " disabled" : "") + ">Not now</button></div></div>";
   }).join("");
@@ -603,7 +615,7 @@ async function doApply() {
     let msg = "", tone = "good";
     if (r.problems) {
       problems = r.problems; fresh = true; checkedSig = ""; tone = "bad";
-      msg = r.problems.budget || edited(r.problems) || "Nothing was applied: something changed since the rehearsal. It is shown above and in the changes marked in red.";
+      msg = r.problems.rules || r.problems.budget || edited(r.problems) || "Nothing was applied: something changed since the rehearsal. It is shown above and in the changes marked in red.";
     } else {
       if (r.applied.length) msg = "Applied " + plural(r.applied.length, "change", "changes") + ".";
       if (r.stopped) {
@@ -631,7 +643,7 @@ async function doAsk(rid) {
   render(true);
   try {
     const rep = await api("/api/apply", {ids: r.units, request: rid, seen, accept: acceptAll ? (problems.drift || []).map((d) => d.key) : [], force: []});
-    if (rep.problems) { problems = rep.problems; fresh = true; checkedSig = ""; note(rep.problems.budget || edited(rep.problems) || "Nothing was applied: something changed since the rehearsal. See below.", "bad"); }
+    if (rep.problems) { problems = rep.problems; fresh = true; checkedSig = ""; note(rep.problems.rules || rep.problems.budget || edited(rep.problems) || "Nothing was applied: something changed since the rehearsal. See below.", "bad"); }
     else if (rep.stopped) note("Stopped at #" + rep.stopped.n + ": " + rep.stopped.error, "bad");
     else note("Done. The agent now has the real result" + (r.units.length > 1 ? "s." : "."), "good");
   } catch (e) { note("Could not apply: " + e.message, "bad"); }
@@ -670,6 +682,14 @@ async function askWhatIf() {
   $("wiout").innerHTML = r.outcome.map((o) => '<li class="item w-' + o.would + '"><span class="light"></span><div><p><strong>#' + o.n + "</strong> " + esc(o.title) + " <strong>" + WOULD[o.would] + "</strong></p>" +
     (o.why ? '<p class="why">' + esc(o.why[0].toUpperCase() + o.why.slice(1)) + ".</p>" : "") + (o.unknown && o.would === "happen" ? '<p class="why">Not known yet: ' + esc(o.unknown.join(", ")) + ".</p>" : "") +
     (o.sent && o.would !== "skip" ? '<details data-of="' + o.id + '"' + (open.has(o.id) ? " open" : "") + "><summary>What it would send</summary>" + sentText(o, o.sent) + "</details>" : "") + "</div></li>").join("");
+}
+
+async function doAdvise() {
+  busy = true; note("Asking your AI judge."); render(true);
+  try { const r = await api("/api/advise", {}); note(r.problem ? "Your AI judge couldn't say anything: " + r.problem : "Your AI judge has looked. Its notes are below.", r.problem ? "bad" : "good"); }
+  catch (e) { note("Could not ask: " + e.message, "bad"); }
+  busy = false;
+  await refresh(true);
 }
 
 async function doUndo(id) {
@@ -726,6 +746,7 @@ document.addEventListener("click", (e) => {
   const t = e.target.closest("button");
   if (!t) return;
   if (t.dataset.undo) { doUndo(t.dataset.undo); return; }
+  if (t.id === "advise") { doAdvise(); return; }
   if (t.id === "undoRound") { doUndo("round"); return; }
   if (t.id === "keepRound") { api("/api/undo", {keep: true}).then(() => { note(""); refresh(true); }, (e) => note("Could not save that: " + e.message, "bad")); return; }
   if (t.dataset.jump) { e.preventDefault(); jumpTo(t.dataset.jump); return; }

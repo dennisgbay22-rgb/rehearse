@@ -19,7 +19,7 @@ def main():
         page = browser.new_page(viewport={"width": 1280, "height": 640}, device_scale_factor=1)
         page.goto("file://" + os.path.join(SRC, "social.html"))
         page.wait_for_timeout(400)
-        page.screenshot(path=os.path.join(OUT, "social.png"))
+        page.screenshot(path=os.path.join(OUT, "social.jpg"), type="jpeg", quality=90)  # small enough for WhatsApp to show
         for name in ("logo-light", "logo-dark"):
             page = browser.new_page(device_scale_factor=2)
             page.goto("file://" + os.path.join(SRC, name + ".html"))

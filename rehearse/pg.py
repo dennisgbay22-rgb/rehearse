@@ -20,6 +20,7 @@ import socket
 import ssl
 import stringprep
 import struct
+import time
 import unicodedata
 import urllib.parse
 
@@ -404,7 +405,15 @@ def signature_hash(certificate):
 
 
 def connect(url, **settings):
-    return Connection(url, **settings).connect()
+    """A connection, signed in. One that breaks before that has done nothing yet, so it is tried again: a hosted database may be
+    moving to another machine."""
+    for wait in (0.3, 1.5, None):
+        try:
+            return Connection(url, **settings).connect()
+        except (PgError, ConnectionResetError, ConnectionAbortedError, ssl.SSLEOFError) as e:
+            if wait is None or isinstance(e, PgError) and e.code != BROKEN:
+                raise
+        time.sleep(wait)
 
 
 def _fields(data):

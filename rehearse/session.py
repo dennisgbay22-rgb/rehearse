@@ -29,12 +29,14 @@ from .applying import Applying, gits_own
 from .bigfiles import BigFiles, about, from_base64, part_of
 from .conditions import ConditionError, otherwise, parse as parse_condition
 from .core import (APPLIED, APPLYING, DISCARDED, KINDS, MASK, MB, PENDING, ROWS_KEEP, SECRET_HEADERS, SECRET_RE,
-                   SKIPPED, STAGED, TOKEN_RE, UNKNOWN, as_text, atomic_write, bases_in, fetch, file_hash, file_title,
+                   SKIPPED, STAGED, TOKEN_RE, UNKNOWN, as_text, atomic_write, bad_address, bases_in, fetch, file_hash, file_title,
                    fill_email, fill_request, fill_secrets, fill_sql_text, lookup, mask_secrets, new_token, ping_review, read_rows,
                    refs_in, SecretError, sha, split_ref, sqlite_authorizer, sqlite_ro, Store,
                    strip_password, substitute, text_in, ToolError)
+from .governing import Governing
 from .mcpclient import MCPClient, UpstreamError, result_value
 from .outside import compare as compare_scans, scan as scan_workspace
+from .rules import RuleError
 from .schema import relax, sample, shape, validate
 from .undoing import Undoing
 from .whatif import WhatIf, lines as whatif_lines
@@ -119,12 +121,12 @@ def _origin(url):
     return (p.scheme.lower(), (p.hostname or "").lower(), p.port)
 
 
-class Session(Applying, Undoing, WhatIf, BigFiles):
+class Session(Applying, Governing, Undoing, WhatIf, BigFiles):
     def __init__(self, home=None, workspace=None, sqlite=None, upstreams=None, upstream_env=None, budget=None,
                  read_tools=(), write_tools=(), http=True, email=True, new=False, session_dir=None, review_port=0,
                  start_review=True, log=None, secret_hosts=None, apply_now=True, watch_outside=True,
                  database=None, plugin_args=None, shared_budget=(), undo_rules=None, apis=(),
-                 max_file=None):
+                 max_file=None, agent=None):
         self.max_file = int(max_file * MB) if max_file else self.max_file
         self.apis, self._doubted, self._shapes = Apis(apis), set(), {}
         if undo_rules:
@@ -187,6 +189,8 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
                 if workflow_run():
                     self.state["run"] = workflow_run()
                 self.save()
+        if agent:
+            self.state["agent"] = agent
         self.root = self.state["workspace"]
         self.sqlite = self.state["sqlite"]
         self.database = self.state.get("database")
@@ -206,10 +210,10 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
             self._publish()
             updates.start(self.home)  # in the background, at most once a day
         self.alerts = None
-        if start_review:
+        if start_review and not workflow_run():  # on GitHub, the step that publishes says what is waiting, with a link to it
             self.alerts = alerts.start(where="%s on %s" % (os.path.basename(self.root) or self.root, platform.node()),
                                        link=getattr(plugin_args, "public_url", None), waiting=self._waiting,
-                                       plan=self.tier, log=self.log)
+                                       plan=self.tier, log=self.log, escalate=self._steps)
         plugins.started(self, plugin_args)
         events.emit("session.started", session=self.state["session"], workspace=self.root,
                     database=self.sqlite or self.database, version=__version__,
@@ -569,7 +573,7 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
                     spec["name"] = exposed
                     original = t.get("inputSchema") or {"type": "object", "properties": {}}
                     entry = {"server": name, "spec": spec, "upstream_name": t["name"], "schema": original,
-                             "output": shape(t.get("outputSchema"))}
+                             "output": shape(t.get("outputSchema")), "said": t}
                     relaxed = relax(original)
                     if not self._is_read_tool(entry):
                         relaxed = dict(relaxed, properties=dict(relaxed.get("properties") or {},
@@ -577,6 +581,7 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
                                                                                "description": CONDITION_HELP}))
                     spec["inputSchema"] = relaxed
                     self.upstream_tools[exposed] = entry
+            plugins.filter_tools(self.home, self.upstream_tools, self.log)
         return self.upstreams
 
     not_for_others = ()  # more settings that aren't handed on
@@ -713,8 +718,10 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
             except ToolError as e:
                 return {"content": [{"type": "text", "text": str(e)}], "isError": True}
         with self.lock:
-            before = {u["id"]: u["updated"] for u in self.units.values()} if events.listening() else None
+            before = {u["id"]: u["updated"] for u in self.units.values()}
+            told = []
             try:
+                governance = self._calling()
                 if name in {t["name"] for t in self.builtin_specs()}:
                     out = getattr(self, "tool_" + name)(**(args or {}))
                 else:
@@ -722,15 +729,19 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
                     if name not in self.upstream_tools:
                         raise ToolError("unknown tool: %s" % name)
                     out = self._proxy(name, args or {})
+                told = self._staged(before, governance)
+            except RuleError as e:  # rules that can't be read must never pass for no rules
+                return {"content": [{"type": "text", "text": "Rehearse's rules can't be used, so nothing goes on until the user "
+                                                             "has fixed them: %s" % e}], "isError": True}
             except TypeError as e:
                 return {"content": [{"type": "text", "text": "bad arguments for %s: %s" % (name, e)}], "isError": True}
             except (ToolError, UpstreamError) as e:
                 return {"content": [{"type": "text", "text": str(e)}], "isError": True}
-            if before is not None:
+            if events.listening():
                 self._notice_staged(before, name)
             if isinstance(out, str):
-                return {"content": [{"type": "text", "text": out}]}
-            return out
+                return {"content": [{"type": "text", "text": "\n".join(told) or out}]}
+            return dict(out, content=list(out.get("content") or []) + [{"type": "text", "text": x} for x in told]) if told else out
 
     def _waiting(self):
         with self.lock:
@@ -1045,9 +1056,12 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
         conn = sqlite3.connect(self._shadow(), isolation_level=None, timeout=10)
         conn.set_authorizer(sqlite_authorizer)
         try:
+            conn.execute("BEGIN")
             cur = conn.execute(sql, params)
             cols, rows, digest, n = read_rows(cur)  # INSERT ... RETURNING gives rows back
             rowcount, lastrowid = cur.rowcount, cur.lastrowid
+            self._may_stage_sql(sql, rowcount)
+            conn.execute("COMMIT")
         except (sqlite3.DatabaseError, sqlite3.ProgrammingError, ValueError, OverflowError) as e:
             raise ToolError("SQL error: %s" % e)
         finally:
@@ -1149,6 +1163,9 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
                "body": body}
         self._check_refs(req)
         req = fill_request(req, self.resolver())[0]
+        why = bad_address(req["url"])
+        if why:
+            raise ToolError("The address can't be used: %s." % why)
         if self._points_at_review(req["url"]):
             raise ToolError("Rehearse's own review page cannot be reached from here.")
         if method in SAFE_METHODS:
@@ -1157,6 +1174,7 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
             pending = self._pending_bases(req)
             if pending:
                 return self._stage_answer(pending)
+            self._may_read("web", req)
             sent = self._send_form(req)
             try:
                 status, rh, text, parsed = fetch(method, sent["url"], sent["headers"], sent["body"], stay=bool(sent.get("stay")))
@@ -1284,6 +1302,7 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
             pending = self._pending_bases(args)
             if pending:
                 return self._stage_answer(pending)
+            self._may_read("tool", {"server": entry["server"], "tool": entry["upstream_name"], "args": args})
             res = self.ask(entry["server"], entry["upstream_name"], args)
             if not res.get("isError"):
                 self._record_read({"source": "tool", "server": entry["server"], "tool": entry["upstream_name"],
@@ -1399,12 +1418,17 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
                         ok, val = resolve(r)
                         if ok:
                             resolved[r] = as_text(val)
+            ruled, (noted, kinds) = self.rule_lines(), self.standing_out()
+            for item in out:
+                item["rules"], item["by_rule"] = ruled.get(item["n"], []), self.units[item["id"]].get("by_rule")
+                item["doubts"] += noted.get(item["n"], []) if item["status"] in PENDING else []
             requests = [dict(r, ns=[self.units[i]["n"] for i in r["units"] if i in self.units])
                         for r in self.state.get("requests", []) if r["status"] == "waiting"]
             return {"session": self.state["session"], "workspace": self.root, "database": self.sqlite or self.database,
                     "upstreams": sorted(self.upstream_cmds), "budget": budget, "units": out, "refs": refs,
                     "resolved": resolved, "requests": requests, "version": __version__,
                     "across": self._across_line(), "partway": self.partway(), "whatif": self.fields_used(),
+                    "kinds": kinds if len(out) > 9 else [], "advice": self.advice_now(), "judge": self._has_judge(),
                     "undo_needs": None if plans.includes(self.tier(wait=False), "undo") else plans.offer("undo"),
                     "update": updates.notice(self.home)}
 

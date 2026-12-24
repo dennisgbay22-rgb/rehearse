@@ -15,7 +15,7 @@ import importlib.util
 import os
 import sys
 
-from . import events
+from . import core, events
 
 ENTERPRISE = "rehearse_enterprise"
 POSTGRES = ("postgres", "postgresql")  # the URLs that the built-in client takes
@@ -30,6 +30,7 @@ class Api:
         self.session_hooks = []    # fn(session, args): a session has started (args: the command's, or None)
         self.databases = {}        # URL scheme -> factory(session, url): a database the sql tool can use
         self.review_guards = []    # fn(session, args) -> guard or None: who may open the review page
+        self.tool_filters = []     # fn(home, tools, log): take out of tools what the agent isn't offered
         self.commands = {}         # name -> (help, setup(parser), run(args)): extra rehearse commands
         self.listen = events.listen
 
@@ -47,6 +48,14 @@ class Api:
 
     def review_guard(self, fn):
         self.review_guards.append(fn)
+        return fn
+
+    def tool_filter(self, fn):
+        self.tool_filters.append(fn)
+        return fn
+
+    def secret_source(self, fn):
+        core.secret_sources.append(fn)
         return fn
 
     def command(self, name, help, setup, run):
@@ -102,6 +111,7 @@ def reset():
     """Forget the loaded plugins (for tests)."""
     global _api
     _api = None
+    core.secret_sources.clear()
 
 
 def database_factory(url):
@@ -121,6 +131,11 @@ def review_guard(session, args):
         if guard is not None:
             return guard
     return None
+
+
+def filter_tools(home, tools, log):
+    for fn in load().tool_filters:
+        fn(home, tools, log)
 
 
 def started(session, args):

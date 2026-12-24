@@ -234,6 +234,7 @@ class RehearseCase(unittest.TestCase):
             "REHEARSE_SMTP_SECURITY": "none", "REHEARSE_SMTP_FROM": "Agent <agent@example.com>",
             "FAKE_UPSTREAM_LOG": self.uplog, "FAKE_UPSTREAM_STATE": os.path.join(self.tmp, "upstream.json")})
         self.env.pop("REHEARSE_EMAIL_DIR", None)
+        self.env.pop("GITHUB_RUN_ID", None)  # the run of these tests isn't the run in them
         self.env.pop("PYTHONUNBUFFERED", None)  # behave as agent apps and CI do
         self.env.update(self.more_env())
         self.client = None

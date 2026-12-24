@@ -188,6 +188,17 @@ class WithAnAgent(RehearseCase):
         self.assertEqual(len(self.hooks.got), 3)
 
 
+    def test_in_a_run_on_github_only_the_step_that_publishes_tells(self):
+        """The agent's own Rehearse has no review page there that anyone could open."""
+        self.stop()
+        self.env.update(GITHUB_RUN_ID="1", GITHUB_RUN_ATTEMPT="1", GITHUB_JOB="agent")
+        self.start()
+        self.ok("write_file", path="a.txt", content="x\n")
+        self.stop()
+        time.sleep(0.5)
+        self.assertEqual(self.hooks.got, [])
+
+
 class OnGitHub(GitHubFlow):
     def setUp(self):
         super().setUp()

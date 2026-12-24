@@ -13,6 +13,8 @@ Everything that the plans promise was checked again on the released version, ins
   release once a day. `REHEARSE_UPDATE_CHECK=1` turns that back on.
 - **Alerts on GitHub.** On a private repository, the step that publishes needs your licence key to say that changes are waiting. It
   says so now, where it told people with a Team plan to start a trial. The README shows how to set it up.
+- **A Python file at the top of your repository can't get in the Action's way.** With a `platform.py` or a `types.py` there, for
+  example, publishing failed, because Python took it for its own.
 - **Alerts in Slack** have a link to the pull request instead of a button. Slack put a warning beside the button when someone pressed
   it. A long list of what changed says how many more there are at its end, so that it always fits in a message.
 - **A key that isn't valid any more** is most often one from before a change of plan. The message says where to find the new one, where

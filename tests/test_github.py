@@ -676,6 +676,9 @@ class GitHubFlow(unittest.TestCase):
             self.assertIn(name, code)  # nobody sets something that nothing reads
             settings[name] = "" if "${{" in inputs[i] else inputs[i].strip('"')
         script = "\n".join(line[8:] for line in text.split("      run: |\n")[1].split("\n"))
+        for name in ("platform", "json", "rehearse"):  # what a customer's repository can have at its top
+            with open(os.path.join(self.tmp, name + ".py"), "w", encoding="utf-8") as f:
+                f.write("raise SystemExit('this is not the one that Rehearse needs')\n")
         c = self.fake.user_comment(7, "alice", "/rehearse apply")
         ws = os.path.join(self.tmp, "action")
         ev = {"action": "created", "issue": {"number": 7, "pull_request": {"url": "x"}}, "comment": c, "sender": {"login": "alice", "type": "User"}}

@@ -61,4 +61,5 @@ runs:
         PY=python3; command -v python3 >/dev/null 2>&1 || PY=python
         SEP=":"; case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) SEP=";";; esac
         export PYTHONPATH="$ACTION_PATH${REHEARSE_ENTERPRISE_PATH:+$SEP$REHEARSE_ENTERPRISE_PATH}"
-        "$PY" -m rehearse github "$REHEARSE_MODE"
+        # `-m rehearse` would look in your repository first, and take a platform.py or a json.py there for Python's own
+        "$PY" -c 'import sys; sys.path[:] = [p for p in sys.path if p]; from rehearse.cli import main; sys.exit(main())' github "$REHEARSE_MODE"

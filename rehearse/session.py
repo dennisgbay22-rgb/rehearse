@@ -206,7 +206,7 @@ class Session(Applying, Undoing, WhatIf, BigFiles):
             self._publish()
             updates.start(self.home)  # in the background, at most once a day
         self.alerts = None
-        if start_review:
+        if start_review and not workflow_run():  # on GitHub, the step that publishes says what is waiting, with a link to it
             self.alerts = alerts.start(where="%s on %s" % (os.path.basename(self.root) or self.root, platform.node()),
                                        link=getattr(plugin_args, "public_url", None), waiting=self._waiting,
                                        plan=self.tier, log=self.log)

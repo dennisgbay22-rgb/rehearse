@@ -67,7 +67,8 @@
    "conflict": null,
    "http_status": 201,
    "reference": null,
-   "applied_at": 1798103170.0202734
+   "applied_at": 1798103170.0202734,
+   "by_rule": "Trial: small refunds"
   },
   "u3": {
    "id": "u3",
@@ -118,7 +119,7 @@
    "n": 5,
    "kind": "web",
    "title": "POST http://127.0.0.1:8799/trial/notes",
-   "status": "staged",
+   "status": "applying",
    "payload": {
     "method": "POST",
     "url": "http://127.0.0.1:8799/trial/notes",
@@ -133,7 +134,8 @@
    "result": null,
    "error": null,
    "created": 1798102434.468939,
-   "updated": 1798102434.468939
+   "updated": 1798102434.468939,
+   "conflict": null
   },
   "u6": {
    "id": "u6",
@@ -192,5 +194,5 @@
  "run": "51549820072.1.agent",
  "requests": [],
  "sealed": "8c019e75415937c8208b513aa97298e0",
- "round": 1798103170.0202816
+ "round": 1798103175.0612907
 }

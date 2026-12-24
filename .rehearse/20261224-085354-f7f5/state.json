@@ -141,7 +141,8 @@
    "conflict": null,
    "http_status": 201,
    "reference": null,
-   "applied_at": 1798103176.1060643
+   "applied_at": 1798103176.1060643,
+   "by_rule": "Trial: notes"
   },
   "u6": {
    "id": "u6",
@@ -199,6 +200,5 @@
  },
  "run": "51549820072.1.agent",
  "requests": [],
- "sealed": "8c019e75415937c8208b513aa97298e0",
- "round": 1798103176.106072
+ "sealed": "8c019e75415937c8208b513aa97298e0"
 }

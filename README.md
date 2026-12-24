@@ -86,8 +86,8 @@ get. Rehearse looks for a newer release at most once a day (one request to GitHu
 review page and in the terminal. It never installs anything itself. `REHEARSE_NO_UPDATE_CHECK=1` turns the look
 off; it's off on CI, and with a signed Enterprise licence.
 
-No Python handy? [The live demo](https://dennisgbay22-rgb.github.io/rehearse/demo.html) runs the same review page in
-your browser.
+No Python handy? [The live demo](https://dennisgbay22-rgb.github.io/rehearse/demo.html) runs Rehearse itself in
+your browser, on what a real AI agent asked for in a made-up shop.
 
 ## Use it with your agent
 

@@ -75,7 +75,7 @@
    "n": 3,
    "kind": "web",
    "title": "POST http://127.0.0.1:8799/trial/refunds",
-   "status": "applying",
+   "status": "applied",
    "payload": {
     "method": "POST",
     "url": "http://127.0.0.1:8799/trial/refunds",
@@ -87,11 +87,17 @@
     "when": null
    },
    "token": "rh-gl54rwoe",
-   "result": null,
+   "result": {
+    "id": "re_1",
+    "amount": 20
+   },
    "error": null,
    "created": 1798102434.4668264,
    "updated": 1798102434.4668264,
-   "conflict": null
+   "conflict": null,
+   "http_status": 201,
+   "reference": null,
+   "applied_at": 1798103536.3157718
   },
   "u4": {
    "id": "u4",
@@ -202,5 +208,5 @@
  "run": "51549820072.1.agent",
  "requests": [],
  "sealed": "8c019e75415937c8208b513aa97298e0",
- "round": 1798103535.2727504
+ "round": 1798103536.3157876
 }

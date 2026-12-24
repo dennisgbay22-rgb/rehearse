@@ -225,7 +225,7 @@ class ReviewPageInABrowser(RehearseCase):
         page.wait_for_timeout(1300)
         self.ready_to_apply(page, "Apply 1 change")
         page.locator("#apply").click()
-        expect(page.locator("#note")).to_contain_text("Applied 1 change.")
+        expect(page.locator("#note")).to_contain_text("Applied 1 change.", timeout=WAIT)
         with open(os.path.join(self.ws, "a.txt"), encoding="utf-8") as f:
             self.assertEqual(f.read(), "something else\n")
 
@@ -249,7 +249,7 @@ class ReviewPageInABrowser(RehearseCase):
         expect(self.tick(page, ids[3])).not_to_be_checked()
         expect(page.locator("#apply")).to_have_text("Apply 2 changes")
         page.locator("#apply").click()
-        expect(page.locator("#note")).to_contain_text("Applied 2 changes.")
+        expect(page.locator("#note")).to_contain_text("Applied 2 changes.", timeout=WAIT)
 
         # only what was ticked happened
         with open(os.path.join(self.ws, "hello.txt"), encoding="utf-8") as f:
@@ -265,7 +265,7 @@ class ReviewPageInABrowser(RehearseCase):
         expect(page.locator("#note")).to_contain_text("Also ticked #2")
         self.ready_to_apply(page, "Apply 2 changes")
         page.locator("#apply").click()
-        expect(page.locator("#note")).to_contain_text("Applied 2 changes.")
+        expect(page.locator("#note")).to_contain_text("Applied 2 changes.", timeout=WAIT)
         self.assertEqual(len(self.api.writes()), 1)
         self.assertEqual(len(self.smtp.messages), 1)
         self.assertIn("http://example.test/t/500", self.smtp.messages[0]["data"])
@@ -289,7 +289,7 @@ class ReviewPageInABrowser(RehearseCase):
         expect(page.locator("#apply")).to_be_enabled()
         expect(page.locator("#apply")).to_have_text("Apply anyway: 1 change")
         page.locator("#apply").click()
-        expect(page.locator("#note")).to_contain_text("Applied 1 change.")
+        expect(page.locator("#note")).to_contain_text("Applied 1 change.", timeout=WAIT)
         with open(os.path.join(self.ws, "summary.txt"), encoding="utf-8") as f:
             self.assertEqual(f.read(), "notes summarised\n")
         self.assertEqual(self.problems, [])

@@ -44,6 +44,7 @@ class FakeGitHub:
         self.next_id = 100
         self.me = "github-actions[bot]"  # the account behind the run's token
         self.editors = {}  # who edited which comment last, by its node id
+        self.trouble = []  # its own problems: [method, address, "before" or "after" it did what it was asked, how many times]
         self.lock = threading.Lock()
         fake = self
 
@@ -51,8 +52,18 @@ class FakeGitHub:
             def log_message(self, *a):
                 pass
 
+            def _trouble(self, when):
+                for t in fake.trouble:
+                    if t[0] == self.command and re.search(t[1], self.path) and t[2] == when and t[3]:
+                        t[3] -= 1
+                        self._send(502, "<html>Unicorn!</html>")
+                        return True
+                return False
+
             def _send(self, code, obj=None):
-                data = json.dumps(obj if obj is not None else {}).encode()
+                if code < 300 and self._trouble("after"):
+                    return
+                data = obj.encode() if isinstance(obj, str) else json.dumps(obj if obj is not None else {}).encode()
                 self.send_response(code)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
@@ -64,6 +75,8 @@ class FakeGitHub:
                 return json.loads(raw or b"{}")
 
             def do_GET(self):
+                if self._trouble("before"):
+                    return None
                 u = urllib.parse.urlsplit(self.path)
                 q = urllib.parse.parse_qs(u.query)
                 p = u.path.split("/")
@@ -101,6 +114,8 @@ class FakeGitHub:
                 u = urllib.parse.urlsplit(self.path)
                 p = u.path.split("/")
                 body = self._body()
+                if self._trouble("before"):
+                    return None
                 if p[4:5] == ["issues"] and len(body.get("body") or "") > 65536:
                     return self._send(422, {"message": "Validation Failed: body is too long (maximum is 65536 characters)"})
                 with fake.lock:
@@ -139,6 +154,8 @@ class FakeGitHub:
             def do_PATCH(self):
                 p = urllib.parse.urlsplit(self.path).path.split("/")
                 body = self._body()
+                if self._trouble("before"):
+                    return None
                 if len(body.get("body") or "") > 65536:
                     return self._send(422, {"message": "Validation Failed: body is too long (maximum is 65536 characters)"})
                 with fake.lock:
@@ -508,6 +525,73 @@ class GitHubFlow(unittest.TestCase):
         self.assertEqual(self.tickets(), 0)
         self.assertEqual(self.apply_with("new", REHEARSE_LICENSE_KEY="new-key"), 0, self.fake.comments[7][-1]["body"])
         self.assertEqual(self.tickets(), 1)
+
+    def test_github_has_a_problem_for_a_moment(self):
+        """It happens every week. Nothing is done twice, and nothing gets lost."""
+        self.addCleanup(setattr, github, "AGAIN", github.AGAIN)
+        github.AGAIN = (0, 0, 0)
+        self.fake.trouble = [["PATCH", "comments", "before", 2], ["PATCH", "comments", "after", 1], ["GET", "pulls", "before", 3], ["GET", "comments", "after", 2],
+                             ["GET", "permission", "before", 1], ["POST", "statuses", "after", 1], ["POST", "reactions", "before", 2],
+                             ["POST", "issues/7/comments", "after", 3]]  # each of these answers got lost, and the comment is there
+        self.publish()
+        self.fake.trouble[-1][3] = 1
+        self.assertEqual(self.comment_event("alice", "/rehearse apply"), 0, self.fake.comments[7][-1]["body"])
+        self.assertEqual([t[3] for t in self.fake.trouble], [0] * 8)
+        self.assertIn("### Rehearse: done", self.fake.changeset_comment()["body"])
+        bodies = [c["body"] for c in self.fake.comments[7]]
+        self.assertEqual((len(bodies), len(set(bodies))), (3, 3))  # the changeset, alice's comment and one reply
+        self.assertEqual((self.tickets(), len(self.smtp.messages)), (1, 1))
+
+    def test_the_list_cannot_be_written_after_it_happened(self):
+        """What happened has to be said all the same, and the list can be written later."""
+        self.addCleanup(setattr, github, "AGAIN", github.AGAIN)
+        github.AGAIN = (0, 0, 0)
+        self.publish()
+        self.fake.trouble = [["PATCH", "comments", "before", 100]]
+        self.assertEqual(self.comment_event("alice", "/rehearse apply"), 0)
+        said = self.fake.comments[7][-1]["body"]
+        self.assertRegex(said, r"✅ Applied #1, [\s\S]*The list above isn't up to date: GitHub didn't take it \(PATCH .*: HTTP 502\)")
+        self.assertNotIn("Unicorn", said)
+        self.assertEqual(self.comment_event("alice", "/rehearse undo 1"), 1)  # not while the list shows something else than what there is
+        self.assertIn("comment `/rehearse check` to see where things are", self.fake.comments[7][-1]["body"])
+        self.fake.trouble = []
+        self.assertIn("- [x] **#1 ", self.fake.changeset_comment()["body"])
+        self.assertEqual(self.comment_event("alice", "/rehearse check"), 0)
+        self.assertIn("### Rehearse: done", self.fake.changeset_comment()["body"])
+        self.assertEqual(self.tickets(), 1)
+
+    def test_github_is_down(self):
+        self.addCleanup(setattr, github, "AGAIN", github.AGAIN)
+        github.AGAIN = (0, 0, 0)
+        self.publish()
+        self.fake.trouble = [["GET", "permission", "before", 100]]
+        self.assertEqual(self.comment_event("alice", "/rehearse apply"), 1)
+        said = self.fake.comments[7][-1]["body"]
+        self.assertRegex(said, r"This run stopped: GET .*/permission: HTTP 502\. That is a problem on GitHub's side\.")  # and not "you may not"
+        self.assertEqual(self.api.writes(), [])
+        self.fake.trouble = [[m, ".", "before", 100] for m in ("GET", "POST", "PATCH")]
+        self.assertEqual(self.comment_event("alice", "/rehearse apply"), 1)
+        self.assertEqual(self.api.writes(), [])
+
+    def test_git_loses_its_connection(self):
+        self.addCleanup(setattr, github, "AGAIN", github.AGAIN)
+        github.AGAIN = (0, 0, 0)
+        self.publish()
+        real, broken = subprocess.run, {"fetch": 1, "push": 3}
+
+        def run(cmd, **kw):
+            verb = next((x for x in cmd if x in broken), None)
+            r = real(cmd, **kw)  # the push gets there, and its answer doesn't come back
+            if verb and broken[verb]:
+                broken[verb] -= 1
+                return types.SimpleNamespace(returncode=128, stdout=b"", stderr=b"fatal: unable to access 'https://github.com/acme/shop/': "
+                                                                                b"The requested URL returned error: 502")
+            return r
+        with mock.patch.object(github.subprocess, "run", run):
+            self.assertEqual(self.comment_event("alice", "/rehearse apply"), 0, self.fake.comments[7][-1]["body"])
+        self.assertEqual(broken, {"fetch": 0, "push": 0})
+        self.assertEqual((self.tickets(), len(self.smtp.messages)), (1, 1))
+        self.assertIn('"status": "applied"', self.branch_file(".rehearse/%s/state.json" % github.read_marker(self.fake.changeset_comment()["body"])["sid"]))
 
     def apply_with(self, name, **settings):
         """Alice comments /rehearse apply, in a run with these settings. Returns the run's exit code."""

@@ -90,6 +90,11 @@ class OnPullRequests(GitHubFlow):
         self.publish()
         self.assertEqual(self.with_token("pat", "/rehearse apply"), 1)  # the run's own token can't see teams
         self.assertIn("Give the Rehearse step an `org-token`", self.said())
+        self.addCleanup(setattr, github, "AGAIN", github.AGAIN)
+        github.AGAIN = (0,)
+        self.fake.trouble = [["GET", "/orgs/", "before", 2]]  # GitHub's own trouble is no reason to doubt the token
+        self.assertEqual(self.comment_event("pat", "/rehearse apply"), 1)
+        self.assertIn("That is a problem on GitHub's side", self.said())
         self.assertEqual(self.api.writes(), [])
         self.assertEqual(self.with_token("ALICE", "/rehearse apply"), 0, self.said())  # named people don't need it
 

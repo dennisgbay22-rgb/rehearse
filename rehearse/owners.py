@@ -74,7 +74,9 @@ class People:
         try:
             self.gh.token = self.org_token or saved
             return self.gh.request("GET", path, ok404=True)
-        except Exception as e:  # noqa: BLE001 - refused, or unreachable: either way it isn't known
+        except Exception as e:  # noqa: BLE001 - refused, or not an answer: either way it isn't known
+            if getattr(e, "passes", False):  # GitHub has a problem, and the token is not to blame for it
+                raise
             raise CantSee(str(e))
         finally:
             self.gh.token = saved

@@ -135,7 +135,8 @@ class OnAComputer(unittest.TestCase):
             said = str(self.run_cli("budget", "email=20/day")[0])
             self.assertEqual("then give this step your key in its env: REHEARSE_LICENSE_KEY: ${{ secrets.REHEARSE_LICENSE_KEY }}" in said, not public, said)
         os.environ["GITHUB_API_URL"] = "http://127.0.0.1:9"  # GitHub can't be reached: a key is asked for
-        self.assertIs(plans.public_run(), False)
+        with mock.patch.object(github, "AGAIN", (0,)):
+            self.assertIs(plans.public_run(), False)
         self.assertIsNone(plans.public_run({}))
 
     def test_alerts_come_with_team(self):

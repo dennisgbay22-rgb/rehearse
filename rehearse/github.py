@@ -30,6 +30,7 @@ import base64
 import copy
 import email.utils
 import html
+import http.client
 import importlib
 import json
 import os
@@ -78,10 +79,20 @@ WIDTHS = (90, 40, 20)  # how much of each title the list shows: less in a long o
 MAX_PAGE = 250000  # GitHub shows a Markdown file up to about twice this size
 GITHUB_MAX = 95 * 1048576  # GitHub refuses files over 100 MB
 LOOK_AGAIN = 5  # seconds between two looks while another run is working on the same changeset
+AGAIN = (1, 4, 10)  # seconds to wait before asking GitHub again, when it has a problem of its own
+GIT_HICCUP = re.compile(  # what Git says then
+    r"returned error: (?:429|5\d\d)|HTTP (?:429|5\d\d)|Internal Server Error|Could not resolve (?:host|proxy)|Failed to connect|"
+    r"Connection (?:timed out|reset|refused)|Operation timed out|early EOF|hung up unexpectedly|unexpected disconnect|RPC failed|"
+    r"Empty reply|SSL_\w+|gnutls_handshake", re.I)
 
 
 class GitHubError(Exception):
     pass
+
+
+class Unwell(GitHubError):
+    """GitHub had a problem of its own, several times in a row. It may have done what it was asked all the same."""
+    passes = True
 
 
 class Refusal(Exception):
@@ -102,7 +113,19 @@ class GitHub:
         self.api = (api or "https://api.github.com").rstrip("/")
         self.graphql = graphql or re.sub(r"/v3$", "", self.api) + "/graphql"
 
-    def request(self, method, path, body=None, ok404=False):
+    def request(self, method, path, body=None, ok404=False, again=None):
+        """GitHub's answer. When GitHub has a problem of its own, the same is asked again a few times, if doing it twice does no
+        harm: by default everything but a POST."""
+        again = method != "POST" if again is None else again
+        for wait in AGAIN + (None,):
+            try:
+                return self._request(method, path, body, ok404)
+            except Unwell:
+                if wait is None or not again:
+                    raise
+            time.sleep(wait)
+
+    def _request(self, method, path, body, ok404):
         url = path if "://" in path else self.api + path
         headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
                    "User-Agent": "rehearse/" + __version__, "Content-Type": "application/json"}
@@ -117,8 +140,11 @@ class GitHub:
         except urllib.error.HTTPError as e:
             if ok404 and e.code == 404:
                 return None
-            raise GitHubError("%s %s: HTTP %d %s" % (method, path.split("?")[0], e.code,
-                                                     e.read()[:300].decode("utf-8", "replace")))
+            said = e.read()[:300].decode("utf-8", "replace").strip()
+            raise (Unwell if e.code in (429, 500, 502, 503, 504) else GitHubError)("%s %s: HTTP %d%s" % (
+                method, path.split("?")[0], e.code, " " + said if said and not said.startswith("<") else ""))  # not a web page
+        except (OSError, http.client.HTTPException) as e:
+            raise Unwell("%s %s: no answer (%s)" % (method, path.split("?")[0], getattr(e, "reason", e) or type(e).__name__))
 
     def now(self):
         """The time by GitHub's clock, which is the one that dates comments and reviews."""
@@ -143,7 +169,17 @@ class GitHub:
             page += 1
 
     def comment(self, n, body):
-        return self.request("POST", self.r("/issues/%d/comments" % n), {"body": body})
+        since = self.now()
+        for wait in AGAIN + (None,):
+            try:
+                return self.request("POST", self.r("/issues/%d/comments" % n), {"body": body})
+            except Unwell:
+                if wait is None:
+                    raise
+            time.sleep(wait)
+            there = [c for c in self.comments(n) if (c.get("body") or "").strip() == body.strip() and (c.get("created_at") or "") >= since]
+            if there:  # it had been posted, and only the answer got lost
+                return there[-1]
 
     def get(self, comment_id):
         return self.request("GET", self.r("/issues/comments/%d" % comment_id))
@@ -154,7 +190,7 @@ class GitHub:
             return True
         try:
             found = self.request("POST", self.graphql, {"variables": {"id": comment.get("node_id")}, "query": (
-                "query($id: ID!) { node(id: $id) { ... on IssueComment { lastEditedAt editor { login } } } }")})
+                "query($id: ID!) { node(id: $id) { ... on IssueComment { lastEditedAt editor { login } } } }")}, again=True)
             node = found["data"]["node"]
             return not node["lastEditedAt"] or node["editor"]["login"] == comment["user"]["login"]
         except (GitHubError, KeyError, TypeError):
@@ -165,7 +201,7 @@ class GitHub:
 
     def react(self, comment_id, content):
         try:
-            made = self.request("POST", self.r("/issues/comments/%d/reactions" % comment_id), {"content": content})
+            made = self.request("POST", self.r("/issues/comments/%d/reactions" % comment_id), {"content": content}, again=True)
             self.me = self.me or ((made or {}).get("user") or {}).get("login")
         except GitHubError:
             pass
@@ -188,15 +224,12 @@ class GitHub:
         if url:
             body["target_url"] = url
         try:
-            self.request("POST", self.r("/statuses/%s" % sha_), body)
+            self.request("POST", self.r("/statuses/%s" % sha_), body, again=True)
         except GitHubError:
             pass
 
     def can_write(self, user):
-        try:
-            p = self.request("GET", self.r("/collaborators/%s/permission" % urllib.parse.quote(user)))
-        except GitHubError:
-            return False
+        p = self.request("GET", self.r("/collaborators/%s/permission" % urllib.parse.quote(user)), ok404=True) or {}
         return p.get("permission") in ("admin", "write") or p.get("role_name") in ("admin", "maintain", "write")
 
 
@@ -259,13 +292,18 @@ def _git(ctx, *args, check=True, input=None):
     if ctx.token and ctx.remote.startswith("http"):
         auth = base64.b64encode(("x-access-token:" + ctx.token).encode("utf-8")).decode("ascii")
         cmd += ["-c", "http.%s/.extraheader=AUTHORIZATION: basic %s" % (ctx.server, auth)]
-    # bytes in, not text: on Windows, Python would turn every \n on the way into \r\n
-    r = subprocess.run(cmd + list(args), cwd=ctx.root, capture_output=True,
-                       input=None if input is None else input.encode("utf-8"))
-    r.stdout, r.stderr = (x.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
-                          for x in (r.stdout, r.stderr))
+    for wait in (AGAIN if args[0] in ("fetch", "push", "ls-remote") else ()) + (None,):
+        # bytes in, not text: on Windows, Python would turn every \n on the way into \r\n
+        r = subprocess.run(cmd + list(args), cwd=ctx.root, capture_output=True,
+                           input=None if input is None else input.encode("utf-8"))
+        r.stdout, r.stderr = (x.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+                              for x in (r.stdout, r.stderr))
+        hiccup = r.returncode != 0 and GIT_HICCUP.search(r.stderr)
+        if wait is None or not hiccup:
+            break
+        time.sleep(wait)
     if check and r.returncode != 0:
-        raise GitHubError("git %s failed: %s" % (args[0], (r.stderr or r.stdout).strip()[-400:]))
+        raise (Unwell if hiccup else GitHubError)("git %s failed: %s" % (args[0], (r.stderr or r.stdout).strip()[-400:]))
     return r
 
 
@@ -1697,8 +1735,8 @@ def command(ctx, n, cmd, actor, comment_id):
     if comment_id:
         ctx.gh.react(comment_id, "eyes")
     who = {"type": "person", "name": actor or "a merge", "via": "github", "pull_request": n}
-    events.emit("github.command", repository=ctx.repo, pull_request=n, command=verb, actor=who)
     try:
+        events.emit("github.command", repository=ctx.repo, pull_request=n, command=verb, actor=who)
         with events.acting(who):
             for last in (False, False, True):
                 try:
@@ -1716,7 +1754,8 @@ def command(ctx, n, cmd, actor, comment_id):
         return 1
     except GitHubError as e:
         ctx.say(str(e))
-        return _stopped(ctx, n, str(e), comment_id)
+        return _stopped(ctx, n, str(e) + (". That is a problem on GitHub's side. What had happened by then is on record in the branch: comment "
+                                          "`/rehearse check` to see where things are." if isinstance(e, Unwell) else ""), comment_id)
     except Refusal as e:
         events.emit("github.refused", repository=ctx.repo, pull_request=n, command=verb, reason=str(e)[:300],
                     actor=who)
@@ -1859,6 +1898,15 @@ def _command(ctx, n, cmd, actor, comment_id):
         """Write the comment again, with its boxes as they are at this moment."""
         boxes = ticks(ctx.gh.get(comment["id"])["body"])
         return ctx.gh.edit(comment["id"], compose(session, {k: boxes.get(k, False) for k in pending}, dict(more, marker=marker)))
+
+    def show_what_happened(**more):
+        """The same, once something has happened. What did has to be said even when GitHub won't take the comment."""
+        try:
+            show(**more)
+            return []
+        except GitHubError as e:
+            ctx.say(str(e))
+            return ["The list above isn't up to date: GitHub didn't take it (%s). Comment `/rehearse check` to write it again." % _plain(e)]
     if verb == "check":
         show(checks=session.check())
         if comment_id:
@@ -1891,9 +1939,13 @@ def _command(ctx, n, cmd, actor, comment_id):
         if not nums:
             raise Refusal("Say which changes to discard, such as `/rehearse discard 2`, or `/rehearse discard all`.")
         out = session.discard([by_n[k]["id"] for k in nums if k in by_n])
-        session.record("Rehearse: discarded %s" % _names([session.units[i]["n"] for i in out["discarded"]]))
-        show()
-        ctx.gh.react(comment_id, "+1") if comment_id else None
+        discarded = _names([session.units[i]["n"] for i in out["discarded"]])
+        session.record("Rehearse: discarded %s" % discarded)
+        late = show_what_happened()
+        if late:
+            _reply(ctx, n, "Discarded %s. %s" % (discarded, late[0]), comment_id, "+1")
+        elif comment_id:
+            ctx.gh.react(comment_id, "+1")
         return 0
     if verb == "undo":
         done = {k: u for k, u in by_n.items() if u["status"] == APPLIED and not u.get("undone")}
@@ -1911,7 +1963,7 @@ def _command(ctx, n, cmd, actor, comment_id):
         session.save()
         undid = _names([session.units[i]["n"] for i in out["undone"]])
         session.record("Rehearse: undid %s (by %s)" % (undid or "nothing", actor))
-        show()
+        late = show_what_happened()
         said, left = ["↩️ Undid %s." % undid] if undid else [], {}
         if out["stopped"]:
             said.append("⛔ #%d can't be undone here: %s." % (out["stopped"]["n"], _plain(out["stopped"]["error"].rstrip("."))))
@@ -1920,7 +1972,7 @@ def _command(ctx, n, cmd, actor, comment_id):
         said += ["%s %s as %s: %s." % (_names(sorted(ns)), *(("stays", "it is") if len(ns) == 1 else ("stay", "they are")), _plain(why))
                  for why, ns in sorted(left.items(), key=lambda x: min(x[1]))]
         worked = bool(undid) and not out["stopped"]
-        _reply(ctx, n, "\n".join(said), comment_id, "rocket" if worked else "confused")
+        _reply(ctx, n, "\n".join(said + late), comment_id, "rocket" if worked else "confused")
         return 0 if worked else 1
     current, held = ticks(comment["body"]), {}
     if cmd["numbers"] or cmd["all"]:  # these, and whatever they use
@@ -1996,7 +2048,7 @@ def _command(ctx, n, cmd, actor, comment_id):
                                                 (" ([run](%s))" % ctx.run_url) if ctx.run_url else ""))
     really = [i for i in report["applied"] if session.units[i]["status"] == APPLIED]  # without those whose condition didn't hold
     session.record("Rehearse: applied %s (by %s)" % (names(really) or "nothing", actor or "merge"))
-    show(receipt=receipt, checks=report["problems"])
+    late = show_what_happened(receipt=receipt, checks=report["problems"])
     sha_ = head_sha(ctx)
     if report["problems"]:
         units_ = report["problems"].get("units") or {}
@@ -2006,8 +2058,8 @@ def _command(ctx, n, cmd, actor, comment_id):
             _reply(ctx, n, "Nothing was applied yet: %s" % _plain(setup[0]), comment_id, "confused")
             return 1
         ctx.gh.status(sha_, "failure", "Something changed since the rehearsal", comment.get("html_url"))
-        _reply(ctx, n, "Nothing was applied: something changed since the rehearsal. It's shown in the changeset "
-                       "comment. Comment `/rehearse apply anyway` to apply regardless.", comment_id, "confused")
+        _reply(ctx, n, "\n".join(["Nothing was applied: something changed since the rehearsal. It's shown in the changeset "
+                                  "comment. Comment `/rehearse apply anyway` to apply regardless."] + late), comment_id, "confused")
         return 1
     skipped = [u for u in session.units.values() if u["id"] in ids and u["status"] == SKIPPED]
     lines = []
@@ -2030,12 +2082,13 @@ def _command(ctx, n, cmd, actor, comment_id):
                 " ".join(str(k) for k in back)))
     if waiting:
         lines.append(waiting.lstrip("\n"))
+    lines += late
     left = [u for u in session.units.values() if u["status"] in PENDING]
     state = "failure" if report["stopped"] else "success" if not left else "pending"
     ctx.gh.status(sha_, state, "Rehearse: %d applied, %d waiting" % (
         sum(1 for u in session.units.values() if u["status"] == APPLIED), len(left)), comment.get("html_url"))
-    _reply(ctx, n, "\n".join(lines) + "\n\nThe receipt is in the changeset comment and in `.rehearse/%s/`." %
-           info["sid"], comment_id, "rocket" if not report["stopped"] else "confused")
+    _reply(ctx, n, "\n".join(lines) + "\n\nThe receipt is in %s`.rehearse/%s/`." % (
+        "" if late else "the changeset comment and in ", info["sid"]), comment_id, "rocket" if not report["stopped"] else "confused")
     ctx.summary("\n".join(lines))
     return 1 if report["stopped"] else 0
 

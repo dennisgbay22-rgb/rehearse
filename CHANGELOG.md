@@ -8,6 +8,8 @@
 - **Your AI judge hears the whole story.** It gets what has already happened as well (`already_happened`), and the values that go with a database
   statement (`params`). Without them it took an email about a refund that a rule had allowed for a promise that nobody keeps. If you
   copied `examples/judge.py`, take the new instructions from it.
+- **Your own checks and judge work on Windows with every letter.** With an é or a 日 in a change or a folder's name, a program there could stop, or
+  read something else.
 
 ## 0.3.9
 

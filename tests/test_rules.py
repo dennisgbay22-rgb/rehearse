@@ -465,6 +465,12 @@ class Governed(RehearseCase):
             self.api_call("/api/advise", {})
         self.assertIsNone(self.apply([2])["problems"])  # one that is broken holds nobody up
 
+    def test_a_check_reads_every_letter_in_any_encoding(self):
+        """A program on Windows often reads its input as cp1252, which has no 日 and no byte 0x81."""
+        reads = "import json, sys; m = json.load(sys.stdin); print(json.dumps({'allow': m['changes'][0]['title'] == 'caf\\u00e9 \\u65e5\\u672c \\u0141'}))"
+        env = dict(os.environ, PYTHONIOENCODING="cp1252", PYTHONUTF8="0")
+        self.assertIsNone(hooks.before([{"command": [sys.executable, "-c", reads]}], {"changes": [{"title": "caf\u00e9 \u65e5\u672c \u0141"}]}, env))
+
     def test_the_judge_is_told_what_has_happened_and_every_value(self):
         """Otherwise an email about a refund that a rule allowed looks like a promise that nobody keeps."""
         judge, heard = os.path.join(self.tmp, "judge.py"), os.path.join(self.tmp, "heard.json")

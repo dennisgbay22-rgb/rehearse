@@ -52,7 +52,8 @@ def _line(text, most):
 
 def _run(hook, message, env, cwd):
     """(whether it went well, what it said)"""
-    data, seconds = json.dumps(message, ensure_ascii=False, default=str), hook.get("seconds", SECONDS)
+    data = json.dumps(message, default=str)  # as \u00e9: a program on Windows may not read UTF-8 from its input
+    seconds = hook.get("seconds", SECONDS)
     if "url" in hook:
         box = []
 

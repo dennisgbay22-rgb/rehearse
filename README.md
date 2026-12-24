@@ -25,7 +25,14 @@
 
 </div>
 
-![Rehearse: six changes that an AI agent wants to make; its email, with a placeholder for the ticket's link; unticking the ticket unticks everything that uses it; when the shop's data changes, nothing can be applied; after approval, the email holds the real link](docs/assets/demo.gif)
+<div align="center">
+
+<a href="https://dennisgbay22-rgb.github.io/rehearse/demo.html"><img src="docs/assets/live.gif" width="760" alt="A recording of the live demo. The task: refund Alan $30 for his kettle and tell him why. A live AI looks in the shop's database, asks for the refund and writes the email, and Rehearse holds both. The email says that the kettle arrived damaged, which nobody told the AI. The person unticks the email and applies only the refund."></a>
+
+<sub>**A real run of the [live demo](https://dennisgbay22-rgb.github.io/rehearse/demo.html), with only the waits shortened.** Nobody told the AI why Alan gets his money back, so it made up a reason.<br>
+The email never went out. The refund did.</sub>
+
+</div>
 
 Your agent edits files, updates the database, calls Stripe and drafts the customer's email. With Rehearse it all
 happens in a **dress rehearsal** first: the agent sees its work as done, nothing real has changed, and you get **one

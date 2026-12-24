@@ -435,14 +435,15 @@ It is a separate package that plugs into Rehearse, for customers only.
 
 ## Pricing
 
-The local tool is free for personal use, and everything on public repositories is free. Companies need a plan.
+The local tool is free for personal use, and everything on public repositories is free, for companies too. For anything else,
+companies need a plan.
 Every paid plan starts with a **7-day free trial**. It needs a card, and the plan's price is charged when the 7 days end
 unless you cancel first.
 
 | | Free | Pro | Team | Enterprise |
 |---|---|---|---|---|
 | Price | $0 | **$49** a month | **$299** a month | Custom, from **$1,500** a month |
-| Who | Personal and noncommercial use | Up to 5 people | Your whole company | Your whole company |
+| Who | Personal and noncommercial use, and companies on public repositories | Up to 5 people | Your whole company | Your whole company |
 | Local tool and review page | ✅ | ✅ commercial use | ✅ commercial use | ✅ commercial use |
 | Files of any kind, conditions, "what if", checks against an API's own description | ✅ | ✅ | ✅ | ✅ |
 | GitHub on public repositories, with every GitHub feature | ✅ | ✅ | ✅ | ✅ |
@@ -521,6 +522,6 @@ Rehearse is made by Dennis Norman Brown, from a series of manuscripts on bounded
 Contributions are welcome ([CONTRIBUTING.md](CONTRIBUTING.md)); security reports go privately to
 [dennisgbay22@gmail.com](mailto:dennisgbay22@gmail.com) ([SECURITY.md](SECURITY.md)).
 
-Licensed under the [PolyForm Noncommercial License 1.0.0](LICENCE.md). Commercial use needs a [plan](#pricing), which comes
-with the [commercial licence](COMMERCIAL.md).
+Licensed under the [PolyForm Noncommercial License 1.0.0](LICENCE.md). Commercial use needs a [plan](#pricing), except on
+public repositories. The [commercial licence](COMMERCIAL.md) has the terms.
 Copyright 2026 Dennis Norman Brown.

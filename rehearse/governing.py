@@ -251,7 +251,9 @@ class Governing:
             lines += self._asked(u, verdict, g, now)
             lines += ["The rule \"%s\" is asked again when its real values are known" % r.name for r in verdict.later]
             if verdict.allowed:
-                lines.append("The rule \"%s\" would allow this" % verdict.allowed[0].name)
+                rule = verdict.allowed[0]
+                lines.append("The rule \"%s\" would allow this, within its limits (%s)" % (rule.name, ", ".join(
+                    "%s%s a %s" % (key.split("\n")[1] + " " if key != rule.key("most") else "", "{:,}".format(top), period) for key, top, period in rule.limits())))
             if lines:
                 out[u["n"]] = lines
         return out

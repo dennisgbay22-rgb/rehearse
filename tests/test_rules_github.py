@@ -122,6 +122,7 @@ class RulesFlow(GitHubFlow):
         self.assertEqual(len(self.api.tickets), 2)  # its two of the day
         self.assertIn('✅ #1 happened: "Small" allows it in advance.', self.last())
         self.assertIn("2 changes are waiting", self.fake.statuses[-1]["description"])
+        self.assertIn('#4: The rule "Small" would allow this, within its limits (2 a day).', self.fake.changeset_comment()["body"])  # why it still waits
         for _ in range(2):
             self.clock()
         self.assertEqual(len(self.api.tickets), 2)

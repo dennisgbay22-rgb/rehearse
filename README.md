@@ -25,7 +25,7 @@
 
 </div>
 
-![Rehearse: six staged changes; unticking the ticket unticks everything that uses it; changing the world stops the apply; after approval the placeholders become the real refund number and ticket link](docs/assets/demo.gif)
+![Rehearse: six changes that an AI agent wants to make; its email, with a placeholder for the ticket's link; unticking the ticket unticks everything that uses it; when the shop's data changes, nothing can be applied; after approval, the email holds the real link](docs/assets/demo.gif)
 
 Your agent edits files, updates the database, calls Stripe and drafts the customer's email. With Rehearse it all
 happens in a **dress rehearsal** first: the agent sees its work as done, nothing real has changed, and you get **one

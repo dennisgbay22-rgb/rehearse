@@ -458,6 +458,9 @@ unless you cancel first.
 | Support | | | Priority | Custom terms |
 | | [Install](#try-it-in-two-minutes) | [**Start the free trial**](https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4) | [**Start the free trial**](https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj) | [**Start the free trial**](https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE) or [write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) |
 
+Every paid plan comes with the [commercial licence](COMMERCIAL.md), which lets you use Rehearse for your business. On Pro, the
+5 people are everyone whose agent runs through Rehearse and everyone who approves changes. Someone who only looks doesn't count.
+
 After checkout, your licence key is in [your customer portal](https://polar.sh/rehearse/portal) (Polar emails you the link).
 
 - **On GitHub**, add it to the repository as the secret `REHEARSE_LICENSE_KEY`.
@@ -518,5 +521,6 @@ Rehearse is made by Dennis Norman Brown, from a series of manuscripts on bounded
 Contributions are welcome ([CONTRIBUTING.md](CONTRIBUTING.md)); security reports go privately to
 [dennisgbay22@gmail.com](mailto:dennisgbay22@gmail.com) ([SECURITY.md](SECURITY.md)).
 
-Licensed under the [PolyForm Noncommercial License 1.0.0](LICENCE.md). Commercial use needs a [plan](#pricing).
+Licensed under the [PolyForm Noncommercial License 1.0.0](LICENCE.md). Commercial use needs a [plan](#pricing), which comes
+with the [commercial licence](COMMERCIAL.md).
 Copyright 2026 Dennis Norman Brown.

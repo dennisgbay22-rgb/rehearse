@@ -5,6 +5,9 @@
 - **A badly written web address is refused at once.** An address such as `https://api.example.com: POST /refunds`, one with a space in it, or one
   with an impossible port was accepted, and only failed after someone had approved it. The agent now hears straight away what is wrong, and
   can correct it. A rule never takes such an address for the real place either. Nothing was ever sent to a wrong place by this.
+- **Your AI judge hears the whole story.** It gets what has already happened as well (`already_happened`), and the values that go with a database
+  statement (`params`). Without them it took an email about a refund that a rule had allowed for a promise that nobody keeps. If you
+  copied `examples/judge.py`, take the new instructions from it.
 
 ## 0.3.9
 

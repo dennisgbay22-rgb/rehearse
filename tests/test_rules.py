@@ -465,6 +465,24 @@ class Governed(RehearseCase):
             self.api_call("/api/advise", {})
         self.assertIsNone(self.apply([2])["problems"])  # one that is broken holds nobody up
 
+    def test_the_judge_is_told_what_has_happened_and_every_value(self):
+        """Otherwise an email about a refund that a rule allowed looks like a promise that nobody keeps."""
+        judge, heard = os.path.join(self.tmp, "judge.py"), os.path.join(self.tmp, "heard.json")
+        with open(judge, "w", encoding="utf-8") as f:
+            f.write("import sys\nopen(%r, 'w').write(sys.stdin.read())\nprint('{\"changes\": [{\"n\": 1, \"say\": \"reject\"}, {\"n\": 2, \"say\": \"look\"}]}')" % heard)
+        self.write(dict(self.config(), judge={"command": [sys.executable, judge]}))
+        self.assertIn("so it has happened", self.ticket(40)[0])
+        self.ok("send_email", to="ada@acme.com", subject="Refund", body="You have 40 back")
+        self.ok("sql", sql="UPDATE orders SET status = ? WHERE id = ?", params=["refunded", 1])
+        found = self.api_call("/api/advise", {})
+        with open(heard, encoding="utf-8") as f:
+            message = json.load(f)
+        self.assertEqual([c["n"] for c in message["changes"]], [2, 3])
+        self.assertEqual(message["changes"][1]["parts"][0]["params"], ["refunded", 1])
+        done, = message["already_happened"]
+        self.assertEqual((done["n"], done["status"], done["allowed_by"], done["parts"][0]["args"]["amount"]), (1, "applied", "Small tickets", 40))
+        self.assertEqual(list(found["changes"]), ["2"])  # and it has nothing to say about what is done
+
     @unittest.skipUnless(os.path.exists(os.path.join(ROOT, "examples", "judge.py")), "these tests run beside an installed copy, which has no examples")
     def test_the_example_judge(self):
         """Against a stand-in for the AI service, which gets the changes as data."""

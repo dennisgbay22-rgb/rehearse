@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 
 from . import budgets, events, hooks, plans, rules, triage
-from .core import APPLIED, APPLYING, PENDING, STAGED, UNKNOWN, ToolError, fill_email, fill_request, fill_sql, substitute
+from .core import APPLIED, APPLYING, PENDING, SKIPPED, STAGED, UNKNOWN, ToolError, fill_email, fill_request, fill_sql, substitute
 
 
 def _names(ns):
@@ -286,6 +286,7 @@ class Governing:
             for c in message["changes"]:
                 c["stands_out"] = noted.get(c["n"], [])
             versions = {self.units[i]["n"]: self.version(self.units[i]) for i in ids}
+            self._explain(message)
         env, cwd = self._surroundings()
         found = hooks.advise(g.judge, message, env, cwd)  # without the lock: the agent can go on meanwhile
         ruled = self.rule_lines()
@@ -296,6 +297,23 @@ class Governing:
         self.advice = found
         events.emit("advice.given", session=self.state["session"], summary=found.get("summary") or found.get("problem"))
         return found
+
+    def _explain(self, message):
+        """What the judge needs besides the changes: what has happened already, and the values that go with a statement."""
+        done = [i for i, u in sorted(self.units.items(), key=lambda x: x[1]["n"]) if u["status"] in (APPLIED, SKIPPED)][-50:]
+        message["already_happened"] = self._message("advise", done)["changes"]
+        by_n = {u["n"]: u for u in self.units.values()}
+        for c in message["already_happened"]:
+            u = by_n[c["n"]]
+            if u.get("undone"):
+                c["status"] = "undone"
+            if u.get("by_rule"):
+                c["allowed_by"] = u["by_rule"]
+        for c in message["changes"] + message["already_happened"]:
+            if c["kind"] == "db":
+                p = by_n[c["n"]]["payload"]
+                for part, s in zip(c["parts"], (s for s in p["statements"] if s["kind"] == "write")):
+                    part["params"] = substitute(s.get("params"), self.resolver())[0]
 
     def _has_judge(self):
         try:

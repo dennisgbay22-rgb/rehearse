@@ -119,7 +119,7 @@
    "n": 5,
    "kind": "web",
    "title": "POST http://127.0.0.1:8799/trial/notes",
-   "status": "applying",
+   "status": "applied",
    "payload": {
     "method": "POST",
     "url": "http://127.0.0.1:8799/trial/notes",
@@ -131,11 +131,17 @@
     "when": null
    },
    "token": "rh-mywxdc3u",
-   "result": null,
+   "result": {
+    "id": "re_3",
+    "amount": null
+   },
    "error": null,
    "created": 1798102434.468939,
    "updated": 1798102434.468939,
-   "conflict": null
+   "conflict": null,
+   "http_status": 201,
+   "reference": null,
+   "applied_at": 1798103176.1060643
   },
   "u6": {
    "id": "u6",
@@ -194,5 +200,5 @@
  "run": "51549820072.1.agent",
  "requests": [],
  "sealed": "8c019e75415937c8208b513aa97298e0",
- "round": 1798103175.0612907
+ "round": 1798103176.106072
 }

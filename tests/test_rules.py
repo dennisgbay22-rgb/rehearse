@@ -465,6 +465,7 @@ class Governed(RehearseCase):
             self.api_call("/api/advise", {})
         self.assertIsNone(self.apply([2])["problems"])  # one that is broken holds nobody up
 
+    @unittest.skipUnless(os.path.exists(os.path.join(ROOT, "examples", "judge.py")), "these tests run beside an installed copy, which has no examples")
     def test_the_example_judge(self):
         """Against a stand-in for the AI service, which gets the changes as data."""
         got = []

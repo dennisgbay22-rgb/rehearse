@@ -1,0 +1,10 @@
+{ "_": "Only for a trial of 0.3.9 on 24 December 2026. It goes again when the trial is done.",
+  "rules": [
+    { "name": "Trial: small refunds", "on": "web", "do": "allow", "most": "2/day", "total": {"args.amount": "100/day"},
+      "when": "host == '127.0.0.1' and method == 'POST' and path == '/trial/refunds' and 0 < args.amount <= 50 and within(fields, ['amount', 'order'])" },
+    { "name": "Trial: notes", "on": "web", "do": "allow", "most": "5/day",
+      "when": "host == '127.0.0.1' and method == 'POST' and path == '/trial/notes' and starts(args.refund, 're_')" },
+    { "name": "Trial: large refunds", "on": "web", "do": "ask", "approvers": ["rehearse-hq"], "escalate": [{"after": "10m", "to": ["dennisgbay22-rgb"]}],
+      "when": "host == '127.0.0.1' and path == '/trial/refunds' and args.amount > 500" },
+    { "name": "Trial: nothing is deleted", "on": "web", "do": "block", "when": "host == '127.0.0.1' and starts(path, '/trial/') and method == 'DELETE'" } ],
+  "hooks": { "before": [{ "command": ["python3", ".github/trial_check.py"] }] } }

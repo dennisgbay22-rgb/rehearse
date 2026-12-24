@@ -11,6 +11,8 @@ Everything that the plans promise was checked again on the released version, ins
   release once a day. `REHEARSE_UPDATE_CHECK=1` turns that back on.
 - **Alerts on GitHub.** On a private repository, the step that publishes needs your licence key to say that changes are waiting. It
   says so now, where it told people with a Team plan to start a trial. The README shows how to set it up.
+- **A key that isn't valid any more** is most often one from before a change of plan. The message says where to find the new one, where
+  it only offered a trial.
 - When a changeset needs something that the approval workflow doesn't have, such as a plugin for its database, the workflow says so
   on the pull request. It stopped without a word before.
 - The README has the engineering behind Rehearse, with the tests for each part, and every paid feature has a heading of its own.

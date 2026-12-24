@@ -74,7 +74,8 @@ def cmd_key(args):
     if args.key:
         plan = plans.keep(home, args.key.strip())
         if plan is None:
-            print("That key isn't valid. It's in your customer portal: https://polar.sh/rehearse/portal")
+            from .github import PORTAL
+            print("That key isn't valid. Copy it from your customer portal again (a change of plan gives a new key): " + PORTAL)
             return 1
         print("Saved. This computer has the %s plan." % plan.capitalize() if plan != "unverified" else
               "Saved. Polar couldn't be reached to check it, so Rehearse checks it again later.")

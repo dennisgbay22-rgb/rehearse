@@ -333,18 +333,31 @@ insist, and you see the warning.
 
 ### Postgres
 
-With the [Pro plan](#pricing) and up, and free on public repositories. Your own server or a hosted one, with nothing else to
-install:
+With the [Pro plan](#pricing) and up, and free on public repositories. Your own server or a hosted one, directly or through
+PgBouncer, with nothing else to install:
 
 ```
 rehearse serve --workspace . --database "postgres://agent@db.example.com/shop?sslmode=verify-full&sslrootcert=system"
 ```
 
 Put the password in `PGPASSWORD`, where Rehearse finds it; it's never stored. Give the agent a database user of its own, with
-only the rights that the task needs. On GitHub, give the approval workflow the same URL with its password, from a secret, in
-`database`. It connects to no other database, whatever the branch says. On a private repository, the agent's own step needs your
-licence key in its `env` too, as `REHEARSE_LICENSE_KEY`. If the connection breaks at the very moment Postgres commits, Rehearse asks
-the database whether that happened, so nothing is done twice.
+only the rights that the task needs. If the connection breaks at the very moment Postgres commits, Rehearse asks the database
+whether that happened, so nothing is done twice.
+
+On GitHub, two steps need the database. The approval workflow connects to the one that you name there and to no other, whatever the
+branch says:
+
+```yaml
+      - name: Run your agent                          # in the agent's workflow, with the command above
+        env:
+          PGPASSWORD: ${{ secrets.AGENT_DB_PASSWORD }}
+          REHEARSE_LICENSE_KEY: ${{ secrets.REHEARSE_LICENSE_KEY }}     # not needed on public repositories
+
+      - uses: dennisgbay22-rgb/rehearse@v0            # in the approval workflow
+        with:
+          license-key: ${{ secrets.REHEARSE_LICENSE_KEY }}
+          database: ${{ secrets.DATABASE_URL }}       # the same URL, this time with its password
+```
 
 ### Budgets
 
@@ -449,6 +462,7 @@ After checkout, your licence key is in [your customer portal](https://polar.sh/r
 
 - **On GitHub**, add it to the repository as the secret `REHEARSE_LICENSE_KEY`.
 - **On a computer**, run `rehearse key` followed by your key. `rehearse key` alone shows what your plan has.
+- **If you change plans**, your portal has a new key. Put it in the same places.
 
 Keys are checked directly with Polar, and if Polar can't be reached, your work isn't blocked. Enterprise customers can ask for a
 signed licence instead, which is never checked over the network. On GitHub, put it in the step's `env` as `REHEARSE_LICENSE`, and the

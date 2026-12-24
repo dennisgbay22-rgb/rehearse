@@ -494,6 +494,21 @@ class GitHubFlow(unittest.TestCase):
         self.assertEqual(github.run(github.Context(env)), 0)
         self.assertEqual(len([r for r in self.api.writes() if r["path"] == "/tickets"]), 1)
 
+    def test_a_key_from_before_a_change_of_plan(self):
+        """A customer who moves to another plan has a new key. The old one says where that is, and the new one works at once."""
+        self.fake.private = True
+        self.fake.licences["new-key"] = {github.BENEFITS["team"]}
+        ws, s = self.work()
+        env = self.env(ws, "pull_request", {"pull_request": {"number": 7}}, REHEARSE_SESSION=s.dir, REHEARSE_LICENSE_KEY="old-key")
+        self.assertEqual(github.main("publish", env), 0)
+        self.assertIn("key that isn't valid", self.fake.changeset_comment()["body"])
+        self.assertIn("(https://polar.sh/rehearse/portal)", self.fake.changeset_comment()["body"])
+        self.assertEqual(self.apply_with("old", REHEARSE_LICENSE_KEY="old-key"), 1)
+        self.assertIn("a change of plan gives a new key", self.fake.comments[7][-1]["body"])
+        self.assertEqual(self.tickets(), 0)
+        self.assertEqual(self.apply_with("new", REHEARSE_LICENSE_KEY="new-key"), 0, self.fake.comments[7][-1]["body"])
+        self.assertEqual(self.tickets(), 1)
+
     def apply_with(self, name, **settings):
         """Alice comments /rehearse apply, in a run with these settings. Returns the run's exit code."""
         c = self.fake.user_comment(7, "alice", "/rehearse apply")

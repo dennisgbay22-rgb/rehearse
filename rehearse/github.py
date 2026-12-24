@@ -60,6 +60,7 @@ BENEFITS = {"team": "68b94b96-18b7-4a6e-ba37-6959bcd5f7e6",   # licence-key bene
 CHECKOUT = {"pro": "https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4",
             "team": "https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj"}
 SITE = "https://dennisgbay22-rgb.github.io/rehearse/"
+PORTAL = "https://polar.sh/rehearse/portal"  # where customers find their key
 VALIDATE_URL = "https://api.polar.sh/v1/customer-portal/license-keys/validate"
 BOT_NAME = "github-actions[bot]"
 BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
@@ -972,7 +973,7 @@ def shows(body, session):
     links = re.findall(r"(?<!\\)\]\(([^)]*)\)", rest) + re.findall(r"^[>*+.)\d-]*(\[[^\]\n]+\]:)", rest, re.M)  # [text](to), and [1]: to
     pages = [re.fullmatch(re.escape("%s/blob/" % ours) + r"([0-9a-f]{40})/" + re.escape(session.folder) + r"/pages/(\d+)\.md", x)
              for x in links]
-    if not all(p or x.startswith((ours + "/actions/runs/", SITE) + tuple(CHECKOUT.values())) for p, x in zip(pages, links)):
+    if not all(p or x.startswith((ours + "/actions/runs/", SITE, PORTAL) + tuple(CHECKOUT.values())) for p, x in zip(pages, links)):
         return False  # a link that Rehearse didn't put there
     texts = [_at(session.ctx, p.group(1), "%s/pages/%s.md" % (session.folder, p.group(2))) for p in pages if p]
     if (elsewhere or texts) and not elsewhere <= {n for ns in _read_pages(texts, session) or [] for n in ns}:
@@ -1247,10 +1248,13 @@ def licence_text(problem):
         links.append("[Pro](%s)" % CHECKOUT["pro"])
     if CHECKOUT.get("team"):
         links.append("[Team](%s)" % CHECKOUT["team"])
+    if problem == "not valid":  # most likely a customer whose key has changed
+        return ("This private repository has a licence key that isn't valid, so changes can be reviewed here but not applied. Copy the "
+                "key from [your customer portal](%s) into the repository secret `REHEARSE_LICENSE_KEY` again: a change of plan gives a "
+                "new key. If your plan has ended, here is %s." % (PORTAL, " and ".join(links) or SITE))
     trial = (" Start a 7-day free trial of %s, then" % " or ".join(links)) if links else " Get a licence at %s, then" % SITE
-    what = "has no licence key" if problem == "no key" else "has a licence key that isn't valid"
-    return ("Rehearse is free on public repositories. This private repository %s, so changes can be reviewed here "
-            "but not applied.%s add the key as the repository secret `REHEARSE_LICENSE_KEY`." % (what, trial))
+    return ("Rehearse is free on public repositories. This private repository has no licence key, so changes can be reviewed here "
+            "but not applied.%s add the key as the repository secret `REHEARSE_LICENSE_KEY`." % trial)
 
 
 # policies

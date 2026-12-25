@@ -376,7 +376,8 @@ MAC_RULES = """(version 1)
 (allow file-read* (literal "/") (literal "/private") (literal "/private/var") (literal "/dev"))
 (allow file-read* file-write-data file-ioctl (literal "/dev/null") (literal "/dev/zero") (literal "/dev/random") (literal "/dev/urandom") (literal "/dev/ptmx")
   (literal "/dev/dtracehelper") (literal "/dev/stdin") (literal "/dev/stdout") (literal "/dev/stderr") (regex #"^/dev/ttys[0-9]+$") (regex #"^/dev/fd/[0-9]+$"))
-"""
+(allow file-read* file-write* (regex #"^/private/tmp/diff\\.%s$"))
+""" % (8 * "[A-Za-z0-9]")  # what Apple's diff makes there to read from a pipe, whatever TMPDIR says. It takes it away again at once
 
 
 def _quoted(path):
@@ -413,7 +414,7 @@ def _seatbelt(command, copy, own_home, seen_as, folder, shown, hide, environ, mo
              '(allow network-bind (local tcp "*:*"))\n(allow network-inbound (local tcp "localhost:*"))\n(allow network-outbound (remote tcp "localhost:*"))']
     way_out = re.search(r":(\d+)$", more.get("HTTPS_PROXY", ""))
     rules += ['(deny network-outbound (remote tcp "localhost:%d"))' % p for p in _busy_ports() if not way_out or p != int(way_out.group(1))]
-    env = dict(environment(home, environ), HOME=own_home, TMPDIR=tmp, **more)
+    env = dict(environment(home, environ), HOME=own_home, TMPDIR=tmp, CLANG_MODULE_CACHE_PATH=os.path.join(tmp, "modules"), **more)
     for p in apples:  # what /usr/bin has are only signposts to these
         env["PATH"] = ":".join(x if x != "/usr/bin" else os.path.join(p, "usr", "bin") + ":/usr/bin" for x in env["PATH"].split(":"))
         env.setdefault("DEVELOPER_DIR", p)

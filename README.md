@@ -14,10 +14,10 @@
 <a href="https://github.com/dennisgbay22-rgb/rehearse/discussions"><img src="docs/assets/button-ask.png" alt="Ask a question" height="44"></a>
 
 [![tests](https://github.com/dennisgbay22-rgb/rehearse/actions/workflows/test.yml/badge.svg)](https://github.com/dennisgbay22-rgb/rehearse/actions/workflows/test.yml)
-![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-2C5A8F)
-![No dependencies](https://img.shields.io/badge/dependencies-none-137347)
-![MCP server](https://img.shields.io/badge/MCP-server-2C5A8F)
-![GitHub Action](https://img.shields.io/badge/GitHub-Action-137347)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-2C5A8F)](#try-it-in-two-minutes)
+[![No dependencies](https://img.shields.io/badge/dependencies-none-137347)](pyproject.toml#L22)
+[![MCP server](https://img.shields.io/badge/MCP-server-2C5A8F)](#use-it-with-your-agent)
+[![GitHub Action](https://img.shields.io/badge/GitHub-Action-137347)](https://github.com/marketplace/actions/rehearse-approve-ai-agent-changes)
 [![Licence](https://img.shields.io/badge/licence-PolyForm%20Noncommercial-5B6864)](LICENCE.md)
 
 [**dennisgbay22-rgb.github.io/rehearse**](https://dennisgbay22-rgb.github.io/rehearse/) &nbsp;|&nbsp;

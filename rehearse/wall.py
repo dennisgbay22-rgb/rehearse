@@ -403,7 +403,8 @@ def _seatbelt(command, copy, own_home, seen_as, folder, shown, hide, environ, mo
              "(allow file-read* %s)" % " ".join("(subpath %s)" % _quoted(p) for p in reads),
              "(deny file-read* file-write* %s)" % " ".join("(subpath %s)" % _quoted(os.path.realpath(p)) for p in MAC_HIDDEN + tuple(hide) + tuple(
                  os.path.join(home, x) for x in PRIVATE)),
-             "(allow file* %s)" % " ".join("(subpath %s)" % _quoted(p) for p in (copy, own_home)),
+             # the copy lies in a folder that is denied above. Only a rule about the same operations takes that back: one about file* alone doesn't
+             "(allow file* file-read* file-write* %s)" % " ".join("(subpath %s)" % _quoted(p) for p in (copy, own_home)),
              "(allow network-bind network-inbound network-outbound %s)" % " ".join("(subpath %s)" % _quoted(p) for p in (copy, own_home)),
              '(allow network-bind (local tcp "*:*"))\n(allow network-inbound (local tcp "localhost:*"))\n(allow network-outbound (remote tcp "localhost:*"))']
     way_out = re.search(r":(\d+)$", more.get("HTTPS_PROXY", ""))

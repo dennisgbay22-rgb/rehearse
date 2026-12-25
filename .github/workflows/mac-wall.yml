@@ -1,0 +1,30 @@
+# Only while the wall on macOS is being tried out: what a program can do behind it, and what macOS says about each refusal
+name: the wall on macOS
+on:
+  push:
+    branches: ["release-*"]
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      REHEARSE_TEST_WALL: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Try rules
+        run: python mac_try.py
+      - name: The tests about programs
+        if: always()
+        working-directory: tests
+        run: python -m unittest -v test_running test_claude_plugin.WithProgramsAndTests
+      - name: What was refused
+        if: always()
+        run: |
+          sudo log show --last 25m --style compact --predicate 'eventMessage CONTAINS " deny("' 2>/dev/null | sed -E 's/^.*Sandbox: //; s/\([0-9]+\)//; s#/private/var/folders/[^ ]*/rehearse[^/ ]*#TMP#g; s/[0-9]{8}-[0-9]{6}-[0-9a-f]{4}/SESSION/g' | sort | uniq -c | sort -rn | head -150

@@ -371,7 +371,7 @@ class Websites(unittest.TestCase):
         said = ran.output.decode("utf-8", "replace").split("\n")
         self.assertRegex(said[1], "^good 200 hello from the website [0-9]+$")
         self.assertEqual([x.strip() for x in said[:1] + said[2:7]], ["disguised 200", "here 403", "other 403", "plain 200", "port 403", "silent 200"], said)
-        self.assertIn("refused", said[7])  # straight there, past the proxy
+        self.assertRegex(said[7], "refused|not permitted")  # straight there, past the proxy
         self.assertEqual(set(asked), {("a.example.com", 443)})
         self.assertEqual((way.reached, sorted(way.refused)), ({"a.example.com": 1}, sorted([
             "127.0.0.1:%d" % port, "a.example.com, but not with ordinary https", "a.example.com, which asked for evil.example.org", "a.example.com:22", "evil.example.org"])))

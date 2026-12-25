@@ -2,9 +2,11 @@
 import hashlib
 import json
 import os
+import queue
 import shutil
 import socketserver
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import threading
@@ -230,14 +232,13 @@ class RehearseCase(unittest.TestCase):
         self.smtp = FakeSMTP()
         self.uplog = os.path.join(self.tmp, "upstream.log")
         self.home = os.path.join(self.tmp, "home")
-        self.env = os.environ.copy()
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}  # a person's computer, wherever these tests run
         self.env.update({
             "REHEARSE_HOME": self.home, "PYTHONPATH": ROOT,
             "REHEARSE_SMTP_HOST": "127.0.0.1", "REHEARSE_SMTP_PORT": str(self.smtp.port),
             "REHEARSE_SMTP_SECURITY": "none", "REHEARSE_SMTP_FROM": "Agent <agent@example.com>",
             "FAKE_UPSTREAM_LOG": self.uplog, "FAKE_UPSTREAM_STATE": os.path.join(self.tmp, "upstream.json")})
         self.env.pop("REHEARSE_EMAIL_DIR", None)
-        self.env.pop("GITHUB_RUN_ID", None)  # the run of these tests isn't the run in them
         self.env.pop("PYTHONUNBUFFERED", None)  # behave as agent apps and CI do
         self.env.update(self.more_env())
         self.client = None
@@ -277,6 +278,25 @@ class RehearseCase(unittest.TestCase):
             self.client.close()
             self.client = None
             self.stderr.close()
+
+    def review_later(self):
+        """`rehearse review` once the agent's app is closed. It ends with the test."""
+        proc = subprocess.Popen([sys.executable, "-m", "rehearse", "review", "--no-open"], env=self.env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.addCleanup(proc.wait, timeout=10)
+        self.addCleanup(proc.terminate)
+        lines = queue.Queue()
+        threading.Thread(target=lambda: [lines.put(x) for x in proc.stdout], daemon=True).start()
+        deadline = time.time() + 30
+        while True:
+            try:
+                if lines.get(timeout=max(0.1, deadline - time.time())).startswith("http://"):
+                    break
+            except queue.Empty:
+                self.fail("rehearse review showed no address within 30 seconds")
+        with open(os.path.join(self.home, "current.json"), encoding="utf-8") as f:
+            self.info = json.load(f)
+        self.assertEqual(self.info["pid"], proc.pid)
+        return proc
 
     def tearDown(self):
         self.stop()

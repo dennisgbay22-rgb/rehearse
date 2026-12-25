@@ -78,7 +78,7 @@ class WhatIsInIt(unittest.TestCase):
             self.assertNotIn(name, inside)
         got = subprocess.run([sys.executable, "-B", "-c", "import importlib, pkgutil, rehearse\nfor m in pkgutil.iter_modules(rehearse.__path__):\n"
                               "    importlib.import_module('rehearse.' + m.name)\nprint(rehearse.__file__)"], cwd=PLUGIN, capture_output=True, text=True,
-                             env=dict(os.environ, PYTHONPATH=PLUGIN))
+                             encoding="utf-8", env=dict(os.environ, PYTHONPATH=PLUGIN, PYTHONIOENCODING="utf-8"))
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertTrue(os.path.realpath(got.stdout.strip()).startswith(os.path.realpath(PLUGIN)))
 
@@ -136,7 +136,7 @@ class WhatIsInIt(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("claude"), "Claude Code isn't here")
     def test_claude_code_finds_nothing_wrong_with_it(self):
-        got = subprocess.run(["claude", "plugin", "validate", "--strict", "--profile", "directory", PLUGIN], capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL,
+        got = subprocess.run([shutil.which("claude"), "plugin", "validate", "--strict", "--profile", "directory", PLUGIN], capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL,
                              env=dict(os.environ, HOME=MADE))
         self.assertEqual(got.returncode, 0, got.stdout + got.stderr)
         self.assertIn("nothing to report", got.stdout)
@@ -251,7 +251,7 @@ class Alone(RehearseCase):
 class InOneFolder(Alone):
     def test_it_does_nothing_until_a_tool_is_used(self):
         self.assertIn("work as usual on everything else", self.hello["instructions"])
-        self.assertEqual(self.offered, load("tools.json"))
+        self.assertEqual(self.offered, [t for t in load("tools.json") if t["name"] != "run_program" or os.name != "nt"])  # no wall there yet
         time.sleep(0.5)
         self.assertFalse(os.path.exists(os.path.join(self.home, "sessions")))
         self.assertEqual((self.addresses(), self.api.requests), ([], []))

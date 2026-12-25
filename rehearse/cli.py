@@ -327,7 +327,7 @@ def cmd_setup(args):
 
 def cmd_serve(args, upstream):
     from .server import serve
-    from .session import Session
+    from .session import Session, workflow_run
     ups, envs = {}, {}
     if args.servers:
         ups, envs = servers(args.servers)
@@ -342,6 +342,8 @@ def cmd_serve(args, upstream):
     per_changeset, across = _budget(args.budget)
     if across:
         needs("budgets", wait=False)
+    if args.tests and workflow_run():
+        raise SystemExit("rehearse: --tests works where somebody approves on this computer. On a pull request, make your test workflow a required check")
     if args.tests:
         needs("tests", wait=False)
     governed(wait=False)

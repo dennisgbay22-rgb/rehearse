@@ -56,6 +56,7 @@ class WhatItNeeds(unittest.TestCase):
                 wall._known.clear()
                 wall._known.update(known)
 
+    @unittest.skipIf(os.name == "nt", "there is no wall on Windows yet")
     def test_what_stays_private(self):
         env = {"PATH": "/usr/bin:/home/ada/.nvm/versions/node/v22/bin:/home/ada/tools/jdk/bin:/home/ada/bin:/home/ada/.ssh/bin:/home/ada/.config/x/bin:/home/ada",
                "JAVA_HOME": "/home/ada/tools/jdk", "GOPATH": "/home/ada", "CARGO_HOME": "/home/ada/.cargo", "STRIPE_KEY": "sk", "NVM_DIR": "/home/ada/.nvm"}
@@ -788,6 +789,15 @@ class TestsFromTheSettings(Rehearsed):
         self.assertEqual(len(self.apply([2])["applied"]), 1)
         self.assertEqual((self.real("fine.txt"), self.real("forbidden.txt")), ("x", None))
 
+    def test_also_when_the_agents_app_is_closed_and_the_page_is_opened_later(self):
+        self.put("check.sh", "test ! -e forbidden.txt\n")
+        self.ok("write_file", path="forbidden.txt", content="x")
+        self.stop()
+        self.review_later()
+        self.assertEqual(self.changes()["tests"], {"needed": ["sh check.sh"], "offer": None})
+        self.assertIn("sh check.sh failed", self.apply()["problems"]["rules"])
+        self.assertIsNone(self.real("forbidden.txt"))
+
 
 class TestsAndRules(Rehearsed):
     """A company's rules can name tests too, and what a rule allows can't get around them."""
@@ -838,15 +848,17 @@ class WithWebsitesNamed(Rehearsed):
 
 
 class WhatThePlansHave(unittest.TestCase):
-    def serve(self, *args):
+    def serve(self, *args, **more):
         tmp = tempfile.mkdtemp(prefix="rehearse-plan-")
         self.addCleanup(shutil.rmtree, tmp, True)
         r = subprocess.run([sys.executable, "-m", "rehearse", "serve", "--workspace", tmp] + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           cwd=os.path.dirname(os.path.dirname(os.path.abspath(running.__file__))), env=dict(os.environ, REHEARSE_HOME=os.path.join(tmp, "home")), timeout=60)
+                           cwd=os.path.dirname(os.path.dirname(os.path.abspath(running.__file__))), env=dict({k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}, REHEARSE_HOME=os.path.join(tmp, "home"), **more),
+                           timeout=60)
         return r.stdout.decode("utf-8", "replace")
 
     def test_without_one_they_are_refused_at_the_start(self):
         self.assertIn("Applying only what passes the tests comes with the Pro plan", self.serve("--tests", "npm test"))
+        self.assertIn("On a pull request, make your test workflow a required check", self.serve("--tests", "npm test", GITHUB_ACTIONS="true", GITHUB_RUN_ID="1"))
         self.assertIn("Websites for programs come with the Pro plan", self.serve("--website", "pypi.org"))
         self.assertIn("isn't a website's name", self.serve("--website", "*"))
 

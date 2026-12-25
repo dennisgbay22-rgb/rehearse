@@ -59,7 +59,7 @@ def python(args):
         if args[0] == "-m" and isinstance(e, ImportError) and not mine:
             print("python3: %s" % e)
             return 1
-        print("Traceback (most recent call last):\n" + "".join(traceback.format_list(mine) + traceback.format_exception_only(e)), end="")
+        print("Traceback (most recent call last):\n" + "".join(traceback.format_list(mine) + traceback.format_exception_only(type(e), e)), end="")
         return 1
     finally:
         sys.argv, sys.path[:] = was[0], was[1]

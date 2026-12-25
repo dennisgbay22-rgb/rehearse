@@ -153,6 +153,8 @@ class Session(Applying, Governing, Undoing, WhatIf, BigFiles, Programs):
             self.dir = os.path.abspath(session_dir)
             self.store = Store(self.dir)
             self.state = self.store.load()
+            if not self.on_github:  # opened later, by itself: what the agent's app asked for still holds
+                self.tests, self.websites = self.tests or list(self.state.get("tests") or []), self.websites or dict(self.state.get("websites") or {})
             self._prepare_state()
             self._after_load()
         else:
@@ -176,7 +178,9 @@ class Session(Applying, Governing, Undoing, WhatIf, BigFiles, Programs):
                 self.state = self.store.load()
                 self.state["budget"] = dict(budget or {})
                 self.state["shared_budget"] = [list(x) for x in shared_budget]
+                self.state["tests"], self.state["websites"] = self.tests, self.websites
                 self._after_load()
+                self.save()
                 self.log("resuming the changeset in %s" % self.dir)
             else:
                 sid = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
@@ -186,6 +190,7 @@ class Session(Applying, Governing, Undoing, WhatIf, BigFiles, Programs):
                 self.state = {"version": 1, "session": sid, "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                               "workspace": root, "sqlite": db, "database": shown, "upstreams": ups,
                               "budget": dict(budget or {}), "shared_budget": [list(x) for x in shared_budget],
+                              "tests": self.tests, "websites": self.websites,
                               "seq": 0, "units": {}, "tokens": {}, "reads": [],
                               "sql": {"unit": None, "shadow": False, "base": None, "pending": []}}
                 if workflow_run():

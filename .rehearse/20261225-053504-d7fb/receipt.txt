@@ -3,3 +3,4 @@
 2026-12-25 06:24:58  #3   applied   Database: 2 changes in one transaction  ->  {"database": "/home/runner/work/_temp/rehearse-pr-2329/demo/workspace/shop.db", "changes": 2, "committed": true}
 2026-12-25 06:24:58  #4   applied   Edit notes.md  ->  {"path": "notes.md", "sha256": "410b019ed09bc2fb18d6075a608f99d32393deeb5ec3cac99275c86811aa61c3"}
 2026-12-25 06:25:00  #5   applied   Email to ada@example.com: Your refund for order 1042  ->  {"message_id": "<rehearse.20261225-053504-d7fb.u5@localhost>", "to": ["ada@example.com"], "saved_to": "/home/runner/work/_temp/rehearse-pr-2329/demo/outbox/20261225-053504-d7fb-u5.eml"}
+2026-12-25 06:25:01  #6   skipped   Email to manager@example.com: Large refund needs a look  (Skipped: its condition (rh-6tog67ti.amount > 10000) did not hold. rh-6tog67ti.amount was 4000)

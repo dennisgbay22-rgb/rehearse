@@ -48,7 +48,7 @@
    "n": 2,
    "kind": "web",
    "title": "POST http://127.0.0.1:8765/refunds",
-   "status": "staged",
+   "status": "applying",
    "payload": {
     "method": "POST",
     "url": "http://127.0.0.1:8765/refunds",
@@ -65,7 +65,8 @@
    "result": null,
    "error": null,
    "created": 1798176904.2722182,
-   "updated": 1798176904.2722182
+   "updated": 1798176904.2722182,
+   "conflict": null
   },
   "u3": {
    "id": "u3",
@@ -240,5 +241,5 @@
  "run": "51732882876.1.demo",
  "requests": [],
  "sealed": "43221929f32e1beb735e1a851905225c",
- "round": 1798179894.670536
+ "round": 1798179895.886703
 }

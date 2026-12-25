@@ -1,0 +1,1 @@
+2026-12-25 06:24:55  #1   applied   POST http://127.0.0.1:8765/tickets  ->  {"id": 101, "url": "http://127.0.0.1:8765/tickets/101", "title": "Refund for damaged order 1042", "customer": "ada@example.com", "status": "open", "location": "http://127.0.0.1:8765/tickets/101"}

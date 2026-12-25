@@ -241,7 +241,7 @@ except OSError as e:
 
     def test_ordinary_programs_work(self):
         for command, said in (("%s -c \"import multiprocessing as m; print(sum(m.Pool(2).map(abs, [-1, -2])))\"" % PY, "3"),
-                              ("printf 'b\\na\\n' | sort | head -1", "a"), ("diff <(echo 1) <(echo 1) && echo same", "same"), ("cd /tmp && echo t > t && cat t", "t"),
+                              ("printf 'b\\na\\n' | sort | head -1", "a"), ("diff <(echo 1) <(echo 1) && echo same", "same"), ("cd %s && echo t > t && cat t" % ("/tmp" if LINUX else '"$TMPDIR"'), "t"),
                               ("echo c > ~/.cache-of-mine && cat ~/.cache-of-mine", "c"), ("pwd", self.seen if LINUX else None), ("id -u", str(os.getuid()))):
             code, out = self.go(command)
             self.assertEqual(code, 0, (command, out))
@@ -545,6 +545,14 @@ class Tricks(Rehearsed):
             self.info["port"], PY, self.info["port"], quote(self.home)))
         self.assertNotIn("200", text)
         self.assertRegex(text, "No such file|%s: Operation not permitted" % re.escape(self.home))  # out of sight on Linux, locked on a Mac
+
+
+    @unittest.skipUnless(sys.platform == "darwin", "about macOS")
+    def test_the_real_tmp_is_closed_on_a_mac(self):
+        name = "/tmp/rehearse-was-here-%d" % os.getpid()
+        self.assertIn("Their temporary folder is $TMPDIR", self.ok("run_program", command="echo x > " + name))
+        self.assertFalse(os.path.exists(name))
+        self.assertIn("(exit code 0)", self.ok("run_program", command='echo x > "$TMPDIR/x" && f=$(mktemp "$TMPDIR/y.XXXXXX") && cat "$TMPDIR/x"'))
 
 
 class WhatIsKept(Rehearsed):

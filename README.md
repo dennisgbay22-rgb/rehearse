@@ -519,7 +519,7 @@ your real files stay as they are. What a program changes there is staged like an
 The copy is behind a wall. A program there can't change anything outside it, has no network, and sees nothing of your home folder but languages and tools. It
 gets none of your keys. Everything it has started ends with it. Without the wall, nothing runs:
 
-- **macOS** has what it takes.
+- **macOS** has what it takes. `/tmp` is closed there, so programs get a temporary folder of their own, `$TMPDIR`.
 - **Linux** (and WSL 2) needs Bubblewrap, a small free program: `sudo apt install bubblewrap`, or the same with dnf, pacman, zypper or apk.
 - **Ubuntu 24.04 and newer** also want to be told that Bubblewrap may build a wall:
 

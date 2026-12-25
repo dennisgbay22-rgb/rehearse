@@ -724,6 +724,8 @@ class Programs:
                 ", ".join(visible(x)[:100] for x in list(ran.refused)[:5]), ", ".join(sorted(self.websites))))
         elif ran.code != 0 and NO_NETWORK.search(output) and not self.websites:
             said.append("There is no internet in here, and no service of this computer. Use http_request for web requests.")
+        if sys.platform == "darwin" and ran.code != 0 and "Operation not permitted" in output and re.search(r"(?<![\w.])/tmp\b", now.command + output):
+            said.append("On a Mac, /tmp is closed to programs in here. Their temporary folder is $TMPDIR.")
         if self._stage_copy.left_out:
             said.append("Not in the copy, because they are large and a program can make them again: %s." % ", ".join(self._stage_copy.left_out[:5]))
         if now.left == 0:

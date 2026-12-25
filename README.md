@@ -15,9 +15,10 @@
 
 [![tests](https://github.com/dennisgbay22-rgb/rehearse/actions/workflows/test.yml/badge.svg)](https://github.com/dennisgbay22-rgb/rehearse/actions/workflows/test.yml)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-2C5A8F)](#try-it-in-two-minutes)
-[![No dependencies](https://img.shields.io/badge/dependencies-none-137347)](pyproject.toml#L22)
-[![MCP server](https://img.shields.io/badge/MCP-server-2C5A8F)](#use-it-with-your-agent)
-[![GitHub Action](https://img.shields.io/badge/GitHub-Action-137347)](https://github.com/marketplace/actions/rehearse-approve-ai-agent-changes)
+[![Linux, macOS and Windows](https://img.shields.io/badge/runs%20on-Linux%20%7C%20macOS%20%7C%20Windows-137347)](#tests)
+[![No dependencies](https://img.shields.io/badge/dependencies-none-2C5A8F)](pyproject.toml#L22)<br>
+[![MCP server](https://img.shields.io/badge/MCP-server-137347)](#use-it-with-your-agent)
+[![GitHub Action](https://img.shields.io/badge/GitHub-Action-2C5A8F)](https://github.com/marketplace/actions/rehearse-approve-ai-agent-changes)
 [![Licence](https://img.shields.io/badge/licence-PolyForm%20Noncommercial-5B6864)](LICENCE.md)
 
 [**dennisgbay22-rgb.github.io/rehearse**](https://dennisgbay22-rgb.github.io/rehearse/) &nbsp;|&nbsp;
@@ -583,14 +584,16 @@ along there, so never post keys or customers' data.
 - **Only what goes through Rehearse is staged and re-checked.** Changes made around it are shown, not prevented.
 - **Reads are real.** An agent can put what it has read into the address of a page it asks for. For work with private
   data, use `--no-http`, or a network that only reaches the hosts you choose.
-- **Tested on every push:** Linux with Python 3.9 to 3.14 and Windows with Python 3.9 and 3.13, each from the
-  source and again from the installed package. Also on every push: the review page in Chrome's, Firefox's and Safari's engines, real
-  encrypted web services, every test inside folders named like "Dennis Brown ü 名前 (José)", and a fresh install
-  with the command above, used the way an agent app uses it, demo included. And Postgres 14 to 18, directly and through a
-  connection pooler. Macs, Apple silicon and Intel, run
-  the same with Python 3.13; GitHub is often short of Mac runners, so their results can come later.
 
 ## Tests
+
+**Rehearse runs on Linux, macOS and Windows.** It's tested on every push: on Linux with Python 3.9 to 3.14 and on Windows with Python 3.9 and
+3.13, each from the source and again from the installed package. Macs, Apple silicon and Intel, run the same with Python 3.13. GitHub is
+often short of Mac runners, so their results can come later.
+
+Also on every push: the review page in Chrome's, Firefox's and Safari's engines, real encrypted web services, every test inside folders
+named like "Dennis Brown ü 名前 (José)", and a fresh install with the command above, used the way an agent app uses it, demo included. And
+Postgres 14 to 18, directly and through a connection pooler.
 
 ```
 cd tests && python -m unittest -v

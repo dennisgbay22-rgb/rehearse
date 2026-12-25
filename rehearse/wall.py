@@ -359,7 +359,7 @@ MAC_HIDDEN = ("/opt/homebrew/var", "/usr/local/var", "/private/etc/ssh", "/priva
 # what a program may ask about the computer. Not about other programs: with their arguments come their environments
 MAC_ASKS = ("kern.argmax", "kern.bootargs", "kern.boottime", "kern.hostname", "kern.hv_support", "kern.iossupportversion", "kern.maxfilesperproc", "kern.maxproc",
             "kern.maxprocperuid", "kern.ngroups", "kern.osproductversion", "kern.osproductversioncompat", "kern.osrelease", "kern.ostype", "kern.osvariant_status",
-            "kern.osversion", "kern.posix1version", "kern.saved_ids", "kern.secure_kernel", "kern.tcsm_available", "kern.tcsm_enable", "kern.usrstack64", "kern.version",
+            "kern.osversion", "kern.posix1version", "kern.saved_ids", "kern.secure_kernel", "security.mac.lockdown_mode_state", "kern.tcsm_available", "kern.tcsm_enable", "kern.usrstack64", "kern.version",
             "sysctl.proc_cputype", "sysctl.proc_native", "sysctl.proc_translated", "vm.loadavg", "vm.overcommit_memory", "vm.pagesize", "vm.swapusage")
 
 MAC_RULES = """(version 1)
@@ -397,7 +397,11 @@ def _seatbelt(command, copy, own_home, seen_as, folder, shown, hide, environ, mo
     real = [os.path.realpath(p) for p in tools(home, environ)]
     for p in tools(home, environ):
         _lead(own_home, os.path.relpath(p, home), p)
-    reads = [p for p in MAC_READS if os.path.exists(p)] + real + [os.path.realpath(source) for source, _ in shown] + [
+    # Apple's own tools for developers: the ones that this person has chosen, or else those that are there
+    chosen = os.path.realpath("/private/var/db/xcode_select_link")
+    apples = [p for p in dict.fromkeys((chosen, "/Applications/Xcode.app/Contents/Developer", "/Library/Developer/CommandLineTools")) if os.path.isdir(os.path.join(p, "usr", "bin"))]
+    system = [p for p in MAC_READS if os.path.exists(p)] + [p[:-len("/Contents/Developer")] if p.endswith("/Contents/Developer") else p for p in apples]
+    reads = list(dict.fromkeys(system + [os.path.realpath(p) for p in system])) + real + [os.path.realpath(source) for source, _ in shown] + [
         os.path.realpath(p) for p in certificates(environ).values()] + [os.path.realpath(sys.base_prefix)]
     rules = [MAC_RULES, "(allow sysctl-read (sysctl-name-prefix \"hw.\") (sysctl-name-prefix \"machdep.cpu.\") %s)" % " ".join("(sysctl-name %s)" % _quoted(n) for n in MAC_ASKS),
              "(allow file-read* %s)" % " ".join("(subpath %s)" % _quoted(p) for p in reads),
@@ -410,13 +414,12 @@ def _seatbelt(command, copy, own_home, seen_as, folder, shown, hide, environ, mo
     way_out = re.search(r":(\d+)$", more.get("HTTPS_PROXY", ""))
     rules += ['(deny network-outbound (remote tcp "localhost:%d"))' % p for p in _busy_ports() if not way_out or p != int(way_out.group(1))]
     env = dict(environment(home, environ), HOME=own_home, TMPDIR=tmp, **more)
-    for p in ("/Applications/Xcode.app/Contents/Developer", "/Library/Developer/CommandLineTools"):  # what /usr/bin has are only signposts to these
-        if os.path.isdir(os.path.join(p, "usr", "bin")):
-            env["PATH"] = ":".join(x if x != "/usr/bin" else os.path.join(p, "usr", "bin") + ":/usr/bin" for x in env["PATH"].split(":"))
-            env.setdefault("DEVELOPER_DIR", p)
-            sdk = os.path.join(p, "SDKs" if "CommandLineTools" in p else "Platforms/MacOSX.platform/Developer/SDKs", "MacOSX.sdk")
-            if os.path.isdir(sdk):
-                env.setdefault("SDKROOT", sdk)
+    for p in apples:  # what /usr/bin has are only signposts to these
+        env["PATH"] = ":".join(x if x != "/usr/bin" else os.path.join(p, "usr", "bin") + ":/usr/bin" for x in env["PATH"].split(":"))
+        env.setdefault("DEVELOPER_DIR", p)
+        sdk = os.path.join(p, "SDKs" if "CommandLineTools" in p else "Platforms/MacOSX.platform/Developer/SDKs", "MacOSX.sdk")
+        if os.path.isdir(sdk):
+            env.setdefault("SDKROOT", sdk)
     return [SEATBELT, "-p", "\n".join(rules)] + shell(command), [], env
 
 

@@ -4,6 +4,7 @@ The first part attacks the wall itself with real programs. The second drives Reh
 """
 import json
 import os
+import re
 import shutil
 import socket
 import ssl
@@ -401,7 +402,7 @@ class ATestAndItsRepair(Rehearsed):
     def test_what_a_program_changes_waits_too(self):
         self.put("gone.txt", "old\n")
         self.put("same.txt", "same\n")
-        text = self.ok("run_program", command="echo new > made.txt; mkdir -p bin; printf '#!/bin/sh\\necho hi\\n' > bin/run; chmod +x bin/run; rm gone.txt; sed -i s/one/ONE/ notes.txt; "
+        text = self.ok("run_program", command="echo new > made.txt; mkdir -p bin; printf '#!/bin/sh\\necho hi\\n' > bin/run; chmod +x bin/run; rm gone.txt; sed s/one/ONE/ notes.txt > n; mv n notes.txt; "
                                               "printf '\\377\\000\\001' > data.bin; cp same.txt x; mv x same.txt; mkdir empty")
         self.assertIn("It changed 5 files, staged like changes of your own", text)
         titles = sorted((u["title"], u["detail"]["by"][:13]) for u in self.changes()["units"])
@@ -543,7 +544,7 @@ class Tricks(Rehearsed):
         text = self.ok("run_program", command="curl -s -m 2 -i http://127.0.0.1:%d/api/ping; %s -c \"import urllib.request as u; print(u.urlopen('http://127.0.0.1:%d/', timeout=2).status)\"; ls %s" % (
             self.info["port"], PY, self.info["port"], quote(self.home)))
         self.assertNotIn("200", text)
-        self.assertIn("No such file", text)
+        self.assertRegex(text, "No such file|%s: Operation not permitted" % re.escape(self.home))  # out of sight on Linux, locked on a Mac
 
 
 class WhatIsKept(Rehearsed):

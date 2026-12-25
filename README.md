@@ -10,6 +10,8 @@
 <a href="https://dennisgbay22-rgb.github.io/rehearse/"><img src="docs/assets/button-website.png" alt="Visit the website" height="44"></a>
 &nbsp;
 <a href="https://dennisgbay22-rgb.github.io/rehearse/demo.html"><img src="docs/assets/button-demo.png" alt="Try the live demo" height="44"></a>
+&nbsp;
+<a href="https://github.com/dennisgbay22-rgb/rehearse/discussions"><img src="docs/assets/button-ask.png" alt="Ask a question" height="44"></a>
 
 [![tests](https://github.com/dennisgbay22-rgb/rehearse/actions/workflows/test.yml/badge.svg)](https://github.com/dennisgbay22-rgb/rehearse/actions/workflows/test.yml)
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-2C5A8F)
@@ -21,8 +23,7 @@
 [**dennisgbay22-rgb.github.io/rehearse**](https://dennisgbay22-rgb.github.io/rehearse/) &nbsp;|&nbsp;
 [Install](#try-it-in-two-minutes) &nbsp;|&nbsp;
 [On GitHub pull requests](#on-github-pull-requests) &nbsp;|&nbsp;
-[Pricing](#pricing) &nbsp;|&nbsp;
-[Ask a question](https://github.com/dennisgbay22-rgb/rehearse/discussions)
+[Pricing](#pricing)
 
 </div>
 

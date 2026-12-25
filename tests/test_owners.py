@@ -214,6 +214,12 @@ class OnPullRequests(GitHubFlow):
         self.assertEqual(self.pull_request("closed", merged=True, merged_by={"login": "alice"}), 1)  # once
         self.assertEqual(len(self.api.tickets), 1)
 
+    def test_a_merge_by_someone_whom_github_does_not_name(self):
+        self.publish()
+        self.merge()
+        self.assertEqual(self.pull_request("closed", merged=True, merged_by=None), 0, self.said())
+        self.assertIn("- Applied by a merge on ", self.fake.changeset_comment()["body"])  # and not "@a", who is someone on GitHub
+
     @unittest.skipIf(os.name == "nt", "the stand-in for a protected branch is a shell script")
     def test_merging_into_a_branch_the_run_may_not_write_to(self):
         self.publish()

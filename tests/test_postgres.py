@@ -697,7 +697,7 @@ class OnPullRequests(GitHubFlow):
         for key, url, code, said in (("", SERVER.url, 1, "has no licence key"), ("pro-key", None, 1, "give the approval workflow this same URL with its password"),
                                      ("pro-key", SERVER.url, 0, "Applied #1")):
             self.assertEqual(self.say("/rehearse apply", key, url), code, self.fake.comments[7][-1]["body"])
-            self.assertIn(said, self.fake.comments[7][-1]["body"].replace("#<!-- -->", "#"))
+            self.assertIn(said, self.fake.comments[7][-1]["body"].replace(github.QUIET, ""))
             self.assertEqual(db.query("SELECT status FROM %s" % table).rows, [["open" if code else "refunded"]])
 
     def test_a_run_that_was_cut_off_while_the_database_committed(self):

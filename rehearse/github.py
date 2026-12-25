@@ -68,15 +68,24 @@ VALIDATE_URL = "https://api.polar.sh/v1/customer-portal/license-keys/validate"
 BOT_NAME = "github-actions[bot]"
 BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
 MARK_RE = re.compile(r"<!-- rehearse:changeset ([A-Za-z0-9+/=]+) -->")
-TICK_RE = re.compile(r"^- \[( |x|X)\] \*\*#(?:<!-- -->)?(\d+)\b", re.M)
 FENCED_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}\1[`~]*[ \t]*$|\Z)", re.M | re.S)
 CMD_RE = re.compile(r"^[ \t]*/rehearse\b([^\n]*)", re.M | re.I)
 REPLY = "<!-- rehearse:reply -->"
 LIST_START, LIST_END = "<!-- rehearse:list %s -->", "<!-- rehearse:end %s -->"
-# This shows nothing. After an @ it keeps GitHub from calling someone. After a # it keeps GitHub from taking a change's number for an
-# issue's: it would link to that issue of the repository, and write a note under it.
-QUIET = "<!-- -->"
-QUIET_RE = re.compile(r"(https?://[\w-]+(?:\.[\w-]+)+(?:[^\s@]|(?<=[\w.+/-])@)*)|(?<![\w.+/-])@(?=\w)|#(?=\d)|\bGH-(?=\d)", re.I)
+# This shows nothing, and GitHub doesn't take what stands on its two sides together: an @ and a name, to call that person, or a # and a
+# number, to link to that issue and write a note under it. An empty pair of tags does that everywhere. An empty comment, as Rehearse
+# 0.3.10 and older had after an @, doesn't: GitHub drops it from the whole text when there is a formula in it.
+QUIET = "<b></b>"
+MARKS = r"(?:<b></b>|<!-- -->)"
+TICK_RE = re.compile(r"^- \[( |x|X)\] \*\*#%s?(\d+)\b" % MARKS, re.M)
+# What GitHub makes something else of, even inside a file's path: @name, #12, GH-12, /issues/12, $a formula$ and :an_emoji:
+LOUD_RE = re.compile(r"(?<![A-Za-z0-9_])(?:@(?=\w)|GH-(?=\d))|#(?=\d)|/(?:issues|pull|discussions)/(?=\d)|\$|:(?=[\w+-]+:)", re.I)
+LINK_RE = re.compile(r"(?:https?|ftp):(?=//)|www(?=\.)", re.I)  # where it begins a link
+HEX_RE = re.compile(r"(?<![A-Za-z0-9_])[0-9a-f]{7,40}(?![A-Za-z0-9_])")  # a commit's number, of which it shows the first seven characters
+# An address that it links and shows as it is, unless it is one of its own that it shortens
+LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
+ADDRESS_RE = re.compile(r"\(?(?:https?://(?:{0}\.)+{0}|www(?:\.{0})+)(?::\d+)?(?:[/?#][\w./?#=&%+,:~!-]*|[.,:!?]+)?(?:\)[.,:!?]*)?".format(LABEL), re.I | re.A)
+SHORT_RE = re.compile(r"/(?:commits?|compare|labels|advisories)/", re.I)
 EMOJI = {STAGED: "⏳", CONFLICT: "⛔", FAILED: "⛔", UNKNOWN: "❓", APPLIED: "✅", SKIPPED: "⏭️", APPLYING: "🔄"}
 PROGRESS = ("applying_hash", "old", "old_mode", "old_blob")  # what approving adds to a change's payload
 KIND = {"file": "File", "db": "Database", "web": "Web request", "email": "Email", "tool": "Tool"}
@@ -93,7 +102,8 @@ GIT_HICCUP = re.compile(  # what Git says then
 
 
 class GitHubError(Exception):
-    pass
+    """Something went wrong at GitHub, in its words or in Git's, unless Rehearse wrote the text for a comment."""
+    ours = False
 
 
 class Unwell(GitHubError):
@@ -698,12 +708,14 @@ class PRSession(Session):
             if not lost:
                 raise
             again = [u for u in lost if not u.get("undone")]
-            raise GitHubError("%s This could not be recorded in the branch (%s).%s" % (" ".join("%s %s." % (_no(u["n"]), (
+            said = GitHubError("%s This could not be recorded in the branch (%s).%s" % (" ".join("%s %s." % (_no(u["n"]), (
                 "was undone" if u.get("undone") else "may or may not have been done" if u["status"] == UNKNOWN else
                 "was done (%s)" % _result_line(u) if _result_line(u) else "was done")) for u in lost),
                 "another run changed it at the same moment" if isinstance(e, Elsewhere) else _plain(e),
                 " Before you approve anything else here, discard %s: `/rehearse discard %s`." % (
                     "it" if len(again) == 1 else "them", " ".join(str(u["n"]) for u in again)) if again else ""))
+            said.ours = True
+            raise said
         self.recorded = {i: _done(u) for i, u in self.units.items()}
         self.told, self.told_at = self._outside(), time.time()
 
@@ -836,20 +848,47 @@ def _short(v, n=120):
     return t if len(t) <= n else t[:n] + "…"
 
 
-def _quiet(text):
-    """Text in which GitHub finds nobody to notify and no issue to link to. A web address in it stays as it is."""
-    return QUIET_RE.sub(lambda m: m.group(0) if m.group(1) else m.group(0) + QUIET, text)
+def _html(text):
+    return html.escape(text, quote=False)
+
+
+def _markdown(text):
+    return re.sub(r"([\\`*_~\[\]|])", r"\\\1", _html(text))
+
+
+def _marked(word, escape):
+    """A word in which GitHub finds nobody to notify, no issue or commit to link to, no formula and no emoji. An address in it isn't a
+    link, because GitHub would make one of its first half."""
+    ends = {m.end() for r in (LOUD_RE, LINK_RE) for m in r.finditer(word)}
+    if LOUD_RE.search(word):
+        ends |= {m.end() for m in re.finditer("@", word)}  # nor is an email address
+    for m in HEX_RE.finditer(word):
+        ends |= set(range(m.start() + 6, m.end(), 6))  # what is left between two marks is too short for a commit
+    at = [0] + sorted(ends) + [len(word)]
+    return QUIET.join(escape(word[a:b]) for a, b in zip(at, at[1:]))
 
 
 def _plain(text):
-    """Text from the agent or a service, shown exactly as it is: nothing in it formats, links, hides or notifies."""
-    words = []
-    for w in str(text).split():
-        w = w.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        if not w.startswith(("http://", "https://")):
-            w = re.sub(r"([\\`*_~\[\]|])", r"\\\1", w)
-        words.append(_quiet(w))
-    return " ".join(words)
+    """Text from the agent or a service, shown exactly as it is, letter for letter: nothing in it formats, hides, notifies someone or links
+    to an issue. What stays a link is an address that GitHub shows in full."""
+    words = str(text).split()
+    out = [w if ADDRESS_RE.fullmatch(w) and not LOUD_RE.search(w) and not SHORT_RE.search(w) else _marked(w, _markdown) for w in words]
+    start = re.fullmatch(r"(\d*)([#+=:-]+|[.)])", words[0]) if words else None
+    if start:  # at the start of a line this would make a heading, a list or a rule
+        out[0] = start.group(1) + "\\" + _marked(start.group(2), _markdown)
+    return " ".join(out)
+
+
+def _linked(text):
+    """The same for what a service gave back. If that is an address, it is a link to exactly there, also when it is an issue's."""
+    shown = _plain(text)
+    link = shown != text and re.match("https?://", text) and ADDRESS_RE.fullmatch(text) and not SHORT_RE.search(text) and ")" not in text
+    return "[%s](%s)" % (shown, text) if link else shown
+
+
+def _trouble(e, most=500):
+    """What a GitHubError says, in a comment."""
+    return str(e) if e.ours else _plain(str(e)[:most])
 
 
 def _code(text):
@@ -914,7 +953,7 @@ def _result_line(u, width=80, fields=3):
         keys = [k for k in ("id", "number", "url", "html_url", "location", "message_id", "path", "changes")
                 if k in r]
         if keys:
-            return ", ".join("%s %s" % (k, _plain(_short(r[k], width))) for k in keys[:fields])
+            return ", ".join("%s %s" % (k, _linked(_short(r[k], width))) for k in keys[:fields])
     return _plain(_short(r, width + 20))
 
 
@@ -1027,16 +1066,16 @@ def _pieces(session, ticked):
 
     def full(u):
         return visible("<details><summary>%s %s</summary>\n\n%s\n\n</details>" % (
-            _no(u["n"]), _quiet(html.escape(_short(u["title"], 100), quote=False)),
+            _no(u["n"]), " ".join(_marked(w, _html) for w in _short(u["title"], 100).split()),
             _details(u, ch["resolved"], session.upstream_cmds)))
     return ch, visible(_graph(units)), lists, {u["n"]: full(u) for u in pend}, {u["n"]: full(u) for u in done}
 
 
 def _bare(text):
-    """A comment's lines without their boxes and spaces, which can change without changing what it says. Rehearse 0.3.10 and older
-    wrote numbers without the mark in them that shows nothing, and their lists are as good as they were."""
+    """A comment's lines without their boxes and spaces, which can change without changing what it says, and without the marks that show
+    nothing. Rehearse 0.3.10 and older had fewer of those, and their lists are as good as they were."""
     text = re.sub(r"^- \[[ xX]\] (?=\*\*#)", "- ", text.replace("\r\n", "\n").replace("\r", "\n"), flags=re.M)
-    text = re.sub(r"(#|\bGH-)%s(?=\d)" % QUIET, r"\1", text, flags=re.I)
+    text = re.sub(r"(#|GH-|@|\$|:|www|/|[0-9a-f]{6}){0}|{0}(?=”)".replace("{0}", MARKS), r"\1", text, flags=re.I)
     return "\n".join(x for x in ("".join(line.split()) for line in text.split("\n")) if x)
 
 
@@ -1073,7 +1112,7 @@ def shows(body, session):
     texts = [_at(session.ctx, p.group(1), "%s/pages/%s.md" % (session.folder, p.group(2))) for p in pages if p]
     if (elsewhere or texts) and not elsewhere <= {n for ns in _read_pages(texts, session) or [] for n in ns}:
         return False
-    rest = re.sub(r"<sub>[^<]*</sub>", "", rest.replace("@<!---->", ""))
+    rest = re.sub(r"<sub>[^<]*</sub>", "", rest)
     return "<" not in rest and not re.search(r"[-+*.)]\[[xX]?\]", rest)
 
 
@@ -1212,7 +1251,7 @@ def render(session, ticked, info):
             for d in drift:
                 moved.append(">\n> - %s: %s" % (_plain(_short(d["what"], 80)), _plain(d["message"])) + "".join(
                     "\n>   - %s: %s" % (_plain(path), "changed" if then is None and now is None else "%s then, %s now" % tuple(
-                        "something else" if x is None else "“%s”" % _plain(_short(x, 60)) for x in (then, now)))
+                        "something else" if x is None else "“%s%s”" % (_plain(_short(x, 60)), QUIET) for x in (then, now)))
                     for path, then, now in (d.get("diffs") or [])[:3]))
             lines += _more(moved, "more that the agent read")
             lines += _more([">\n> - %s: %s" % (_no(by_id[uid]["n"]), _plain(p["message"])) for uid, p in problems.items() if uid in by_id],
@@ -1884,7 +1923,7 @@ def command(ctx, n, cmd, actor, comment_id):
         return 1
     except GitHubError as e:
         ctx.say(str(e))
-        return _stopped(ctx, n, _quiet(str(e)) + (". That is a problem on GitHub's side. What had happened by then is on record in the branch: comment "
+        return _stopped(ctx, n, _trouble(e) + (". That is a problem on GitHub's side. What had happened by then is on record in the branch: comment "
                                           "`/rehearse check` to see where things are." if isinstance(e, Unwell) else ""), comment_id)
     except Refusal as e:
         events.emit("github.refused", repository=ctx.repo, pull_request=n, command=verb, reason=str(e).replace(QUIET, "")[:300],
@@ -2042,7 +2081,7 @@ def _command(ctx, n, cmd, actor, comment_id):
             return []
         except GitHubError as e:
             ctx.say(str(e))
-            return ["The list above isn't up to date: GitHub didn't take it (%s). Comment `/rehearse check` to write it again." % _plain(e)]
+            return ["The list above isn't up to date: GitHub didn't take it (%s). Comment `/rehearse check` to write it again." % _trouble(e)]
     if verb == "check":
         show(checks=session.check())
         if comment_id:
@@ -2186,7 +2225,7 @@ def _command(ctx, n, cmd, actor, comment_id):
             session.save()
         except GitHubError as e:
             raise Refusal("The merge is in, but nothing was applied: Rehearse can't write to `%s` (%s). Let the workflow "
-                          "bypass that branch's rules, or approve before merging instead." % (ref, _quiet(str(e)[:200])))
+                          "bypass that branch's rules, or approve before merging instead." % (ref, _trouble(e, 200)))
     report = session.apply(sorted(ids))
     if (report["problems"] or {}).get("rules"):  # nor around these
         show()
@@ -2208,7 +2247,7 @@ def _command(ctx, n, cmd, actor, comment_id):
     for u in sorted(session.units.values(), key=lambda u: u["n"]):
         if u["id"] in ids or u["id"] in report["applied"]:
             receipt.append("%s %s %s: %s" % (EMOJI.get(u["status"], ""), _no(u["n"]), _plain(_short(session._title(u), 200)), u["status"]))
-    receipt.append("Applied by @%s on %s%s." % (actor or "a merge", _now().replace("T", " ").replace("Z", " UTC"),
+    receipt.append("Applied by %s on %s%s." % ("@" + actor if actor else "a merge", _now().replace("T", " ").replace("Z", " UTC"),
                                                 (" ([run](%s))" % ctx.run_url) if ctx.run_url else ""))
     really = [i for i in report["applied"] if session.units[i]["status"] == APPLIED]  # without those whose condition didn't hold
     session.record("Rehearse: applied %s (by %s)" % (_in_commit([session.units[i]["n"] for i in really]), actor or "merge"))
@@ -2489,7 +2528,7 @@ def main(mode, env=None):
         return run(ctx)
     except (GitHubError, Refusal) as e:
         ctx.say(str(e))
-        ctx.summary("Rehearse: %s" % _quiet(str(e)))
+        ctx.summary("Rehearse: %s" % (_trouble(e) if isinstance(e, GitHubError) else e))
         return 1
     finally:
         if tell:

@@ -91,6 +91,9 @@ class FakeAPI:
                 self._record(body)
                 if self.path == "/fail":
                     return self._send(500, {"error": "the service is down"})
+                if self.path == "/issues":  # as GitHub answers when someone opens one
+                    return self._send(201, {"number": 12, "url": "https://api.github.com/repos/acme/shop/issues/12",
+                                            "html_url": "https://github.com/acme/shop/issues/12"})
                 if self.path.startswith("/say/"):
                     return self._send(int(self.path[5:]), {"error": "no"})
                 if self.path == "/tickets" and api.cut:  # it does what it is asked, and then the line goes dead

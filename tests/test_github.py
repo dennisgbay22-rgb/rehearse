@@ -1,5 +1,6 @@
 """Rehearse on GitHub, end to end, against a stand-in GitHub API, a stand-in Polar and a real git remote."""
 import base64
+import html
 import json
 import os
 import re
@@ -33,22 +34,41 @@ def now():
 
 
 def seen(text):
-    """A comment as people see it: the mark inside a change's number shows nothing."""
-    return text.replace("#<!-- -->", "#")
+    """A comment as people see it: the marks in it show nothing."""
+    return text.replace(github.QUIET, "")
 
 
 def row(n, box="x"):
     """How a change's line in the list begins, in the comment's own text."""
-    return "- [%s] **#<!-- -->%d " % (box, n)
+    return "- [%s] **#%s%d " % (box, github.QUIET, n)
 
 
-def issue_links(body):
-    """What GitHub would turn into a link to an issue in this text. It would write a note under that issue, too. Code, links and
-    the texts of links are left alone, and so is a number with a mark in between."""
+PEOPLE = {"alice", "bob", "carol", "dave", "mallory", "newcomer", "pat", "acme-agents"}  # who takes part in these tests
+
+
+def on_github(body):
+    """A comment's text as GitHub goes through it to make something of what it finds. Code, links and the texts of links are left alone,
+    except in the title of a fold, where they are only text. A tag keeps what stands on its two sides apart. A comment may not."""
     text = github.FENCED_RE.sub("", body)
-    text = re.sub(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)", "", text, flags=re.S)
-    text = re.sub(r"(?<!\\)\[[^\]\n]*\]\([^)\s]*\)|https?://\S+", "", text)
-    return re.findall(r"#\d+|\bgh-\d+", re.sub(r"&#\d+;", "", text), re.I)
+    fold = re.compile(r"<summary>.*?</summary>", re.S)
+    folds, text = fold.findall(text), fold.sub("", text)
+    text = re.sub(r"(?<![`\\])(`+)(?!`).+?(?<!`)\1(?!`)|(?<!\\)\[[^\]\n]*\]\([^)\s]*\)", "", text, flags=re.S)
+    text = re.sub(r"(?:https?://|www\.)(?!\S*/(?:issues|pull|discussions|commit|compare)/)[^\s<]+", "", text)
+    text = "\n".join([re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", text)] + folds)
+    return html.unescape(re.sub(r"</?[a-z][^>]*>", "\0", re.sub(r"<!--.*?-->", "", text, flags=re.S)))
+
+
+def made_of(body):
+    """What GitHub would make something else of: a link to an issue, with a note under that issue, a commit's first seven characters, a
+    formula or an emoji. This was tried out on GitHub itself on 25 December 2026."""
+    text = on_github(body)
+    return re.findall(r"#\d+|(?<![A-Za-z0-9_])gh-\d+|/(?:issues|pull|discussions)/\d+|\$[^$\0\n]+\$|(?<![A-Za-z0-9_]):(?:[+-]1|\d{3,4}|[a-z]\w*):", text, re.I) + \
+        re.findall(r"(?<![A-Za-z0-9_])[0-9a-f]{7,40}(?![A-Za-z0-9_])", text)
+
+
+def called(body):
+    """The people and teams that GitHub would notify."""
+    return re.findall(r"(?<![A-Za-z0-9_])@([A-Za-z0-9][\w-]*(?:/[\w-]+)?)", on_github(body), re.A)
 
 
 class FakeGitHub:
@@ -257,8 +277,9 @@ class GitHubFlow(unittest.TestCase):
         self.smtp.close()
         said = re.findall(r"#\d+", git(self.remote, "log", "--all", "--format=%B"))
         shutil.rmtree(self.tmp, ignore_errors=True)
-        self.assertEqual((sorted({x for text in self.fake.written for x in issue_links(text)}), sorted(set(said))), ([], []),
-                         "GitHub would link these to issues of the repository, in comments and in commits")
+        self.assertEqual((sorted({x for text in self.fake.written for x in made_of(text)}), sorted(set(said))), ([], []),
+                         "GitHub would make something else of these, in comments and in commits")
+        self.assertLessEqual({x.lower() for text in self.fake.written for x in called(text)}, PEOPLE, "GitHub would notify strangers")
 
     def env(self, workspace, event_name, event, **extra):
         path = os.path.join(self.tmp, "event-%s.json" % uuid.uuid4().hex)  # two runs can start within one tick of the clock

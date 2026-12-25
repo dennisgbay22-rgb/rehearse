@@ -101,7 +101,8 @@ def _begin(wire, can, again):
         ready.needs("budgets", wait=False)
     ready.governed(wait=False)
     return Rehearsal(wire, can, waits, workspace=where, session_dir=again, database=ready.covered(os.environ.get("REHEARSE_DATABASE") or None), upstreams=commands,
-                     upstream_env=envs, secret_hosts=secret_hosts, budget=one, shared_budget=across, tests=[tests], websites=websites, watch_outside=False)
+                     upstream_env=envs, secret_hosts=secret_hosts, budget=one, shared_budget=across, tests=[tests], websites=websites,
+                     programs=not setting("PROGRAMS").startswith("Never"), watch_outside=False)
 
 
 def described(tools):

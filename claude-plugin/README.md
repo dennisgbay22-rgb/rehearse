@@ -76,6 +76,7 @@ None of them is needed to start. Type `/plugin`, choose **rehearse** on the Inst
 - **Mail server:** for sending the emails that you approve. Without it you can still rehearse them.
 - **Alerts:** an address that hears when changes wait for you: a topic of the free [ntfy](https://ntfy.sh) app for your phone (Pro plan and up), or a webhook of Slack, Microsoft Teams or another service (Team plan and up). Anyone who knows such an address can use it, so treat it as a password.
 - **Budget:** how much all the agents on the computer may really do together, such as `email=20/day, web=100/day` (Pro plan and up).
+- **Programs and tests:** whether Claude may run them in a rehearsal at all.
 - **Tests that must pass:** a command, such as `npm test`. When you say yes, it runs once more on exactly the changes that you ticked, and nothing happens if it fails (Pro plan and up).
 - **Websites for programs:** programs in a rehearsal have no internet, except for the websites named here, such as `registry.npmjs.org`. What a program does there is real at once (Pro plan and up).
 - **Rules:** a file that says, for example, that small refunds go ahead, large ones wait and dropped tables are blocked (Pro plan and up). [How to write one](https://github.com/dennisgbay22-rgb/rehearse#rules). Keep it outside the folder that Claude works in, so that only you change it.

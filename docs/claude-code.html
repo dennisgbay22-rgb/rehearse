@@ -63,21 +63,6 @@
   </div>
 </section>
 
-<section class="flush">
-  <div class="in">
-    <div class="head">
-      <h2>It tests its own work before you see it</h2>
-      <p class="lead">Claude runs your tests in a copy of the project that has its changes in it, and goes on until they pass. Your own files stay as they are.</p>
-    </div>
-    <div class="window whole"><img src="assets/claude-tests.webp" width="1600" height="950" loading="lazy" alt="The part of the review page about programs. npm test passed in 0.7 seconds, with 3 tests. A box beside it says Must pass first, and it is ticked. The button says: Test, then apply 5 changes."></div>
-    <div class="three">
-      <div><h3>Behind a wall</h3><p>A program there has no internet and none of your keys, and it can’t change anything outside its copy. Linux or macOS builds that wall. Without it, nothing runs.</p></div>
-      <div><h3>Must pass first</h3><p>Tick one box, and the tests run again when you say yes, on exactly the changes that you ticked. If one fails, nothing happens, and Claude hears why. With Pro and up.</p></div>
-      <div><h3>Only the websites you name</h3><p>If your tests have to download something, name the site, such as <code>registry.npmjs.org</code>. They reach that one, and no other. With Pro and up.</p></div>
-    </div>
-  </div>
-</section>
-
 <div class="safe dark">
   <div class="in">
     <div class="head">
@@ -124,6 +109,21 @@
   </div>
 </section>
 
+<section class="flush">
+  <div class="in">
+    <div class="head">
+      <h2>It tests its own work before you see it</h2>
+      <p class="lead">Claude runs your tests in a copy of the project that has its changes in it, and goes on until they pass. Whatever a program changes there waits on the same page as everything else. And if you’d rather not have programs run at all, switch them off.</p>
+    </div>
+    <div class="window whole"><img src="assets/claude-tests.webp" width="1600" height="950" loading="lazy" alt="The part of the review page about programs. npm test passed in 0.7 seconds, with 3 tests. A box beside it says Must pass first, and it is ticked. The button says: Test, then apply 5 changes."></div>
+    <div class="three">
+      <div><h3>Behind a wall</h3><p>A program there has no internet and none of your keys, and it can’t change anything outside its copy. Linux or macOS builds that wall. Without it, nothing runs.</p></div>
+      <div><h3>Must pass first</h3><p>Tick one box, and the tests run again when you say yes, on exactly the changes that you ticked. If one fails, nothing happens, and Claude hears why. With Pro and up.</p></div>
+      <div><h3>Only the websites you name</h3><p>If your tests have to download something, name the site, such as <code>registry.npmjs.org</code>. They reach that one, and no other. With Pro and up.</p></div>
+    </div>
+  </div>
+</section>
+
 <section id="plans" class="flush">
   <div class="in">
     <div class="head">
@@ -138,9 +138,9 @@
         <ul>
           <li>Unlimited rehearsals, with the review page</li>
           <li>Files, web requests, email and SQLite</li>
-          <li>Programs and tests, 5 runs a day</li>
           <li>Your other tools held back too, if they run as MCP servers</li>
           <li>“What if”: see what happens when a request comes back with another answer</li>
+          <li>Programs and tests, 5 runs a day</li>
         </ul>
         <a class="btn line" href="#install">Add it to Claude Code</a>
       </div>
@@ -150,10 +150,10 @@
         <div class="price">$69 <small>a month</small></div>
         <ul>
           <li>Rehearse for your business</li>
-          <li>Programs and tests without a limit, and nothing happens unless the tests pass</li>
           <li>Postgres, your own server or a hosted one</li>
           <li>Rules: small refunds go ahead, large ones wait, dropped tables are blocked</li>
           <li>One budget for all your agents, such as 20 emails a day</li>
+          <li>Programs and tests without a limit, and nothing happens unless the tests pass</li>
           <li>Alerts on your phone</li>
           <li>GitHub on private repositories</li>
         </ul>

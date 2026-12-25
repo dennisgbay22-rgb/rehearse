@@ -6,7 +6,7 @@
   you say yes. The job goes to an agent that has only Rehearse's tools and a few that look things up, and Claude Code itself keeps it to them.
   The page's address goes straight to your browser, works once, and is never told to Claude. Installing the plugin changes nothing about how
   Claude works otherwise. [How to add it](https://dennisgbay22-rgb.github.io/rehearse/claude-code.html)
-- **The agent can run programs and tests.** With `run_program` they run in a copy of the workspace that has the staged changes in it, behind a wall that Linux
+- **As an extra, the agent can run programs and tests.** With `run_program` they run in a copy of the workspace that has the staged changes in it, behind a wall that Linux
   (Bubblewrap) or macOS builds: no network, no keys, and nothing outside the copy can be changed. What a program changes is staged and waits for you. Five runs a day without a
   plan, and no limit with Pro and up. `--no-run` switches it off.
 - **Nothing happens unless the tests pass** (Pro and up). Tick "Must pass first" on the review page, use `--tests "npm test"`, or put `tests` in `rules.json`. They run once

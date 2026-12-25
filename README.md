@@ -33,7 +33,7 @@
 
 <a href="https://dennisgbay22-rgb.github.io/rehearse/demo.html"><picture><source type="video/mp4" srcset="docs/assets/live.gif"><source type="image/avif" srcset="docs/assets/live.avif"><img src="docs/assets/live.gif" width="760" alt="A recording of the live demo. The task: Alan paid for shipping twice, repair invoice.py, run its tests, and write him a kind email. A real AI runs the tests, which fail, repairs one line of code, and runs them again until they pass. Then it writes to Alan that his shipping charge has been refunded, though nobody refunded anything. The email is unticked. The tests run once more on what is left, and only the repair is applied."></picture></a>
 
-<sub>**The tests prove the code. You catch the email.** The AI repaired the invoices and tested them. Then it told Alan that he got his money back, and nobody gave it to him.<br>
+<sub>**The code was right. The email wasn't.** The AI repaired the invoices and tested them. Then it told Alan that he got his money back, and nobody gave it to him.<br>
 Its own work in the [live demo](https://dennisgbay22-rgb.github.io/rehearse/demo.html), with only the waits shortened. The email never went out. The repair went in.</sub>
 
 </div>
@@ -502,9 +502,11 @@ workflow says when something was stopped or failed. On a private repository, the
 
 ### Programs and tests
 
-The agent runs programs, builds and tests with `run_program`. They run in a **copy of the workspace that has its staged changes in it**, so it can repair the code
-until the tests pass, and your real files stay as they are. What a program changes there is staged like any other change. Caches, installed packages and whatever git
-ignores aren't kept.
+An extra, for agents that write code: they can run their tests inside a wall, and **anything that would touch the real world still waits for you in the same changeset**.
+`--no-run` switches it off.
+
+Programs, builds and tests run with `run_program`, in a copy of the workspace that has the staged changes in it. So the agent can repair the code until the tests pass, and
+your real files stay as they are. What a program changes there is staged like any other change. Caches, installed packages and whatever git ignores aren't kept.
 
 <div align="center">
 
@@ -543,8 +545,6 @@ Without a plan, 5 programs a day can run, to see what it's like. With the [Pro p
   `"tests": ["npm test"]` in its `rules.json`: then no approval on that computer gets around them, and no rule either. When only an email or a web request is ticked and no file, there is nothing to test.
 - **Websites that you name.** `--website registry.npmjs.org --website "*.pythonhosted.org"` lets programs reach these over https, and nothing else, for example to download
   packages. What a program does there is real at once, so name only websites where it can't do harm.
-
-`--no-run` switches all of it off.
 
 ### Files and email
 
@@ -602,14 +602,14 @@ the 7 days end unless you cancel first. Without a trial, the first month is char
 | Price | $0 | **$69** a month | **$399** a month | Custom, from **$1,500** a month |
 | Who | Personal and noncommercial use, and companies on public repositories | Up to 5 people | Your whole company | Your whole company |
 | Local tool and review page | ✅ | ✅ commercial use | ✅ commercial use | ✅ commercial use |
-| Programs and tests in a rehearsal | 5 runs a day | ✅ no limit | ✅ no limit | ✅ no limit |
-| Nothing happens unless the tests pass, and internet for the websites you name | | ✅ | ✅ | ✅ |
 | Files of any kind, conditions, "what if", checks against an API's own description | ✅ | ✅ | ✅ | ✅ |
 | GitHub on public repositories, with every GitHub feature | ✅ | ✅ | ✅ | ✅ |
 | GitHub on private repositories, with a check you can require and apply on merge | | ✅ | ✅ | ✅ |
 | Postgres: the agent's SQL is rehearsed, then applied in one checked transaction | | ✅ | ✅ | ✅ |
 | Budgets across agents, such as 20 emails a day | | ✅ | ✅ | ✅ |
 | Rules about amounts, recipients, tables and rows, your own checks, and one rules file for the whole company | | ✅ | ✅ | ✅ |
+| Programs and tests in a rehearsal | 5 runs a day | ✅ no limit | ✅ no limit | ✅ no limit |
+| Nothing happens unless the tests pass, and internet for the websites you name | | ✅ | ✅ | ✅ |
 | Alerts on your phone | | ✅ | ✅ | ✅ |
 | Approval policies, with GitHub teams and code owners | | | ✅ | ✅ |
 | Undo: take back what has happened | | | ✅ | ✅ |

@@ -96,6 +96,16 @@
       "title": "Rules",
       "description": "A JSON file with rules, for example that small refunds go ahead and large ones wait (Pro plan and up)."
     },
+    "programs": {
+      "type": "string",
+      "title": "Programs and tests",
+      "description": "Whether Claude may run programs and tests in a rehearsal, in a walled-off copy of the project. What they change waits on the review page like everything else.",
+      "options": [
+        "Claude may run them in a copy",
+        "Never run programs"
+      ],
+      "default": "Claude may run them in a copy"
+    },
     "tests": {
       "type": "string",
       "title": "Tests that must pass",

@@ -102,7 +102,8 @@ class Plugin:
                 print(e, file=sys.stderr, flush=True)  # and the first tool says it again, where the person can see it
         with open(os.path.join(HERE, "tools.json"), "rb") as f:
             found = json.loads(f.read().decode("utf-8"))
-        return [t for t in found if t["name"] != "run_program" or os.name != "nt"]  # on Windows there is no wall for programs yet
+        never = os.name == "nt" or os.environ.get("REHEARSE_PLUGIN_PROGRAMS", "").startswith("Never")  # on Windows there is no wall for programs yet
+        return [t for t in found if t["name"] != "run_program" or not never]
 
     def call(self, name, args):
         try:

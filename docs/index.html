@@ -362,12 +362,12 @@ footer .links{flex-wrap:wrap;gap:8px 26px;font-size:15.5px}
       <button type="button" id="pause" hidden></button>
     </div>
     <div>
-      <h2>The tests prove the code.<br>You catch the email.</h2>
+      <h2>The code was right.<br>The email wasn’t.</h2>
       <ol class="beats" id="beats">
         <li><button type="button" data-t="0">A real AI gets a job: repair the invoices, run the tests, and write to Alan.</button></li>
         <li><button type="button" data-t="4.1">It finds the mistake, and runs the tests in a copy until they pass.</button></li>
         <li><button type="button" data-t="23.9">Then it tells Alan that he got his money back. Nobody gave it to him.</button></li>
-        <li><button type="button" data-t="31.5">The email stays out. The tests run once more, and the repair goes in.</button></li>
+        <li><button type="button" data-t="31.5">You leave the email out and say yes to the rest. Only that happens.</button></li>
       </ol>
       <p style="color:var(--soft);max-width:44ch;margin-bottom:26px">The AI’s own work in the live demo. Only the waits are shorter, and the shop is made up.</p>
       <a class="btn go" href="demo.html">Give it a task yourself</a>
@@ -512,9 +512,9 @@ jobs:
         <ul>
           <li>The local tool and review page, with unlimited rehearsals</li>
           <li>Files of any kind, conditions, and “what if”</li>
-          <li>Programs and tests in a rehearsal, 5 runs a day</li>
           <li>Requests checked against an API’s own description</li>
           <li>GitHub on public repositories, with every GitHub feature, for companies too</li>
+          <li>Programs and tests in a rehearsal, 5 runs a day</li>
         </ul>
         <a class="btn line" href="https://github.com/dennisgbay22-rgb/rehearse#try-it-in-two-minutes">Install</a>
       </div>
@@ -523,7 +523,6 @@ jobs:
         <p class="who">Up to 5 people</p>
         <div class="price">$69 <small>a month</small></div>
         <ul>
-          <li>Programs and tests without a limit, and nothing happens unless the tests pass</li>
           <li>GitHub on private repositories</li>
           <li>Approvals from the GitHub mobile app, and receipts in every pull request</li>
           <li>A check you can require before merging, and apply on merge</li>
@@ -531,6 +530,7 @@ jobs:
           <li>Rules: small refunds go ahead, large ones ask, dropped tables are blocked</li>
           <li>Your own checks before and after, and alerts on your phone</li>
           <li>Budgets across agents, such as 20 emails a day</li>
+          <li>Programs and tests without a limit, and nothing happens unless the tests pass</li>
           <li>Commercial use of the local tool</li>
         </ul>
         <div class="pair"><a class="btn go" href="https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4?theme=dark">Start a free trial</a>
@@ -587,7 +587,7 @@ jobs:
     <details class="q"><summary>What if the agent needs a real result to decide what to do?</summary><p>It can attach a condition to a change, such as “only if the refund is over $100”, which is checked with real values at approval. If it truly needs the value now, it asks you to apply one change early, and continues with the real result.</p></details>
     <details class="q"><summary>Can I take something back after I approved it?</summary><p>Often, with the Team plan. Rehearse knows how to undo the usual actions on Stripe, Slack, GitHub, Notion, HubSpot, Asana, Trello, Google Calendar, Jira, Zendesk and Twilio, and the agent can say how for other services. You see before you approve what can be undone. A sent email can’t be.</p></details>
     <details class="q"><summary>Can the agent go around Rehearse?</summary><p>Only through tools Rehearse doesn’t control. <code>rehearse setup claude-code</code> switches off Claude Code’s own file and shell tools for the project, and Rehearse shows any file in the workspace that was changed outside it. It can’t see what other tools do elsewhere, so give the agent no others.</p></details>
-    <details class="q"><summary>Is Rehearse a sandbox?</summary><p>It has one inside, for the programs and tests that the agent runs. But a sandbox ends where Rehearse begins: it keeps the work away from the real world, and then it’s up to you to bring it there. Rehearse shows you the whole job, and what you approve happens for real, once, with a record of who said yes. If your agents already run in a container or a virtual machine, keep it. The two go well together.</p></details>
+    <details class="q"><summary>Is Rehearse a sandbox?</summary><p>No. A sandbox keeps the work away from the real world, and then it’s up to you to bring it there. Rehearse shows you the whole job, and what you approve happens for real, once, with a record of who said yes. When your agent runs tests, they do run behind a wall, but that is an extra you can switch off, and whatever would touch the real world still waits for your yes.</p><p>If your agents already run in a container or a virtual machine, keep it. The two go well together.</p></details>
     <details class="q"><summary>Where do my keys and data go?</summary><p>Nowhere new. Locally, everything stays on your computer. On GitHub, everything runs in your own Actions with your own secrets. Licence keys are checked with Polar, the payment provider, and if Polar can’t be reached your work isn’t blocked.</p></details>
     <details class="q"><summary>What does it cost to run?</summary><p>Next to nothing on top of your plan. Rehearse has no AI in it, so there are no tokens to pay for: the only AI at work is your own agent. On a computer, it doesn’t need GitHub at all. On pull requests, it runs in your own GitHub Actions. That is free on public repositories. On private ones it uses the running time that comes with your GitHub account, and an approval usually takes well under a minute.</p><p>One thing can add up: escalation needs Rehearse to look by the clock. Hourly checks on a private repository use about 720 GitHub Actions minutes a month, or about 260 on workdays only. It is off until you turn it on, and public repositories and self-hosted runners use none of those minutes. <a href="https://github.com/dennisgbay22-rgb/rehearse#rules">How often to look</a></p></details>
     <details class="q"><summary>Does it work with Postgres?</summary><p>Yes, with every paid plan, and free on public repositories: your own server or a hosted one, with nothing else to install. The agent’s writes are rehearsed in transactions that are always rolled back, new ids stay placeholders until they are real, and everything you approve is applied in one checked transaction. SQLite is free.</p></details>

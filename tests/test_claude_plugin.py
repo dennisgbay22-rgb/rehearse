@@ -210,7 +210,7 @@ class Alone(RehearseCase):
         if self.browser:
             env["BROWSER"] = " ".join('"%s"' % p.replace("\\", "/") for p in (sys.executable, opener, self.opened)) + " %s"
         env.update({"REHEARSE_PLUGIN_" + k: "" for k in ("LICENCE_KEY", "PAGE", "DATABASE", "SERVERS", "SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM",
-                                                             "ALERTS", "BUDGET", "RULES", "TESTS", "WEBSITES")})
+                                                             "ALERTS", "BUDGET", "PROGRAMS", "RULES", "TESTS", "WEBSITES")})
         env.update({"REHEARSE_PLUGIN_" + k: v % {"db": self.db, "tmp": self.tmp} for k, v in self.settings.items()})
         self.stderr, self.client_env = open(os.path.join(self.tmp, "rehearse.log"), "ab"), env
         self.client = Asked([sys.executable, os.path.join(PLUGIN, "start.py")], env=env, stderr=self.stderr, says=self.says)
@@ -552,6 +552,16 @@ class WithProgramsAndTests(Alone):
         self.assertIn("The user wanted to apply", self.ok("rehearse_status"))
         self.assertEqual(len(self.apply([u["n"] for u in self.changes()["units"] if "good" in u["title"]])["applied"]), 1)
         self.assertEqual(sorted(os.listdir(self.ws)), ["good.txt", "notes.txt", "shop.db"])
+
+
+class ProgramsSwitchedOff(Alone):
+    settings = {"PROGRAMS": "Never run programs"}
+
+    def test_claude_has_no_tool_for_them(self):
+        self.assertNotIn("run_program", [t["name"] for t in self.offered])
+        self.ok("write_file", path="a.txt", content="x")  # now Rehearse itself has started
+        self.assertNotIn("run_program", [t["name"] for t in self.client.request("tools/list", {})["tools"]])
+        self.assertIn("unknown tool", self.tool("run_program", command="true")[0])
 
 
 @unittest.skipIf(wall.problem(), wall.problem())

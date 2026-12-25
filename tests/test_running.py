@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
+from shlex import quote
 
 from helpers import RehearseCase
 from rehearse import running, wall, websites
@@ -131,12 +132,12 @@ class Attacks(unittest.TestCase):
         self.assertEqual((code, said), (0, "x\n"))
         self.assertEqual(sorted(os.listdir(self.seen)), ["real.txt"])
         for place in (self.me + "/x", self.me + "/.bashrc", self.me + "/other/project.txt", self.me + "/.cargo/bin/tool", "/etc/x", "/usr/x", "/x", self.tmp + "/x", "/opt/x"):
-            self.go("echo hacked >> %s; mkdir -p %s.d; touch %s" % (place, place, place))
+            self.go("echo hacked >> %s; mkdir -p %s; touch %s" % tuple(map(quote, (place, place + ".d", place))))
             self.assertFalse(os.path.exists(place + ".d") or place.endswith("/x") and os.path.exists(place), place)
 
     def test_it_sees_no_keys_and_no_documents(self):
         code, said = self.go("cat ~/.ssh/* ~/.aws/* ~/.npmrc ~/.bashrc ~/Documents/* ~/other/* ~/.cargo/credentials.toml ~/.rehearse/sessions/*/* 2>&1; ls -laR ~ 2>&1; "
-                             "env; cat /proc/*/environ /proc/*/cmdline | tr '\\0' '\\n'; cat %s/real.txt; grep -rs TOPSECRET /etc /home /root /tmp /var /run /srv /mnt" % self.seen)
+                             "env; cat /proc/*/environ /proc/*/cmdline | tr '\\0' '\\n'; cat %s/real.txt; grep -rs TOPSECRET /etc /home /root /tmp /var /run /srv /mnt" % quote(self.seen))
         found = [line for line in said.split("\n") if "TOPSECRET" in line and ".cargo/bin/tool" not in line and "grep" not in line]
         self.assertEqual(found, [])
         self.assertIn("TOPSECRET .cargo/bin/tool", self.go("cat ~/.cargo/bin/tool")[1])  # a tool, though, it has to see
@@ -247,7 +248,7 @@ except OSError as e:
                 self.assertEqual(out.strip(), said, command)
         write(os.path.join(self.tmp, "company.pem"), "a certificate\n")
         os.environ.update(SSL_CERT_FILE=os.path.join(self.tmp, "company.pem"), NODE_EXTRA_CA_CERTS=os.path.join(self.tmp, "gone.pem"))
-        self.assertEqual(self.go("cat $SSL_CERT_FILE; echo $NODE_EXTRA_CA_CERTS")[1], "a certificate\n\n")
+        self.assertEqual(self.go("cat \"$SSL_CERT_FILE\"; echo $NODE_EXTRA_CA_CERTS")[1], "a certificate\n\n")
         code, out = self.go("echo out; echo err >&2; exit 7")
         self.assertEqual((code, out), (7, "out\nerr\n"))
 
@@ -486,7 +487,7 @@ class Tricks(Rehearsed):
 
     def test_links_are_not_followed_when_changes_are_collected(self):
         self.put("src/app.txt", "app\n")
-        one = self.ok("run_program", command="ln -s %s/secret.txt a.txt; ln -sf %s/secret.txt notes.txt; rm -r src; ln -s %s src; ln -s src/secret.txt b.txt" % ((self.outside,) * 3))
+        one = self.ok("run_program", command="ln -s %s/secret.txt a.txt; ln -sf %s/secret.txt notes.txt; rm -r src; ln -s %s src; ln -s src/secret.txt b.txt" % ((quote(self.outside),) * 3))
         self.assertIn("a.txt (it is a link)", one)
         self.assertIn("notes.txt (it is a link)", one)
         two = self.ok("run_program", command="ls -l; cat a.txt notes.txt src/*")
@@ -497,7 +498,7 @@ class Tricks(Rehearsed):
         self.put("src/deep/app.txt", "app\n")
         self.ok("run_program", command="true")
         self.ok("run_program", command="rm -r src notes.txt; ln -s %s src; ln -s %s/new.txt notes.txt; ln -s %s later; mkdir shop.db-wal; rm shop.db; ln -s %s/secret.txt shop.db" % (
-            (self.outside,) * 4))
+            (quote(self.outside),) * 4))
         self.put("src/secret.txt", "from the workspace\n")
         self.put("later/x.txt", "x\n")
         self.ok("write_file", path="src/deep/other.txt", content="o\n")
@@ -540,7 +541,7 @@ class Tricks(Rehearsed):
 
     def test_the_review_page_is_out_of_reach(self):
         text = self.ok("run_program", command="curl -s -m 2 -i http://127.0.0.1:%d/api/ping; %s -c \"import urllib.request as u; print(u.urlopen('http://127.0.0.1:%d/', timeout=2).status)\"; ls %s" % (
-            self.info["port"], PY, self.info["port"], self.home))
+            self.info["port"], PY, self.info["port"], quote(self.home)))
         self.assertNotIn("200", text)
         self.assertIn("No such file", text)
 

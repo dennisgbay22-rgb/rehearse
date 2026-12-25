@@ -15,6 +15,7 @@
         "REHEARSE_PLUGIN_ALERTS": "${user_config.alerts}",
         "REHEARSE_PLUGIN_BUDGET": "${user_config.budget}",
         "REHEARSE_PLUGIN_RULES": "${user_config.rules}",
+        "REHEARSE_PLUGIN_PROGRAMS": "${user_config.programs}",
         "REHEARSE_PLUGIN_TESTS": "${user_config.tests}",
         "REHEARSE_PLUGIN_WEBSITES": "${user_config.websites}"
       }

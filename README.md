@@ -608,8 +608,7 @@ checks that the result is the same.
 ## About
 
 Rehearse is made by Dennis Norman Brown, from a series of manuscripts on bounded-consequence security for AI agents.
-Contributions are welcome ([CONTRIBUTING.md](CONTRIBUTING.md)); security reports go privately to
-[dennisgbay22@gmail.com](mailto:dennisgbay22@gmail.com) ([SECURITY.md](SECURITY.md)).
+Security reports go privately to [dennisgbay22@gmail.com](mailto:dennisgbay22@gmail.com) ([SECURITY.md](SECURITY.md)).
 
 Licensed under the [PolyForm Noncommercial License 1.0.0](LICENCE.md). Commercial use needs a [plan](#pricing), except on
 public repositories. The [commercial licence](COMMERCIAL.md) has the terms.

@@ -178,7 +178,7 @@
    "n": 5,
    "kind": "email",
    "title": "Email to ada@example.com: Your refund for order 1042",
-   "status": "applying",
+   "status": "applied",
    "payload": {
     "to": [
      "ada@example.com"
@@ -190,11 +190,18 @@
     "when": null
    },
    "token": "rh-wnr4evnf",
-   "result": null,
+   "result": {
+    "message_id": "<rehearse.20261225-053504-d7fb.u5@localhost>",
+    "to": [
+     "ada@example.com"
+    ],
+    "saved_to": "/home/runner/work/_temp/rehearse-pr-2329/demo/outbox/20261225-053504-d7fb-u5.eml"
+   },
    "error": null,
    "created": 1798176904.2812278,
    "updated": 1798176904.2812278,
-   "conflict": null
+   "conflict": null,
+   "applied_at": 1798179899.4132361
   },
   "u6": {
    "id": "u6",
@@ -266,5 +273,5 @@
  "run": "51732882876.1.demo",
  "requests": [],
  "sealed": "43221929f32e1beb735e1a851905225c",
- "round": 1798179898.258417
+ "round": 1798179899.4132817
 }

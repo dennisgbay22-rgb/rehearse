@@ -1,10 +1,13 @@
 """What nobody may be able to do: send a secret elsewhere, or get something applied that the approver didn't approve."""
 import base64
+import html
 import json
 import os
+import random
 import re
 import sys
 import threading
+import time
 import unittest
 import urllib.parse
 from unittest import mock
@@ -16,7 +19,7 @@ sys.path.insert(0, ROOT)
 from rehearse import github  # noqa: E402
 from rehearse.core import mask_secrets, same_server, visible  # noqa: E402
 from rehearse.session import _looks_like_a_change  # noqa: E402
-from test_github import GitHubFlow, Session, git, issue_links, now, row, seen  # noqa: E402
+from test_github import GitHubFlow, Session, called, git, made_of, now, row, seen  # noqa: E402
 
 KEY = "sk-very/secret+key=="
 
@@ -287,7 +290,7 @@ class OnPullRequests(GitHubFlow):
         self.publish()
         c = self.fake.changeset_comment()
         good = c["body"]
-        detail = good[good.index("<details><summary>#<!-- -->6"):good.index("</details>", good.index("<details><summary>#<!-- -->6")) + 10]
+        detail = good[good.index("<details><summary>#%s6" % github.QUIET):good.index("</details>", good.index("<details><summary>#%s6" % github.QUIET)) + 10]
         start, end = good.index("<!-- rehearse:list"), good.index("<!-- rehearse:end")
         for what, body in (("another address", good.replace("ada@example.com", "bob@example.com")), ("a change left out of the list", "\n".join(
                 line for line in good.split("\n") if not line.startswith(row(6)))), ("a detail left out", good.replace(detail, "")),
@@ -304,17 +307,30 @@ class OnPullRequests(GitHubFlow):
         self.assertEqual(self.comment_event("alice", "/rehearse apply"), 0, self.said())
         self.assertEqual(self.branch_file("unrelated.txt"), "independent\n")
 
-    def test_no_number_becomes_a_link_to_an_issue(self):
-        """GitHub makes one of "#12" or "GH-12", and writes a note under that issue. What the agent wrote counts too."""
-        odd = "Fixes #12, GH-3 and acme/shop#4 https://localhost/#5"
-        self.agent(("send_email", {"to": "ada@example.com", "subject": odd, "body": odd}), ("write_file", {"path": "#12 GH-3.md", "content": odd}),
+    def test_what_an_agent_writes_links_to_no_issue_and_calls_nobody(self):
+        """GitHub makes a link of "#12", with a note under that issue. It notifies "@torvalds", and "$x$" becomes a formula. The places where
+        such a text can come: a subject, a file's path, an address, a tool's answer, a problem. tearDown looks through all that was written."""
+        odd = "Fixes #12, GH-3, acme/shop#4 https://localhost/#5 docs/issues/6 x/@torvalds $x$ :tada: %s" % ("16c999e8c71134401a78d4d46435517b2271d6ac")
+        self.agent(("send_email", {"to": "ada@example.com", "subject": odd, "body": odd}), ("write_file", {"path": "@torvalds/issues/12 GH-3 $x$.md", "content": odd}),
                    ("http_request", {"method": "POST", "url": self.api.url + "/tickets#12", "body": {"note": odd}}),
+                   ("http_request", {"method": "POST", "url": "https://api.github.com/repos/acme/shop/issues/12/comments?a=1&b=@torvalds", "body": {"body": odd}}),
+                   ("http_request", {"method": "POST", "url": self.api.url + "/issues", "body": {"title": odd}}),
+                   ("http_request", {"method": "POST", "url": self.api.url + "/fail?@torvalds#12", "body": odd}),
                    ("send_email", {"to": "bob@example.com", "subject": "same", "body": "x"}), ("send_email", {"to": "bob@example.com", "subject": "same", "body": "x"}))
-        self.assertIn("Fixes #12, GH-<!-- -->3 and acme/shop#4", seen(self.fake.changeset_comment()["body"]))
-        for step, code in (("what if", 1), ("what if 3.id=1", 0), ("apply 9", 1), ("apply 3", 0), ("discard 2", 0), ("undo 3", 1), ("apply", 0), ("undo all", 1)):
-            self.assertEqual(self.comment_event("alice", "/rehearse " + step), code, self.said())
-        self.assertGreater(len(self.fake.written), 10)  # tearDown looks through them, and through the commits
-        self.assertEqual(issue_links("#1 `#2` [#3](x) \\[#4](x) `` `#5` `` &#39; #<!-- -->6 a#7 GH-8\n```\n#9\n```\n"), ["#1", "#4", "#7", "GH-8"])
+        shown = seen(self.fake.changeset_comment()["body"])
+        self.assertIn("**Subject:** %s\n" % odd, shown)
+        self.assertEqual(shown.count("https://api.github.com/repos/acme/shop/issues/12/comments?a=1&amp;b=@torvalds"), 2)  # in the list and in the fold
+        for step, code in (("what if", 1), ("what if 3.id=1", 0), ("apply 99", 1), ("apply 3", 0), ("discard 2 4", 0), ("undo 3", 1), ("apply 5", 0), ("apply", 1), ("undo all", 1)):
+            self.assertEqual(self.comment_event("alice", "/rehearse " + step), code, (step, self.said()))
+            if step == "apply":
+                self.assertIn("⛔ Stopped at #6", self.said())  # and not at a list that it doesn't know again
+        self.assertIn("html_url [https:<b></b>//github.com/acme/shop/issues/<b></b>12](https://github.com/acme/shop/issues/12)", self.fake.changeset_comment()["body"])
+        self.assertGreater(len(self.fake.written), 12)
+
+    def test_how_these_tests_see_what_github_does(self):
+        self.assertEqual(made_of("#1 `#2` [#3](x) \\[#4](x) `` `#5` `` &#39; #<!-- -->6 a#7 GH-8 xGH-9 /pull/10 #<b></b>11 $a$ $<b></b>a$ :x: 12:30:45 \\#12 36eb8de4 https://x.test/36eb8de4\n```\n#13\n```\n<summary>`#14`</summary>"),
+                         ["#1", "#4", "#6", "#7", "GH-8", "/pull/10", "$a$", ":x:", "#12", "#14", "36eb8de4"])
+        self.assertEqual(called("@a `@b` x/@c x@d @<!-- -->e @<b></b>f (@g/h) \\@i"), ["a", "c", "e", "g/h", "i"])
 
     def test_a_list_from_before_the_marks_is_still_good(self):
         """Rehearse 0.3.10 and older wrote "#1" without the mark that shows nothing. Such a list may wait when 0.3.11 comes."""
@@ -322,7 +338,7 @@ class OnPullRequests(GitHubFlow):
         self.fake.written.clear()
         c = self.fake.changeset_comment()
         c["body"] = before = seen(c["body"])
-        self.assertNotIn("#<!-- -->", before)
+        self.assertNotIn("#<", before)
         self.assertEqual(github.ticks(before), {n: True for n in range(1, 7)})
         c["body"] = before.replace("- [x] **#1 ", "- [ ] **#1 ")
         self.assertEqual(self.run_for("edited", c, before), 0)
@@ -333,8 +349,28 @@ class OnPullRequests(GitHubFlow):
         self.assertIn("✅ Applied #6.", self.said())
         self.assertIn(row(1, " "), c["body"])  # written again by this version
 
+    def test_a_list_that_an_older_version_wrote_differently_is_written_again_first(self):
+        """It had a mark of another kind after an @, which is as good, and it showed "&amp;" in addresses, which isn't what the agent wrote."""
+        self.agent(("send_email", {"to": "ada@example.com", "subject": "ping @alice", "body": "x"}), ("write_file", {"path": "a.txt", "content": "x"}))
+        self.fake.written.clear()
+        c = self.fake.changeset_comment()
+        c["body"] = c["body"].replace("@" + github.QUIET, "@<!-- -->").replace(github.QUIET, "")
+        self.assertIn("ping @<!-- -->alice", c["body"])
+        self.fake.written.clear()
+        self.assertEqual(self.comment_event("alice", "/rehearse apply 2"), 0, self.said())
+        self.agent(("send_email", {"to": "ada@example.com", "subject": "see https://x.test/?a=1&b=2", "body": "x"}))
+        c = self.fake.changeset_comment()
+        self.assertEqual(c["body"].count("https://x.test/?a=1&b=2"), 2)  # in the list and in its subject. The title of the fold is HTML
+        c["body"] = seen(c["body"]).replace("https://x.test/?a=1&b=2", "https://x.test/?a=1&amp;b=2")
+        self.fake.written.clear()
+        self.assertEqual(self.comment_event("alice", "/rehearse apply"), 1)
+        self.assertIn("It has been written again. Look at it, then comment again.", self.said())
+        self.assertEqual(len(self.smtp.messages), 0)
+        self.assertEqual(self.comment_event("alice", "/rehearse apply"), 0, self.said())
+        self.assertEqual(len(self.smtp.messages), 1)
+
     def test_whatever_the_agent_writes_the_comment_can_be_checked(self):
-        odd = "a\r\nb <!-- c --> <details> `x` ``` ~~~ - [x] **#1 \u202e\u200b\x07 @alice %%{init: {}}%% é 名前 ⏭️ | $x$ &amp; \\"
+        odd = "a\r\nb <!-- c --> <details> `x` ``` ~~~ - [x] **#1 \u202e\u200b\x07 @alice %%{init: {}}%% é 名前 ⏭️ | $x$ &amp; \\ #<b></b>2 GH-3 /issues/4 https://x.test/#5 :x: 16c999e8c71134401a78d4d46435517b2271d6ac"
         s = self.agent(("send_email", {"to": "ada@example.com", "subject": "- [x] " + odd, "body": odd + "\n- [ ] x\n" + odd}),
                        ("http_request", {"method": "POST", "url": self.api.url + "/tickets", "body": {"note": odd}, "headers": {"X-Odd": "<b>"}}),
                        ("write_file", {"path": "odd [x] `b` &amp; @alice.md", "content": odd}), ("send_email", {"to": "bob@example.com", "subject": "big", "body": "line <b>\n" * 4000}),
@@ -628,7 +664,7 @@ class OnPullRequests(GitHubFlow):
         body = self.fake.changeset_comment()["body"]
         self.assertIn("This page answers differently now.", body)
         self.assertIn(">   - customer: changed", body)
-        self.assertIn(">   - tags: “2 items” then, “3 items” now", body)
+        self.assertIn(">   - tags: “2 items” then, “3 items” now", seen(body))
         self.assertNotIn("Private", body)
         self.assertEqual(body.count("answers differently"), 1)  # the page with a clock and the one with a token are as they were
 
@@ -725,14 +761,64 @@ class OnPullRequests(GitHubFlow):
         self.assertEqual(self.api.writes(), [])
 
     def test_text_is_shown_as_it_is(self):
-        for text, shown in (("a <b>c</b> & d", "a &lt;b&gt;c&lt;/b&gt; &amp; d"), ("[Refund](https://evil.test)", "\\[Refund\\](https://evil.test)"), ("hi\n- [x] **#1", "hi - \\[x\\] \\*\\*#<!-- -->1"),
-                            ("ping @torvalds, not ada@example.com", "ping @<!-- -->torvalds, not ada@example.com"), ("see https://x.test/a_b_c", "see https://x.test/a_b_c"),
-                            ("Fixes #12, gh-3 and acme/shop#4; see https://x.test/a#5 (#6)", "Fixes #<!-- -->12, gh-<!-- -->3 and acme/shop#<!-- -->4; see https://x.test/a#5 (#<!-- -->6)"),
-                            ("https://x.test/@bob/a#1 http://localhost/#2 https://:@torvalds", "https://x.test/@bob/a#1 http://localhost/#<!-- -->2 https://:@<!-- -->torvalds"),
-                            ("no. 1, # 1, C#, &#39; and #a1", "no. 1, # 1, C#, &amp;#<!-- -->39; and #a1")):
+        q = github.QUIET
+        for text, shown in (("a <b>c</b> & d", "a &lt;b&gt;c&lt;/b&gt; &amp; d"), ("[Refund](https://evil.test)", "\\[Refund\\](https:%s//evil.test)" % q), ("hi\n- [x] **#1", "hi - \\[x\\] \\*\\*#%s1" % q),
+                            ("ping @torvalds, not ada@example.com", "ping @%storvalds, not ada@example.com" % q), ("see https://x.test/a_b?c=1&d=2.", "see https://x.test/a_b?c=1&d=2."),
+                            ("Fixes #12, gh-3 (acme/shop#4)", "Fixes #{0}12, gh-{0}3 (acme/shop#{0}4)".format(q)), ("https://x.test/@bob gh-1@x.test", "https:{0}//x.test/@{0}bob gh-{0}1@{0}x.test".format(q)),
+                            ("no. 1, # 1, C#, and #a1", "no. 1, # 1, C#, and #a1"), ("# 1. - x", "\\# 1. - x"), ("12. x", "12\\. x"), ("costs $5", "costs $%s5" % q)):
             self.assertEqual(github._plain(text), shown)
         self.assertEqual([github._code(x) for x in ("a", "a`b", "`a`", "a\nb")], ["`a`", "``a`b``", "`` `a` ``", "`a b`"])
 
+    def read(self, text):
+        """What people read in the end. GitHub takes an address that it links whole, as it stands."""
+        return " ".join(w if re.match(r"\(?(https?://|www\.)", w) else html.unescape(re.sub(r"\\([!-/:-@\[-`{-~])", r"\1", seen(w))) for w in text.split())
+
+    def test_whatever_an_agent_writes_is_read_letter_for_letter(self):
+        """An approver has to see what will happen. All of NASTY was tried out on GitHub itself, letter for letter."""
+        rnd = random.Random(7)
+        bits = ["#", "1", "23", "@", "bob", "/", "issues", "pull", "discussions", "commit", "GH-", "gh-", "$", ":", "x", "https:", "http", "//", "www.", ".", "example.com", "_", "*", "`", "~", "[", "]", "(", ")", "<", ">",
+                "&", "amp;", "copy;", "\\", "|", "-", "=", "+", "!", " ", " ", " ", "é", "名", "'", '"', "?", "%20", "36eb8de", "<b></b>", "<!-- -->"]
+        for text in NASTY + ["".join(rnd.choices(bits, k=rnd.randrange(1, 14))) for _ in range(20000)]:
+            plain, fold = github._plain(text), " ".join(github._marked(w, github._html) for w in text.split())
+            self.assertEqual(self.read(plain), " ".join(text.split()), text)
+            self.assertEqual(html.unescape(seen(fold)), " ".join(text.split()), text)
+            for made in (plain, "x: " + plain, "<summary>%s</summary>" % fold):
+                self.assertEqual((made_of(made), called(made)), ([], []), (text, made))
+            self.assertFalse(re.match(r"([-+*]|#{1,6}|\d{1,9}[.)])( |$)|[-=]+$|(- )+-$|>|```|~~~", plain), text)  # no heading, list or line
+
+    def test_a_long_text_is_not_a_long_wait(self):
+        n = 60000
+        for text in ("https://" + "a" * n, "https://" + "a." * n, "https://a.b/" + "." * n + "$", "https://a.b" + ".," * n + "*", "https://a.b/" + ")" * n, "@" * n, "#1" * n, "/issues/1" * (n // 9), "$" * n, ":a" * n, ":" + "a" * n, "www." * (n // 4),
+                     "https://" * (n // 8), "1" * n + ".", "-" * n):
+            start = time.time()
+            github._bare(github._plain(text)), github._linked(text)
+            self.assertLess(time.time() - start, 5, text[:20])
+
+    def test_an_address_that_a_service_gave_back(self):
+        """GitHub would show an issue's as "#12", which looks like a change. It is a link to exactly what it says."""
+        q = github.QUIET
+        for text, shown in (("https://github.com/acme/shop/issues/12", "[https:{0}//github.com/acme/shop/issues/{0}12](https://github.com/acme/shop/issues/12)".format(q)),
+                            ("https://github.com/acme/shop/pull/3#issuecomment-1", "[https:{0}//github.com/acme/shop/pull/{0}3#issuecomment-1](https://github.com/acme/shop/pull/3#issuecomment-1)".format(q)),
+                            ("https://x.test/t/8056167045", "https://x.test/t/8056167045"), ("https://x.test/a_b?c=1&d=2", "https://x.test/a_b?c=1&d=2"), ("12", "12"), ("#12", "#%s12" % q),
+                            ("https://github.com/acme/shop/commit/36eb8de4", "https:{0}//github.com/acme/shop/commit/36eb8d{0}e4".format(q)), ("36eb8de4e643", "36eb8d%se4e643" % q)):
+            self.assertEqual(github._linked(text), shown)
+        for text in ("https://github.com/acme/shop/issues/12)](https://evil.test", "javascript:alert(1)//github.com/a/b/issues/12", "https://github.com/acme/shop/issues/12 x", "(https://github.com/acme/shop/issues/12)",
+                     "https://github.com/acme/shop/issues/12…", "www.github.com/acme/shop/issues/12", "https://github.com@evil.test/issues/12", "[a](https://github.com/acme/shop/issues/12)"):
+            self.assertNotRegex(github._linked(text), r"(?<!\\)\]\(", text)
+
+
+R, SHA = "acme/shop", "16c999e8c71134401a78d4d46435517b2271d6ac"
+NASTY = [
+    "#5", "x#5", "(#5)", "/#5", "#5.txt", "##5", "&#35;5", "&num;5", "#&#53;", "GH-5", "/gh-5", "xGH-5", "éGH-5", "名#5", "é@bob", "＃5", "＠bob", "#５", R + "#5", "x/" + R + "#5", R + "/issues/5", R + "/pull/5", R + "/ISSUES/5",
+    "docs/issues/5.md", "src/pull/5/index.ts", "a/b/" + R + "/discussions/5.md", "api.github.com/repos/" + R + "/issues/5/comments", "https://api.github.com/repos/" + R + "/issues/5/comments", "https://github.com/" + R + "/issues/5",
+    "www.github.com/" + R + "/issues/5", "ftp://github.com/" + R + "/issues/5", "HTTPS://GITHUB.COM/" + R + "/issues/5", "xhttps://github.com/" + R + "/issues/5", '"https://github.com/' + R + '/issues/5"', "<https://github.com/" + R + "/issues/5>",
+    "https://github.com/" + R + "/issues/5,#6", "git@github.com:" + R + "/issues/5", "https://github.com/" + R + "/compare/a...b", "https://x.example/#5", "https://x.example/*a*/issues/5", "https://x.example/a_b_c", "https://x.example/_a_",
+    "https://*.example.com/*", "https://x_y.example.com/_a_", "https://-x.example/_a_", "https://localhost/_a_", "http://127.0.0.1:8765/a_b_c", "https://x.example/?a=1&copy=2", "https://x.example/?a=1&copy;", "https://x.example/a<b>c",
+    "(https://x.example/a_b_c).", "[https://x.example/a_b_c]", "_https://x.example/_a_", "https://graph.example.com/v1.0/users?$filter=a&$top=5", "https://x.example/:x:", "https://user:pass@x.example/_a_", "gh-5@example.com", "_a_@example.com",
+    "a-@bob", "x/@bob", "node_modules/@types/node/index.d.ts", "https://x.example/@bob", "https://:@bob", "`@bob`", "`#5`", "*#5*", "~~#5~~", "[#5](https://x.example)", "![#5](https://x.example/a.png)", "\\#5", "<b>#5</b>", "<!-- #5 -->",
+    "#<!-- -->5", "#<b></b>5", "@<b></b>bob", "#5#6#7", ":white_check_mark:", "a:x:b", "(:x:)", ":100:", ":+1:", "12:30:45", "$x$", "Pay $30$ now", "$\\phantom{1000}5$", "$`x`$", "$$x$$", "$5 and 6$", "# x", "- x", "+ x", "1. x", "1) x", "---",
+    SHA, SHA[:7], SHA[:8], R + "@" + SHA, "bob@" + SHA[:7], SHA + "..." + SHA, "0000" + SHA[:8], "`x`" + SHA, SHA + ".txt", "https://github.com/" + R + "/commit/" + SHA, "https://github.com/" + R + "/issues/5?x=1#a", "8056167045",
+    "\\$x\\$", "\\`x\\`", "\\\\`#5`", "\\@bob", "```js #5```", "`` ` #5 ` ``", "&amp;#35;5", "&#64;bob", "&commat;bob", "&#36;x&#36;", "- - -", "===", "> x", "```", "~~~", "| a | b |", "- [ ] x", "[^1]: x", "<details>", "</summary>", "<@U123>", "a\\", "\\\\", "${secret:NAME}", "a_b_c __init__.py *args **kwargs", "SELECT * FROM a WHERE b_c = '*'", "&amp; &lt;b&gt; &nbsp;"]
 
 for name in [n for n in dir(GitHubFlow) if n.startswith("test_")]:
     if name not in OnPullRequests.__dict__:

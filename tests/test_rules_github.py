@@ -13,7 +13,7 @@ from unittest import mock
 from helpers import ROOT  # noqa: F401 - puts Rehearse on the path
 from rehearse import github
 from rehearse.session import Session
-from test_github import GitHubFlow, git, seen
+from test_github import GitHubFlow, called, git, seen
 
 
 class RulesFlow(GitHubFlow):
@@ -204,12 +204,12 @@ class RulesFlow(GitHubFlow):
         self.staged(self.ticket(900), self.ticket(40))
         for _ in range(3):
             self.clock()
-        said = [seen(c["body"]) for c in self.fake.comments[7] if "second opinion" in c["body"]]
-        self.assertEqual(len(said), 1)
-        self.assertIn("#1: **look closely**", said[0])
-        self.assertIn("#2: **looks fine**", said[0])
-        self.assertNotIn("<b>", said[0])
-        self.assertNotRegex(said[0], r"(?<!\w)@everyone")
+        said = [c["body"] for c in self.fake.comments[7] if "second opinion" in c["body"]]
+        self.assertEqual((len(said), called(said[0])), (1, []))
+        self.assertIn("@everyone &lt;b&gt;fine", seen(said[0]))
+        self.assertIn("#1: **look closely**", seen(said[0]))
+        self.assertIn("#2: **looks fine**", seen(said[0]))
+        self.assertNotIn("<b>", seen(said[0]))
         self.assertEqual(self.api.tickets, {})
         self.assertEqual(self.comment_event("alice", "/rehearse advise"), 0)
         self.assertEqual(self.comment_event("alice", "/rehearse apply"), 1)

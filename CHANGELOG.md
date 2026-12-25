@@ -2,10 +2,19 @@
 
 ## 0.3.11
 
-- **A change's number on a pull request is only a number.** Rehearse counts its changes #1, #2 and so on, and GitHub took these for the
-  issues and pull requests of your repository: it linked to them, and wrote a note under each that it had been mentioned. The commits in
-  which Rehearse records what was applied did the same, and so did a "#12" or "GH-12" in what an agent wrote. None of them links
-  anywhere now. Lists that are already waiting for approval stay as good as they were. Notes that GitHub has written before stay where they are.
+All of this is about pull requests. It was tried out on GitHub itself, with several hundred difficult texts in every kind of place that a comment has.
+
+- **What an agent wrote is shown letter for letter.** GitHub makes something of its own out of some texts, and then an approver sees something else
+  than what will happen: "$30$" became a formula, ":x:" a picture, a commit's number was cut to seven characters, an issue's address to "#12",
+  and an address with an & in it was shown with "&amp;amp;". In the list, the details and Rehearse's answers, such a text now stays as it is.
+- **A change's number is only a number.** Rehearse counts its changes #1, #2 and so on, and GitHub took these for the issues and pull requests of
+  your repository: it linked to them, and wrote a note under each that it had been mentioned. So did the commits in which Rehearse records
+  what was applied, and a "#12", "GH-12" or "/issues/12" in what an agent wrote. Notes that GitHub has written before stay where they are.
+- **What an agent writes notifies nobody.** An "@name" in it could still do that, if a slash, a dot or a hyphen stood before it, as in "packages/@name",
+  or if there was a formula in the same comment. When changes were applied by merging, the receipt could say "@a merge" and call the person of that name.
+- An address that a service gave back, such as the one of a new issue, is a link that says exactly where it leads.
+- Lists that are already waiting for approval stay good. If yours shows one of these texts in the old way, Rehearse writes it again and asks you to look
+  once more.
 
 ## 0.3.10
 

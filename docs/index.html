@@ -211,7 +211,8 @@ pre{font:14px/1.65 var(--mono);margin:0;overflow-x:auto;tab-size:2}
 /* Questions */
 .asked{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.75fr);gap:36px clamp(40px,6vw,110px)}
 details.q{border-top:1px solid var(--line)}
-details.q:last-child{border-bottom:1px solid var(--line)}
+details.q:last-of-type{border-bottom:1px solid var(--line)}
+.ask{margin-top:26px;font-size:clamp(17px,1.35vw,19px)}
 details summary{cursor:pointer}
 .q summary,.file summary{list-style:none;display:flex;justify-content:space-between;gap:24px;align-items:center;padding:20px 0 21px;font-weight:550;font-size:clamp(18px,1.55vw,21px);line-height:1.35;letter-spacing:-.012em}
 .file summary{font-size:17px;padding:15px 0 16px}
@@ -563,6 +564,7 @@ jobs:
     <details class="q"><summary>What does it cost to run?</summary><p>Next to nothing on top of your plan. Rehearse has no AI in it, so there are no tokens to pay for: the only AI at work is your own agent. On a computer, it doesn’t need GitHub at all. On pull requests, it runs in your own GitHub Actions. That is free on public repositories. On private ones it uses the running time that comes with your GitHub account, and an approval usually takes well under a minute.</p><p>One thing can add up: escalation needs Rehearse to look by the clock. Hourly checks on a private repository use about 720 GitHub Actions minutes a month, or about 260 on workdays only. It is off until you turn it on, and public repositories and self-hosted runners use none of those minutes. <a href="https://github.com/dennisgbay22-rgb/rehearse#rules">How often to look</a></p></details>
     <details class="q"><summary>Does it work with Postgres?</summary><p>Yes, with every paid plan, and free on public repositories: your own server or a hosted one, with nothing else to install. The agent’s writes are rehearsed in transactions that are always rolled back, new ids stay placeholders until they are real, and everything you approve is applied in one checked transaction. SQLite is free.</p></details>
     <details class="q"><summary>Can it run inside our own network?</summary><p>Yes. Rehearse runs where your agents run, with no Rehearse cloud service. Rehearse Enterprise adds sign-in with your identity provider, an audit trail for your SIEM, and signed licences that work with no internet access at all.</p></details>
+    <p class="ask">Another question? <a href="https://github.com/dennisgbay22-rgb/rehearse/discussions">Ask it on GitHub</a>.</p>
     </div>
   </div>
 </section>
@@ -576,7 +578,7 @@ jobs:
     <a class="btn go" href="demo.html">Open the live demo</a>
     <footer>
       <p>Rehearse is made by Dennis Norman Brown. <a href="https://github.com/dennisgbay22-rgb/rehearse">Source on GitHub</a>, licensed under the PolyForm Noncommercial License 1.0.0, with a <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/COMMERCIAL.md">commercial licence</a> for paid plans. Questions, licences and security reports: <a href="mailto:dennisgbay22@gmail.com">dennisgbay22@gmail.com</a>.</p>
-      <div class="links"><a href="demo.html">Live demo</a><a href="ai-made-up-the-reason.html">The story</a><a href="#pricing">Pricing</a></div>
+      <div class="links"><a href="demo.html">Live demo</a><a href="ai-made-up-the-reason.html">The story</a><a href="#pricing">Pricing</a><a href="https://github.com/dennisgbay22-rgb/rehearse/discussions">Ask a question</a></div>
     </footer>
   </div>
 </div>

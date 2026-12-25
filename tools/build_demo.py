@@ -1,7 +1,7 @@
 """Build docs/demo.html: the real review page, with the real Rehearse behind it, running in the visitor's browser.
 
 Python runs there in WebAssembly (Pyodide). The page carries Rehearse's own source, the made-up shop (tools/live_world.py) and what a real AI
-agent asked for in it (docs/demo-data.json, recorded with tools/record_agent.py).
+agent asked for in it (docs/demo-data.json, recorded with tools/record_agent.py). Programs run in a second Python (tools/demo_ai/second_python.py).
 """
 import base64
 import io
@@ -64,9 +64,11 @@ STYLE = """
 #live-log th{font-weight:450;color:#8B9992}
 #live-log th,#live-log td{text-align:left;padding:2px 20px 2px 0;vertical-align:top}
 #live-log .end{list-style:none;margin-left:-22px;font-weight:550}
+#live-log pre{margin:6px 0 3px;padding:9px 13px;border:0;border-radius:7px;background:rgba(0,0,0,.34);font:13.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#C3CEC7;white-space:pre-wrap}
+#live-log pre b{font-weight:600;color:#6FDDA0}#live-log pre.failed b{color:#FFA48F}
 #demo-said{background:rgba(242,181,70,.13);border-radius:7px;padding:10px 14px;overflow-wrap:anywhere;color:#F6E3BC}
 .bar{background:#FBFCFB}
-@media (max-width:680px){.demo-in{padding:14px 18px 22px}#live-log th,#live-log td{padding-right:12px}}
+@media (max-width:680px){#live textarea{min-height:6.2em}.demo-in{padding:14px 18px 22px}#live-log th,#live-log td{padding-right:12px}}
 """
 
 BAR = """<div class="demo-bar" role="note"><div class="demo-in">
@@ -75,7 +77,8 @@ BAR = """<div class="demo-bar" role="note"><div class="demo-in">
 <div class="demo-actions demo-more"><form class="demo-actions" id="demo-form"><label for="demo-amount">Play the agent yourself: refund Alan $</label><input id="demo-amount" type="number" min="0.01" max="100000" step="0.01" value="5" required><button id="demo-ask" disabled>Ask Rehearse</button></form>
 <button id="demo-world" title="Someone lowers the price of order 1042 and edits notes.md while you review" disabled>Change the shop behind its back</button><button id="demo-reset">Start over</button></div>
 <p id="demo-said" role="status" hidden></p>
-<p class="fine" id="demo-who">The changes below and the judge's opinion of them are by Claude, recorded on 24 December 2026. Rules come with Pro, the AI judge with Team.</p>
+<p class="fine" id="demo-who">The changes below and the judge's opinion of them are by Claude, recorded on 25 December 2026. Rules and tests that must pass come with Pro, the AI judge with Team.</p>
+<p class="fine">Programs really run here: in a second Python in your browser, which gets a copy of the shop and nothing else. On your own computer, the operating system builds a wall around them.</p>
 </div></div>
 """ % re.search(r"<svg[^>]*>(.*)</svg>", read("docs", "assets", "mark.svg"), re.S).group(1)
 
@@ -92,10 +95,10 @@ import json, sys, traceback
 sys.path.insert(0, "/demo")
 recorded = json.loads(recorded)
 from live_world import Demo
-demo = Demo("/demo-shops", recorded)
-def answer(path, body):
+demo = Demo("/home/you", recorded)
+def answer(path, body, came):
     try:
-        return json.dumps({"ok": demo.page(path, json.loads(body))}, default=str)
+        return json.dumps(demo.ask(path, json.loads(body), json.loads(came)), default=str)
     except Exception as e:
         traceback.print_exc()
         return json.dumps({"error": "%%s: %%s" %% (type(e).__name__, e)})
@@ -105,15 +108,27 @@ def answer(path, body):
 ready.then(() => postMessage({ready: true}), (e) => postMessage({failed: String(e)}));
 onmessage = async (m) => {
   try { await ready; } catch (e) { postMessage({id: m.data.id, error: String(e)}); return; }
-  const a = JSON.parse(page(m.data.path, JSON.stringify(m.data.body || {})));
-  postMessage({id: m.data.id, ok: a.ok, error: a.error});
+  postMessage(Object.assign({id: m.data.id}, JSON.parse(page(m.data.path, JSON.stringify(m.data.body || {}), JSON.stringify(m.data.came || [])))));
 };
+"""
+
+SECOND = """
+import {loadPyodide} from "%(cdn)spyodide.mjs";
+const ready = (async () => {
+  const py = await loadPyodide({indexURL: "%(cdn)s"});
+  for (const k of ["fetch", "XMLHttpRequest", "WebSocket", "WebTransport", "EventSource", "importScripts", "Worker", "BroadcastChannel", "indexedDB", "caches"])
+    Object.defineProperty(self, k, {value: undefined});  // a program here has no internet
+  py.runPython(%(source)s, {filename: "second_python.py"});
+  return py.globals.get("run");
+})();
+ready.then(() => postMessage({ready: true}), (e) => postMessage({failed: String(e)}));
+onmessage = async (m) => { const run = await ready; postMessage({came: JSON.parse(run(JSON.stringify(m.data)))}); };
 """
 
 GLUE = """<script>
 "use strict";
 window.REHEARSE_DEMO = (function () {
-  const waiting = {};
+  const FIRST = %first, SECOND = %second, waiting = {};
   let n = 0, failed = "", worker;
   const el = (id) => document.getElementById(id);
   const say = (text) => { el("demo-said").hidden = !text; el("demo-said").textContent = text; };
@@ -123,9 +138,57 @@ window.REHEARSE_DEMO = (function () {
     say("Rehearse could not start in this browser. It needs WebAssembly and cdn.jsdelivr.net, where its Python comes from. On your own computer, `rehearse demo` shows it too.");
     for (const id of Object.keys(waiting)) { waiting[id][1](new Error("the demo could not start")); delete waiting[id]; }
   };
-  function ask(path, body) {
+  function post(path, body, came) {
     if (failed) return Promise.reject(new Error("the demo could not start"));
-    return new Promise((yes, no) => { waiting[++n] = [yes, no]; worker.postMessage({id: n, path, body}); });
+    return new Promise((yes, no) => { waiting[++n] = [yes, no]; worker.postMessage({id: n, path, body, came}); });
+  }
+
+  // Programs. Each runs in a new Python, which is started ahead and gets a copy of the shop.
+  let spare = null;
+  const working = {}, start = (source) => new Worker(URL.createObjectURL(new Blob([source], {type: "text/javascript"})), {type: "module"});
+  function second() {
+    const it = {w: start(SECOND)};
+    it.ready = new Promise((yes, no) => {
+      it.w.onerror = (e) => no(new Error(e.message));
+      it.w.onmessage = (m) => m.data.came ? it.came(m.data.came) : m.data.failed ? no(new Error(m.data.failed)) : yes();
+    });
+    it.ready.catch(() => {});
+    return it;
+  }
+  async function program(p) {
+    const it = spare || second(), ended = (code, late, said) => ({key: p.key, code, late, output: btoa(said), seconds: late ? p.seconds : 0, files: {}, gone: []});
+    spare = null;
+    let came;
+    try {
+      await it.ready;
+      came = await new Promise((yes) => {
+        const clock = setTimeout(() => yes(ended(137, true, "")), p.seconds * 1000);
+        it.came = (x) => { clearTimeout(clock); yes(x); };
+        it.w.postMessage(p);
+      });
+    } catch (e) { console.error(e); came = ended(126, false, "A second Python could not start in this browser, so nothing ran."); }
+    it.w.terminate();
+    spare = second();
+    return came;
+  }
+  async function through(path, body, r) {
+    const came = [];
+    while (r.program) {
+      came.push(await program(r.program));
+      r = await post(path, body, came);
+    }
+    return r.ok;
+  }
+  async function ask(path, body) {
+    if (path.startsWith("/api/working")) {
+      const id = path.split("=")[1], w = working[id];
+      return Promise.race([w.done, new Promise((yes) => setTimeout(() => yes({working: id, testing: w.testing}), 500))]);
+    }
+    const r = await post(path, body);
+    if (!r.program || path !== "/api/apply") return through(path, body, r);
+    const id = String(n), w = working[id] = {testing: r.program.testing, done: through(path, body, r)};  // the page says meanwhile what it waits for
+    w.done.catch(() => {});
+    return {working: id, testing: w.testing};
   }
   document.addEventListener("DOMContentLoaded", () => {
     say("Starting Rehearse in your browser. The first time this fetches about 6 MB.");
@@ -148,15 +211,15 @@ window.REHEARSE_DEMO = (function () {
     });
   });
   try {
-    worker = new Worker(URL.createObjectURL(new Blob([%s], {type: "text/javascript"})), {type: "module"});
+    worker = start(FIRST);
     worker.onerror = (e) => fail(e.message);
     worker.onmessage = (m) => {
       const d = m.data;
       if (d.failed) return fail(d.failed);
-      if (d.ready) { say(""); el("demo-ask").disabled = el("demo-world").disabled = false; return; }
+      if (d.ready) { say(""); el("demo-ask").disabled = el("demo-world").disabled = false; spare = spare || second(); return; }
       const w = waiting[d.id];
       delete waiting[d.id];
-      if (w) d.error ? w[1](new Error(d.error)) : w[0](d.ok);
+      if (w) d.error ? w[1](new Error(d.error)) : w[0](d);
     };
   } catch (e) { document.addEventListener("DOMContentLoaded", () => fail(String(e))); }
   return ask;
@@ -170,21 +233,28 @@ def in_script(value):
     return json.dumps(value).replace("<", "\\u003c")
 
 
-html = re.sub(r'<link rel="icon" href="data:[^"]*">\n', "", read("rehearse", "page.html"), count=1)  # the site has its own icons
-html = html.replace("<title>Rehearse: review the changes</title>",
-                    "<title>Rehearse live demo: review what an AI agent wants to do</title>\n"
-                    "<meta name=\"description\" content=\"The real Rehearse, running in your browser: look through what an AI agent wants "
-                    "to do, and approve it.\">\n"
-                    "<link rel=\"icon\" type=\"image/svg+xml\" href=\"assets/mark-on-light.svg\">\n"
-                    "<link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"assets/favicon-32.png\">\n"
-                    "<link rel=\"apple-touch-icon\" href=\"assets/apple-touch-icon.png\">")
-worker = WORKER % {"cdn": PYODIDE, "zip": package(), "data": json.dumps(json.dumps(json.loads(read("docs", "demo-data.json"))))}
-glue = GLUE.replace("%s", in_script(worker))
-live = "<script>\n\"use strict\";\nwindow.REHEARSE_AI = %s;\n%s</script>\n" % (in_script(AI), read("tools", "demo_ai", "live.js"))
-html = html.replace("</style>", STYLE + "</style>", 1).replace("<body>\n", "<body>\n" + BAR, 1)
-html = html.replace("<script>\n\"use strict\";\nconst KEY", glue + "<script>\n\"use strict\";\nconst KEY", 1)
-html = html.replace("</body>", live + "</body>", 1)
-assert "REHEARSE_AI" in html and "REHEARSE_DEMO = (function" in html and "demo-bar" in html
-with open(os.path.join(ROOT, "docs", "demo.html"), "w", encoding="utf-8") as f:
-    f.write(html)
-print("wrote docs/demo.html", len(html), "bytes")
+def build():
+    html = re.sub(r'<link rel="icon" href="data:[^"]*">\n', "", read("rehearse", "page.html"), count=1)  # the site has its own icons
+    html = html.replace("<title>Rehearse: review the changes</title>",
+                        "<title>Rehearse live demo: review what an AI agent wants to do</title>\n"
+                        "<meta name=\"description\" content=\"The real Rehearse, running in your browser: look through what an AI agent wants "
+                        "to do, and approve it.\">\n"
+                        "<link rel=\"icon\" type=\"image/svg+xml\" href=\"assets/mark-on-light.svg\">\n"
+                        "<link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"assets/favicon-32.png\">\n"
+                        "<link rel=\"apple-touch-icon\" href=\"assets/apple-touch-icon.png\">")
+    worker = WORKER % {"cdn": PYODIDE, "zip": package(), "data": json.dumps(json.dumps(json.loads(read("docs", "demo-data.json"))))}
+    second = SECOND % {"cdn": PYODIDE, "source": json.dumps(read("tools", "demo_ai", "second_python.py"))}
+    glue = GLUE.replace("%first", in_script(worker)).replace("%second", in_script(second))
+    live = "<script>\n\"use strict\";\nwindow.REHEARSE_AI = %s;\n%s</script>\n" % (in_script(AI), read("tools", "demo_ai", "live.js"))
+    html = html.replace("</style>", STYLE + "</style>", 1).replace("<body>\n", "<body>\n" + BAR, 1)
+    html = html.replace("<script>\n\"use strict\";\n", glue + "<script>\n\"use strict\";\n", 1)
+    html = html.replace("</body>", live + "</body>", 1)
+    assert "REHEARSE_AI" in html and "REHEARSE_DEMO = (function" in html and "demo-bar" in html
+    return html
+
+
+if __name__ == "__main__":
+    page = build()
+    with open(os.path.join(ROOT, "docs", "demo.html"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(page)
+    print("wrote docs/demo.html", len(page), "bytes")

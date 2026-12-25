@@ -32,7 +32,7 @@ from email.message import EmailMessage
 
 from . import budgets, events, services
 from .conditions import ConditionError, evaluate as evaluate_condition
-from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, MASK, PENDING, SKIPPED, UNKNOWN, NoAnswer, as_text,
+from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, MASK, PENDING, SKIPPED, UNKNOWN, WORDS, NoAnswer, as_text,
                    atomic_write, fetch, file_hash, fill_email, fill_request, fill_secrets, fill_sql, mask_secrets,
                    read_rows, refs_in, SecretError, sha, split_ref, sqlite_authorizer, sqlite_ro, substitute, text_in,
                    tls_context, Unresolved, visible, within)
@@ -216,11 +216,9 @@ def email_problem():
     if cfg["dir"]:
         return None
     if not cfg["host"]:
-        return ("Email sending is not set up. Give Rehearse REHEARSE_SMTP_HOST, REHEARSE_SMTP_USER, "
-                "REHEARSE_SMTP_PASSWORD and REHEARSE_SMTP_FROM (or REHEARSE_EMAIL_DIR to save emails as files "
-                "instead), then apply again.")
+        return "Email sending is not set up. %s." % WORDS["mail"]
     if not cfg["from"]:
-        return "Email sending needs a sender: set REHEARSE_SMTP_FROM."
+        return "Email sending needs a sender: %s." % WORDS["sender"]
     if cfg["security"] not in ("starttls", "ssl", "none"):
         return "REHEARSE_SMTP_SECURITY must be starttls, ssl or none."
     return None
@@ -537,19 +535,23 @@ class Applying:
 
     # doing it
 
-    def apply(self, ids, accept=(), force=(), request=None, actor=None, seen=None):
+    def apply(self, ids, accept=(), force=(), request=None, actor=None, seen=None, tests=()):
         """Do these changes. seen: {id: version} as the person saw them (from changes()); if the agent has changed one
-        since, nothing happens and they are shown the new one."""
+        since, nothing happens and they are shown the new one. tests: numbers of runs (running.py) that must pass once more first,
+        on exactly these changes."""
         with events.acting(actor or events.current() or events.person()):
-            return self._apply(ids, accept, force, request, seen)
+            proof, report = self._prove(ids, request, seen, tests)
+            return report or self._apply(ids, accept, force, request, seen, tests=tests, proof=proof)
 
-    def _apply(self, ids, accept=(), force=(), request=None, seen=None, by_rule=False):
+    def _with_request(self, ids, request):
+        """The agent asked for these now: apply them, and whatever they need."""
+        req = next((r for r in self.state.get("requests", []) if r["id"] == request), None) if request else None
+        return list(dict.fromkeys(list(ids) + req["units"])) if req else ids
+
+    def _apply(self, ids, accept=(), force=(), request=None, seen=None, by_rule=False, tests=(), proof=None):
         accept, force = set(accept or ()), set(force or ())
         with self.lock:
-            if request:  # the agent asked for these now: apply them, and whatever they need
-                req = next((r for r in self.state.get("requests", []) if r["id"] == request), None)
-                if req:
-                    ids = list(dict.fromkeys(list(ids) + req["units"]))
+            ids = self._with_request(ids, request)
             self._ask_database()
             order, held = self.plan(ids)
             report = {"applied": [], "held": [{"id": i, "n": self.units[i]["n"], "needs": d,
@@ -569,7 +571,7 @@ class Applying:
                 report["not_applied"] = list(order)
                 return report
             try:
-                no = self._ruled(order, by_rule) or self._checks_before(order)
+                no = self._ruled(order, by_rule) or self._not_proved(order, tests, proof) or self._checks_before(order)
             except RuleError as e:
                 no = "Nothing was applied. The rules can't be used: %s." % e
             if no:

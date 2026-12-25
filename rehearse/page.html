@@ -54,6 +54,17 @@ table.changes td{vertical-align:top;padding:4px 8px 4px 0;border-top:1px solid #
 .s-undone .title{text-decoration:line-through;opacity:.7}
 .ask.partway{border-left-color:var(--stop);background:#F8ECEA}
 .ask ul{margin:0 0 12px;padding-left:20px}.ask li,.meta{overflow-wrap:anywhere}
+.runs{margin:26px 0 0}
+.runs h2{font:600 15px/1.4 var(--sans);margin:0 0 2px}
+.runs>p{margin:0 0 10px;color:var(--muted)}
+.row.run{grid-template-columns:14px minmax(0,1fr) auto auto auto}
+.run code{overflow-wrap:anywhere;font-size:13px}
+.run .how{color:var(--muted);font-size:13px;text-align:right}
+.must{display:flex;gap:7px;align-items:center;font-size:13px;white-space:nowrap}
+.runs .detail{padding:0 16px 16px 42px}
+.printed{max-height:420px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.runs>.offer{margin:12px 0 0}
+.light.none{background:none;box-shadow:inset 0 0 0 2px var(--muted)}
 .s-applied .light,.light.good{background:var(--go);box-shadow:0 0 0 3px rgba(19,115,71,.16)}
 .s-skipped .light{background:var(--rule);box-shadow:none}
 .asks{margin:0 0 18px}
@@ -119,9 +130,10 @@ details.done summary{cursor:pointer;color:var(--muted);margin-bottom:10px}
 .bar{position:fixed;left:0;right:0;bottom:0;background:rgba(251,252,251,.97);border-top:1px solid var(--rule)}
 .bar-in{display:flex;gap:10px 16px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding-top:12px;padding-bottom:14px}
 .note{margin:0;flex:1 1 320px;font-size:14px;color:var(--muted);min-height:1.5em}
+.note:empty{position:absolute}
 .note.good{color:var(--go)}
 .note.bad{color:var(--stop)}
-.actions{display:flex;gap:10px;flex-wrap:wrap}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-left:auto}
 button{font:inherit}
 .go{background:var(--go);color:#fff;border:0;border-radius:6px;padding:11px 20px;font-weight:600;cursor:pointer}
 .go:disabled{opacity:.42;cursor:default}
@@ -143,11 +155,15 @@ button{font:inherit}
 .link{background:none;border:0;padding:0;color:var(--ref);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 @media (max-width:680px){
   .top,main,.bar-in{padding-left:14px;padding-right:14px}
+  .actions{margin-left:0}
   .row{grid-template-columns:20px 14px minmax(0,1fr) auto;gap:6px 10px;padding:12px}
   .num{display:none}
   .kind,.uses{grid-column:3;justify-self:start}
   .more{grid-column:4;grid-row:1}
-  .detail{padding:0 12px 16px}
+  .detail,.runs .detail{padding:0 12px 16px}
+  .row.run{grid-template-columns:14px minmax(0,1fr) auto}
+  .run .how,.must{grid-column:2;justify-self:start;text-align:left}
+  .run .more{grid-column:3}
 }
 @media (prefers-reduced-motion:reduce){.s-applying .light,.item.here{animation:none}}
 </style>
@@ -171,6 +187,7 @@ button{font:inherit}
     <p class="shown" id="shown" aria-live="polite" hidden></p>
   </section>
   <div class="sheet" id="sheet"><ol class="list" id="list"></ol><p class="empty" id="nomatch" hidden>No change matches. <button class="link" id="showAll">Show them all</button></p></div>
+  <section class="runs" id="runs" aria-live="polite" hidden></section>
   <details class="done" id="whatif" hidden><summary>What if? Try pretend results and see what would happen</summary><div class="sheet wi"><p class="meta">Nothing is sent. Fill in what a change might answer; leave a box empty if you don't know.</p><div id="wiform"></div><ol class="list" id="wiout" aria-live="polite"></ol></div></details>
   <details class="done" id="donewrap" hidden><summary id="donesum"></summary><div class="sheet"><ol class="list" id="done"></ol></div></details>
 </main>
@@ -186,7 +203,12 @@ button{font:inherit}
 </footer>
 <script>
 "use strict";
-const KEY = new URLSearchParams(location.search).get("key") || "";
+// the key is in the page's address, or in the page itself where an address works just once: then it's kept for a reload of this tab
+let KEY = new URLSearchParams(location.search).get("key") || window.REHEARSE_KEY || "";
+try {
+  if (window.REHEARSE_KEY) { history.replaceState(null, "", "/"); sessionStorage.setItem("rehearse-key", KEY); }
+  else if (!KEY) KEY = sessionStorage.getItem("rehearse-key") || "";
+} catch (e) { /* a browser that keeps nothing: only a reload is lost */ }
 const $ = (id) => document.getElementById(id);
 const PENDING = ["staged", "failed", "conflict", "unknown"];
 const KIND = {file: "File", db: "Database", web: "Web request", email: "Email", tool: "Tool"};
@@ -201,6 +223,8 @@ const ticked = new Set(), known = new Set(), opened = new Set(), forced = new Se
 let changedAt = 0, versions = {};  // when the agent last added or changed something while this page was open
 let acceptAll = false, q = "", only = "all", undoing = null;
 const pictures = {};  // fetched once, when a change is opened
+const printed = {}, shownRuns = new Set(), must = new Set();  // what programs printed; which of them are open; which must pass before anything happens
+let askedForPlan = false;
 const FIND_FROM = 6;  // with fewer changes than this, there is nothing to look for
 
 async function api(path, body) {
@@ -216,6 +240,7 @@ async function api(path, body) {
 const HIDDEN = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\xad\u180e\u200b\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|\udb40[\udc00-\udc7f]/g;
 const visible = (s) => String(s).replace(HIDDEN, (c) => "[U+" + c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0") + "]");
 const esc = (s) => visible(s).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const payAt = (u) => esc(u + (u.startsWith("https://buy.polar.sh/") ? "?theme=dark" : ""));  // the payment page, black for everybody, as on the website
 function refs(html) {
   return html.replace(TOKEN, (r) => {
     const info = data.refs[r.split(".")[0]];
@@ -280,7 +305,7 @@ function detailHTML(u) {
   const d = u.detail;
   let h = "";
   if (u.kind === "file") {
-    h += '<p class="meta">' + {create: "Creates", edit: "Edits", delete: "Deletes"}[d.action] + " <code>" + esc(d.path) + "</code>" + (d.from ? ", a copy of <code>" + esc(d.from) + "</code>" : "") + (d.to ? ", moved to <code>" + esc(d.to) + "</code>" : "") + "</p>";
+    h += '<p class="meta">' + {create: "Creates", edit: "Edits", delete: "Deletes"}[d.action] + " <code>" + esc(d.path) + "</code>" + (d.from ? ", a copy of <code>" + esc(d.from) + "</code>" : "") + (d.to ? ", moved to <code>" + esc(d.to) + "</code>" : "") + (d.by ? ". Made by <code>" + esc(d.by) + "</code>" : "") + "</p>";
     if (d.was || d.now) h += '<div class="sides">' + [["before", "Before", d.was], ["after", "Now", d.now]].filter((x) => x[2]).map(([side, name, what]) => "<figure>" + (/ picture, /.test(what) ? '<img data-picture="' + u.id + "|" + side + "|" + esc(what) + '" alt="' + esc(name + ": " + what) + '"' + (pictures[u.id + "|" + side + "|" + what] ? ' src="' + pictures[u.id + "|" + side + "|" + what] + '"' : "") + ">" : "") + "<figcaption>" + name + ": " + esc(what) + "</figcaption></figure>").join("") + "</div>";
     if (d.diff) h += '<pre class="diff">' + diffLines(d.diff) + "</pre>";
   } else if (u.kind === "db") {
@@ -432,7 +457,7 @@ function blocked() {
 }
 
 function upsell() {
-  return "Undoing it for you comes with the " + esc(data.undo_needs.plan) + ' plan. <a href="' + esc(data.undo_needs.url) + '" target="_blank" rel="noreferrer">Start its 7-day free trial</a>, then run <code>rehearse key</code> with the key you get.';
+  return "Undoing it for you comes with the " + esc(data.undo_needs.plan) + ' plan. <a href="' + payAt(data.undo_needs.url) + '" target="_blank" rel="noreferrer">Start its 7-day free trial</a>, then ' + (data.key_how ? esc(data.key_how) : "run <code>rehearse key</code> with the key you get") + ".";
 }
 function backable() { return ((data.partway || {}).ids || []).filter((i) => byId(i) && (byId(i).undo || {}).can); }
 function partwayHTML() {
@@ -526,9 +551,10 @@ function render(forceRender) {
   $("donesum").textContent = "Done (" + done.length + ")";
   $("done").innerHTML = done.slice().reverse().map((u) => itemHTML(u, true)).join("");
   loadPictures();
+  renderRuns();
   const n = pend.filter((u) => ticked.has(u.id)).length, rest = pend.length - n, why = blocked();
   const anyway = fresh && (problems.drift || []).length && acceptAll;
-  $("apply").textContent = n ? (anyway ? "Apply anyway: " : "Apply ") + plural(n, "change", "changes") : "Apply";
+  $("apply").textContent = n ? (anyway ? "Apply anyway: " : testsFirst() ? "Test, then apply " : "Apply ") + plural(n, "change", "changes") : "Apply";
   $("apply").disabled = busy || !n || !!why || data.may_act === false;
   $("apply").hidden = !pend.length;
   $("apply").title = why;
@@ -539,6 +565,55 @@ function render(forceRender) {
   $("discardAll").disabled = busy;
   $("discardAll").textContent = armed ? "Click again to discard all " + pend.length : "Discard everything";
   if (why && !busy && !$("note").textContent) note(why);
+}
+
+// the programs that the agent ran in a copy of the folder, each one's last run
+const runKey = (r) => r.folder + "\n" + r.command;
+function lastRuns() {
+  const last = new Map();
+  for (const r of data.runs || []) { last.delete(runKey(r)); last.set(runKey(r), r); }
+  return [...last.values()].reverse();
+}
+const lasted = (s) => s < 10 ? s + " s" : s < 120 ? Math.round(s) + " s" : Math.floor(s / 60) + " min " + Math.round(s % 60) + " s";
+function gates() {
+  const mine = lastRuns().filter((r) => must.has(runKey(r)));
+  return {runs: mine.map((r) => r.n), names: [...new Set((data.tests || {needed: []}).needed.concat(mine.map((r) => r.command)))]};
+}
+const testsFirst = () => gates().names.length > 0 && pending().some((u) => u.kind === "file" && ticked.has(u.id));
+function runHTML(r) {
+  const good = r.code === 0, open = shownRuns.has(r.n), always = data.tests.needed.includes(r.command) && r.folder === ".";
+  const how = (r.ended === "late" ? "took too long" : r.ended === "stopped" ? "was stopped" : good ? "passed" : "failed (exit code " + r.code + ")") +
+    (r.before ? " on " + andList(r.before.map((n) => "#" + n)) + ", before " + (r.before.length > 1 ? "they were" : "it was") + " applied" : r.now ? "" : ", but the files have changed since") + ", " + lasted(r.seconds);
+  return '<li class="item"><div class="row run"><span class="light' + (good ? r.now || r.before ? " good" : " none" : "") + '"' + (good ? "" : ' style="background:var(--stop);box-shadow:none"') + ' role="img" aria-label="' + (good ? "Passed" : "Failed") + '"></span><code>' + esc(r.command) + (r.folder !== "." ? " (in " + esc(r.folder) + ")" : "") + '</code><span class="how">' + esc(how[0].toUpperCase() + how.slice(1)) + "</span>" +
+    (pending().length ? '<label class="must"><input type="checkbox" data-must="' + r.n + '"' + (always || must.has(runKey(r)) ? " checked" : "") + (always || busy ? " disabled" : "") + "> Must pass first</label>" : "<span></span>") +
+    '<button class="more" data-run="' + r.n + '" aria-expanded="' + open + '">' + (open ? "Hide" : "Output") + '</button></div><div class="detail"' + (open ? '><pre class="printed">' + esc(printed[r.n] === undefined ? "…" : printed[r.n] || "(It printed nothing.)") + "</pre>" : " hidden>") + "</div></li>";
+}
+function renderRuns() {
+  const runs = lastRuns(), t = data.tests || {needed: []}, never = t.needed.filter((c) => !runs.some((r) => r.command === c && r.folder === "."));
+  $("runs").hidden = !runs.length && !(never.length && pending().length);
+  if ($("runs").hidden) return;
+  $("runs").innerHTML = "<h2>Programs</h2><p>They ran in a copy of your folder that has these changes in it. Nothing outside that copy was changed.</p>" +
+    '<div class="sheet"><ol class="list">' + never.map((c) => '<li class="item"><div class="row run"><span class="light none"></span><code>' + esc(c) + '</code><span class="how">Runs before anything is applied</span><label class="must"><input type="checkbox" checked disabled> Must pass first</label><span></span></div></li>').join("") +
+    runs.map(runHTML).join("") + "</ol></div>" +
+    (askedForPlan && t.offer ? '<p class="offer">Applying only what passes the tests comes with the ' + esc(t.offer.plan) + ' plan. <a href="' + payAt(t.offer.url) + '" target="_blank" rel="noreferrer">Start its 7-day free trial</a>, then ' + (data.key_how ? esc(data.key_how) : "run <code>rehearse key</code> with the key you get") + ".</p>" :
+      testsFirst() ? '<p class="offer">When you apply, ' + andList(gates().names.map((c) => "<code>" + esc(c) + "</code>")) + (gates().names.length > 1 ? " run" : " runs") + " once more, on exactly the changes that you have ticked. If " + (gates().names.length > 1 ? "one of them" : "it") + " fails, nothing happens.</p>" : "");
+}
+async function openRun(n) {
+  shownRuns.has(n) ? shownRuns.delete(n) : shownRuns.add(n);
+  render(true);
+  if (!shownRuns.has(n) || printed[n] !== undefined) return;
+  try { printed[n] = (await api("/api/run?n=" + n)).output || ""; } catch (e) { printed[n] = "Could not get it: " + e.message; }
+  render(true);
+}
+// tests can take minutes, longer than a browser waits for one answer
+async function patiently(body) {
+  let r = await api("/api/apply", Object.assign({patient: true, tests: gates().runs}, body));
+  while (r.working) {
+    if (r.testing) note("Running " + r.testing.command + " on exactly " + (r.testing.changes > 1 ? "these " + r.testing.changes + " changes" : "this change") + " first: " + lasted(Math.max(1, Math.round(Date.now() / 1000 - r.testing.since))) + ".");
+    r = await api("/api/working?id=" + encodeURIComponent(r.working));
+  }
+  if (r.run) { shownRuns.add(r.run); try { printed[r.run] = (await api("/api/run?n=" + r.run)).output || ""; } catch (e) { /* it is still in the list */ } }
+  return r;
 }
 
 function signature() {
@@ -572,7 +647,7 @@ async function refresh(forceRender) {
   try {
     data = await api("/api/changes");
   } catch (e) {
-    note("Rehearse is not answering. Is it still running? (" + e.message + ")", "bad");
+    note(/needs its key/.test(e.message) ? e.message : "Rehearse is not answering. Is " + (data && data.app ? data.app + " still open" : "it still running") + "? (" + e.message + ")", "bad");
     return;
   }
   for (const u of pending()) if (sig && versions[u.id] !== u.version) changedAt = Date.now();
@@ -607,11 +682,11 @@ async function doApply() {
   const ids = pending().filter((u) => ticked.has(u.id)).map((u) => u.id), seen = seenNow();
   if (!ids.length || justChanged()) return;
   busy = true;
-  note("Applying " + plural(ids.length, "change", "changes") + ". The checks run once more first.");
+  note(testsFirst() ? "The tests run first, on exactly what you ticked." : "Applying " + plural(ids.length, "change", "changes") + ". The checks run once more first.");
   render(true);
   const accept = acceptAll ? (problems.drift || []).map((d) => d.key) : [];
   try {
-    const r = await api("/api/apply", {ids, accept, seen, force: [...forced].filter((i) => ids.includes(i))});
+    const r = await patiently({ids, accept, seen, force: [...forced].filter((i) => ids.includes(i))});
     let msg = "", tone = "good";
     if (r.problems) {
       problems = r.problems; fresh = true; checkedSig = ""; tone = "bad";
@@ -642,7 +717,7 @@ async function doAsk(rid) {
   note("Applying what the agent asked for. The checks run first.");
   render(true);
   try {
-    const rep = await api("/api/apply", {ids: r.units, request: rid, seen, accept: acceptAll ? (problems.drift || []).map((d) => d.key) : [], force: []});
+    const rep = await patiently({ids: r.units, request: rid, seen, accept: acceptAll ? (problems.drift || []).map((d) => d.key) : [], force: []});
     if (rep.problems) { problems = rep.problems; fresh = true; checkedSig = ""; note(rep.problems.rules || rep.problems.budget || edited(rep.problems) || "Nothing was applied: something changed since the rehearsal. See below.", "bad"); }
     else if (rep.stopped) note("Stopped at #" + rep.stopped.n + ": " + rep.stopped.error, "bad");
     else note("Done. The agent now has the real result" + (r.units.length > 1 ? "s." : "."), "good");
@@ -736,6 +811,11 @@ document.addEventListener("change", (e) => {
   const t = e.target;
   if (t.dataset.tick) setTick(t.dataset.tick, t.checked);
   else if (t.dataset.force) { t.checked ? forced.add(t.dataset.force) : forced.delete(t.dataset.force); note(""); render(true); }
+  else if (t.dataset.must) {
+    const r = data.runs.find((x) => x.n === +t.dataset.must), k = runKey(r);
+    if (data.tests.offer) { askedForPlan = true; t.checked = false; } else t.checked ? must.add(k) : must.delete(k);
+    note(""); render(true);
+  }
   else if (t.id === "acceptAll") { acceptAll = t.checked; note(""); render(true); }
 });
 document.addEventListener("input", (e) => {
@@ -749,6 +829,7 @@ document.addEventListener("click", (e) => {
   if (t.id === "advise") { doAdvise(); return; }
   if (t.id === "undoRound") { doUndo("round"); return; }
   if (t.id === "keepRound") { api("/api/undo", {keep: true}).then(() => { note(""); refresh(true); }, (e) => note("Could not save that: " + e.message, "bad")); return; }
+  if (t.dataset.run) { openRun(+t.dataset.run); return; }
   if (t.dataset.jump) { e.preventDefault(); jumpTo(t.dataset.jump); return; }
   if (t.dataset.only) { only = t.dataset.only; render(true); const c = document.querySelector('[data-only="' + only + '"]'); if (c) c.focus(); return; }
   if (t.id === "showAll") { q = ""; only = "all"; $("q").value = ""; render(true); $("q").focus(); return; }

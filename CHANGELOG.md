@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.12
+
+- **Rehearse is a Claude Code plugin.** Type `/rehearse:task` and a job, and Claude does all of it while every change waits on the review page until
+  you say yes. The job goes to an agent that has only Rehearse's tools and a few that look things up, and Claude Code itself keeps it to them.
+  The page's address goes straight to your browser, works once, and is never told to Claude. Installing the plugin changes nothing about how
+  Claude works otherwise. [How to add it](https://dennisgbay22-rgb.github.io/rehearse/claude-code.html)
+- **The agent can run programs and tests.** With `run_program` they run in a copy of the workspace that has the staged changes in it, behind a wall that Linux
+  (Bubblewrap) or macOS builds: no network, no keys, and nothing outside the copy can be changed. What a program changes is staged and waits for you. Five runs a day without a
+  plan, and no limit with Pro and up. `--no-run` switches it off.
+- **Nothing happens unless the tests pass** (Pro and up). Tick "Must pass first" on the review page, use `--tests "npm test"`, or put `tests` in `rules.json`. They run once
+  more on exactly what you ticked. If one fails, nothing happens.
+- **Websites for programs** (Pro and up): `--website registry.npmjs.org` lets them download packages there, and reach nothing else.
+- **`rehearse demo` and the [live demo](https://dennisgbay22-rgb.github.io/rehearse/demo.html) repair a program and test it.** In the live demo the tests run in your own browser.
+- **A read that would change something is no longer sent at once.** Some servers take the real method from a header or from the address, such as
+  `X-HTTP-Method-Override: DELETE` or `?_method=DELETE`, and Telegram and Slack also change things on a GET. Rehearse took such a request for a read,
+  and reads are real. Now the agent is told to make it as a change, and that waits for you.
+
 ## 0.3.11
 
 All of this is about pull requests. It was tried out on GitHub itself, with several hundred difficult texts in every kind of place that a comment has.

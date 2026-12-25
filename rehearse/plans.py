@@ -7,6 +7,9 @@ Everything it takes to hold an agent's work until a person approves it is free. 
     postgres   Pro and up    Postgres behind the sql tool
     undo       Team and up   taking back what has happened
     phone      Pro and up    alerts on a phone
+    programs   Pro and up    running programs and tests in a rehearsal as often as you like (without a plan, a few times a day)
+    tests      Pro and up    nothing happens unless the tests pass, on exactly what was ticked
+    websites   Pro and up    websites that a person names, for programs in a rehearsal
     alerts     Team and up   Slack, Microsoft Teams and webhooks
     policies   Team and up   approval rules, GitHub teams and code owners
     grants     Team and up   letting an agent do something by itself for a while
@@ -26,14 +29,15 @@ import threading
 import time
 import types
 
-from .core import atomic_write, sha
+from .core import WORDS, atomic_write, sha
 
 ORDER = ("free", "pro", "team", "enterprise")
 NEEDS = {"budgets": "pro", "postgres": "pro", "undo": "team", "alerts": "team", "policies": "team",
-         "rules": "pro", "phone": "pro", "grants": "team", "escalation": "team", "advice": "team"}
+         "rules": "pro", "phone": "pro", "programs": "pro", "tests": "pro", "websites": "pro", "grants": "team", "escalation": "team", "advice": "team"}
 NAMES = {"budgets": "A budget that every agent shares comes", "postgres": "Postgres comes", "undo": "Undo comes",
          "alerts": "Alerts come", "policies": "Approval rules come", "rules": "Rules about what a change does come",
-         "phone": "Alerts on a phone come", "grants": "Grants come", "escalation": "Escalation comes", "advice": "Advice from an AI of your own comes"}
+         "phone": "Alerts on a phone come", "programs": "Running programs and tests as often as you like comes",
+         "tests": "Applying only what passes the tests comes", "websites": "Websites for programs come", "grants": "Grants come", "escalation": "Escalation comes", "advice": "Advice from an AI of your own comes"}
 DAY = 24 * 60 * 60
 _looking = set()
 _lent = []
@@ -50,7 +54,7 @@ def includes(plan, feature):
 
 def offer(feature):
     """The plan a feature comes with, and where to get it."""
-    from .github import CHECKOUT, SITE
+    from .licence import CHECKOUT, SITE
     return {"plan": NEEDS[feature].capitalize(), "url": CHECKOUT.get(NEEDS[feature]) or SITE}
 
 
@@ -58,7 +62,7 @@ def missing(feature, on_github=False, in_a_run=False):
     it = offer(feature)
     return "%s with the %s plan. Start its 7-day free trial at %s%s" % (
         NAMES[feature], it["plan"], it["url"], "." if on_github else ", then give this step your key in its env: REHEARSE_LICENSE_KEY: ${{ "
-        "secrets.REHEARSE_LICENSE_KEY }}" if in_a_run else ", then run `rehearse key` with the key you get.")
+        "secrets.REHEARSE_LICENSE_KEY }}" if in_a_run else ", then %s." % WORDS["key"])
 
 
 def require(plan, feature, on_github=False):
@@ -68,10 +72,13 @@ def require(plan, feature, on_github=False):
 
 def public_run(environ=None):
     """Whether this is a GitHub Actions run (None if it isn't) of a public repository, which has everything for free."""
-    from .github import Context, GitHubError
     env = os.environ if environ is None else environ
     if env.get("GITHUB_ACTIONS") != "true" or not env.get("GITHUB_REPOSITORY"):
         return None
+    try:
+        from .github import Context, GitHubError
+    except ImportError:  # inside an agent app's plugin, which doesn't carry the GitHub part
+        return False
     try:
         return not Context(env).private
     except (GitHubError, OSError, ValueError):
@@ -115,7 +122,7 @@ def _enterprise():
 
 def look_up(key, environ=None):
     """The plan a key belongs to: "pro", "team", "enterprise", None when it isn't valid, "unverified" when nobody knows."""
-    from .github import licence
+    from .licence import licence
     return licence(types.SimpleNamespace(env=os.environ if environ is None else environ, license_key=key), True)[0]
 
 

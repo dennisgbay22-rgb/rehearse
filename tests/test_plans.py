@@ -22,8 +22,9 @@ PRO, TEAM, ENTERPRISE = (github.BENEFITS[p] for p in ("pro", "team", "enterprise
 
 class WhatEachPlanHas(unittest.TestCase):
     def test_the_table(self):
-        everything = "budgets postgres rules phone undo alerts policies grants escalation advice"
-        for plan, has in (("free", ""), (None, ""), ("pro", "budgets postgres rules phone"), ("team", everything), ("enterprise", everything),
+        pro = "budgets postgres rules phone programs tests websites"
+        everything = pro + " undo alerts policies grants escalation advice"
+        for plan, has in (("free", ""), (None, ""), ("pro", pro), ("team", everything), ("enterprise", everything),
                           ("public", everything), ("unverified", everything)):
             self.assertEqual([f for f in plans.NEEDS if plans.includes(plan, f)], [f for f in plans.NEEDS if f in has.split()], plan)
 

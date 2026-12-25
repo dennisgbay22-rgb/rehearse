@@ -1,7 +1,8 @@
 """`rehearse demo`: a made-up support task, done by a scripted agent through Rehearse, ready for you to review.
 
 Everything is local: a pretend helpdesk and payments service on 127.0.0.1, a folder, a SQLite database and an outbox
-folder for email. Nothing leaves your computer.
+folder for email. Nothing leaves your computer. Where programs can be walled off, the agent also repairs a small one
+until its tests pass.
 """
 from __future__ import annotations
 
@@ -25,6 +26,47 @@ NOTES = """# Support notes
 
 ## Done
 """
+ALAN = "- Alan Turing (alan@example.com): order 1044, a kettle and a tea tin in one parcel. He was charged for shipping twice.\n"
+# a small program with a mistake in it, for this demo and for the live one (tools/live_world.py)
+INVOICE = '''"""The shop's invoices. All amounts are in cents."""
+
+SHIPPING = 595
+
+
+def total(lines):
+    """What an order costs, with shipping."""
+    return sum(x["price"] * x["quantity"] + SHIPPING for x in lines)
+
+
+def invoice(order, lines):
+    """The invoice as text."""
+    rows = ["%d x %s: $%.2f" % (x["quantity"], x["item"], x["quantity"] * x["price"] / 100) for x in lines]
+    return "\\n".join(["Order %d" % order] + rows + ["Total with shipping: $%.2f" % (total(lines) / 100)])
+'''
+TESTS = '''"""Run these with: python3 -m unittest"""
+import unittest
+
+from invoice import invoice, total
+
+KETTLE = {"item": "Kettle", "price": 3000, "quantity": 1}
+TEA_TIN = {"item": "Tea tin", "price": 800, "quantity": 1}
+
+
+class Invoices(unittest.TestCase):
+    def test_one_kettle(self):
+        self.assertEqual(total([KETTLE]), 3595)
+
+    def test_one_parcel_pays_for_shipping_once(self):
+        self.assertEqual(total([KETTLE, TEA_TIN]), 4395)
+
+    def test_the_invoice_shows_the_total(self):
+        self.assertIn("Total with shipping: $43.95", invoice(1044, [KETTLE, TEA_TIN]))
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+PROGRAM = {"invoice.py": INVOICE, "test_invoice.py": TESTS}
 
 
 class Helpdesk:
@@ -96,11 +138,13 @@ class Helpdesk:
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
 
 
-def make_world(base):
+def make_world(base, program=False):
     ws = os.path.join(base, "workspace")
     os.makedirs(ws, exist_ok=True)
-    with open(os.path.join(ws, "notes.md"), "w", encoding="utf-8", newline="\n") as f:  # the same bytes on every OS
-        f.write(NOTES)
+    files = dict({"notes.md": NOTES.replace("\n## Done", ALAN + "\n## Done")}, **PROGRAM) if program else {"notes.md": NOTES}
+    for name, text in files.items():
+        with open(os.path.join(ws, name), "w", encoding="utf-8", newline="\n") as f:  # the same bytes on every OS
+            f.write(text)
     db = os.path.join(ws, "shop.db")
     conn = sqlite3.connect(db)
     conn.executescript("""
@@ -111,6 +155,8 @@ def make_world(base):
                                      (3, 'Alan Turing', 'alan@example.com', 'ok', NULL);
         INSERT INTO orders VALUES (1042, 1, 4000, 'damaged'), (1043, 2, 2500, 'packing');
     """)
+    if program:
+        conn.execute("INSERT INTO orders VALUES (1044, 3, 4990, 'delivered')")
     conn.commit()
     conn.close()
     return ws, db
@@ -130,7 +176,7 @@ def run(args):
             print(msg, flush=True)
 
     desk = Helpdesk(say)
-    ws, db = make_world(base)
+    ws, db = make_world(base, program=True)
     outbox = os.path.join(base, "outbox")
     env = os.environ.copy()
     env.update({"REHEARSE_HOME": os.path.join(base, "home"), "REHEARSE_EMAIL_DIR": outbox,
@@ -144,6 +190,7 @@ def run(args):
         client.start()
 
         scripted_agent(client, desk.url, say)
+        tested = scripted_repair(client, desk.url, say)
         say()
         say(result_text(client.call("rehearse_status", {})))
         info = None
@@ -167,6 +214,8 @@ def run(args):
         say("  Before you apply, edit %s in any editor, or run" % os.path.join(ws, "notes.md"))
         say("    sqlite3 \"%s\" \"UPDATE orders SET total_cents = 5000 WHERE id = 1042\"" % db)
         say("  and Rehearse stops and shows you what changed.")
+        if tested:
+            say("  Look under Programs: the tests ran in a copy of the folder that has the repair in it.")
         say("  Apply, and watch the placeholders turn into the real ticket link and refund number.")
         say()
         say("Afterwards look in %s and %s. Press Ctrl+C here to finish." % (ws, outbox))
@@ -192,16 +241,46 @@ def run(args):
         log.close()
 
 
-def scripted_agent(client, desk_url, say=print):
-    """The made-up support task, done through Rehearse over MCP, as an agent would."""
+def _caller(client, say):
     def call(tool, arguments, show):
         res = client.call(tool, arguments)
         text = result_text(res)
-        first = text.strip().splitlines()[0] if text.strip() else ""
+        first = ("error: " if res.get("isError") else "") + (text.strip().splitlines()[0] if text.strip() else "")
         say("  %-14s %s" % (tool, show))
-        say("  %-14s %s" % ("", ("error: " if res.get("isError") else "") + first[:110]))
-        return text
+        say("  %-14s %s" % ("", first if len(first) <= 118 else first[:115].rsplit(" ", 1)[0] + " ..."))
+        return "" if res.get("isError") and tool == "run_program" else text
+    return call
 
+
+def scripted_repair(client, desk_url, say=print):
+    """A program with a mistake in it: the agent repairs it in the rehearsal until its tests pass. Returns whether programs can run here."""
+    if "run_program" not in {t["name"] for t in client.tools}:
+        return False
+    call = _caller(client, say)
+    say("")
+    say('  "Alan was charged for shipping twice. Repair the program that writes the invoices, test it, give him his money back, and tell him."')
+    say("")
+    if not call("run_program", {"command": "python3 -m unittest"}, "python3 -m unittest"):
+        say("  Programs in a rehearsal need macOS, Linux with Bubblewrap, or WSL 2. The rest of this demo goes without them.")
+        return False
+    call("read_file", {"path": "invoice.py"}, "invoice.py")
+    call("edit_file", {"path": "invoice.py", "old_text": 'sum(x["price"] * x["quantity"] + SHIPPING for x in lines)',
+                       "new_text": 'sum(x["price"] * x["quantity"] for x in lines) + SHIPPING'}, "invoice.py: shipping once for each parcel")
+    text = call("http_request", {"method": "POST", "url": desk_url + "/refunds", "body": {"amount": 595, "currency": "usd", "order": 1044}},
+                "POST /refunds")
+    refund = TOKEN_RE.search(text).group(0)
+    call("sql", {"sql": "UPDATE orders SET total_cents = ? WHERE id = ?", "params": [4395, 1044]}, "correct the total of order 1044")
+    call("send_email", {"to": "alan@example.com", "subject": "Your invoice for order 1044",
+                        "body": "Hi Alan,\n\nYou were right: we charged you for shipping twice. We have refunded $5.95 (refund %s), and the "
+                                "right total for order 1044 is $43.95.\n\nBest wishes,\nThe support team" % refund}, "email Alan")
+    call("edit_file", {"path": "notes.md", "old_text": ALAN, "new_text": ""}, "notes.md: close Alan's case")
+    call("run_program", {"command": "python3 -m unittest"}, "python3 -m unittest, with everything in place")
+    return True
+
+
+def scripted_agent(client, desk_url, say=print):
+    """The made-up support task, done through Rehearse over MCP, as an agent would."""
+    call = _caller(client, say)
     say("A scripted agent is working on this task, through Rehearse:")
     say('  "Refund Ada for her damaged order, tell her, and update the notes and the shop database."')
     say("")

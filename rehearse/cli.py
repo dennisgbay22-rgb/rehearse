@@ -13,6 +13,7 @@ import webbrowser
 from . import __version__
 from . import budgets, plans, plugins, updates
 from .core import APPLYING, PENDING, file_title, parse_secrets, ping_review, strip_password, visible
+from .ready import budget as _budget, covered, governed, needs, servers, websites
 
 def _home():
     from .session import default_home
@@ -21,48 +22,6 @@ def _home():
 
 def _say(msg):
     print("rehearse: " + msg, file=sys.stderr, flush=True)
-
-
-def _budget(items):
-    """(for one changeset, across agents): {"email": 5} from email=5, [("email", 20, "day")] from email=20/day."""
-    out, across = {}, []
-    for item in items:
-        for part in item.split(","):
-            if not part.strip():
-                continue
-            name, sep, value = part.partition("=")
-            kind = budgets.KINDS.get(name.strip().lower())
-            try:
-                if sep and kind and "/" in value:
-                    across.append((kind,) + budgets.limit(name.strip(), value))
-                    continue
-                if not sep or kind is None or not value.strip().isdigit():
-                    raise ValueError("--budget takes KIND=N for one changeset, or %s for every agent together "
-                                     "(got %r)" % (budgets.HOW, part))
-            except ValueError as e:
-                raise SystemExit("rehearse: %s" % e)
-            out[kind] = int(value)
-    return out, across
-
-
-def _needs(feature, wait=True):
-    """Stop here if neither this computer's plan nor the run's public repository has this feature."""
-    if plans.includes(plans.current(_home(), wait), feature):
-        return
-    public = plans.public_run()
-    if not public:
-        raise SystemExit("rehearse: " + plans.missing(feature, in_a_run=public is False))
-
-
-def _covered(database):
-    """This database URL, once this computer's plan covers it."""
-    if database and database.split("://", 1)[0].lower() in plugins.POSTGRES:
-        _needs("postgres", wait=False)
-        try:
-            strip_password(database)
-        except ValueError as e:
-            raise SystemExit("rehearse: %s" % e)
-    return database
 
 
 def cmd_key(args):
@@ -74,7 +33,7 @@ def cmd_key(args):
     if args.key:
         plan = plans.keep(home, args.key.strip())
         if plan is None:
-            from .github import PORTAL
+            from .licence import PORTAL
             print("That key isn't valid. Copy it from your customer portal again (a change of plan gives a new key): " + PORTAL)
             return 1
         print("Saved. This computer has the %s plan." % plan.capitalize() if plan != "unverified" else
@@ -94,7 +53,7 @@ def cmd_budget(args):
     """Show or set the budget every agent on this computer shares."""
     home = _home()
     if args.budget and args.budget != ["clear"]:
-        _needs("budgets")
+        needs("budgets")
     if args.budget == ["clear"]:
         budgets.set_computer_limits(home, [])
     elif args.budget:
@@ -127,26 +86,6 @@ def cmd_budget(args):
     return 0
 
 
-def _governance():
-    from . import rules
-    try:
-        return rules.for_computer(_home())
-    except rules.RuleError as e:
-        raise SystemExit("rehearse: %s" % e)
-
-
-def _governed(wait=True):
-    """Stop here if this computer has rules that its plan doesn't have, instead of going on without them."""
-    from . import rules
-    g = _governance()
-    for feature, used in (("rules", g.rules or g.hooks or g.calls), ("grants", g.grants), ("advice", g.judge),
-                          ("escalation", g.escalate or any(r.escalate for r in g.rules)),
-                          ("policies", any(r.approvals > 1 or r.approvers for r in g.rules))):
-        if used:
-            _needs(feature, wait)
-    return g
-
-
 def _says_rule(r):
     from . import alerts
     limits = ["%s a %s" % (n if k.endswith("\nmost") else "%s %s" % (k.split("\n")[1], n), p) for k, n, p in r.limits()] if r.do == "allow" else []
@@ -158,7 +97,7 @@ def _says_rule(r):
 def cmd_rules(args):
     """Show and check this computer's rules, or see what they would have said about what agents did before."""
     from . import rules
-    g = _governed()
+    g = governed()
     path = os.environ.get("REHEARSE_RULES") or os.path.join(_home(), rules.RULES)
     if not g:
         print("There are no rules. Put them in %s. How to write them: https://github.com/dennisgbay22-rgb/rehearse#rules" % path)
@@ -204,7 +143,7 @@ def cmd_grant(args):
         print("Ended.")
         return 0
     if args.on:
-        _needs("grants")
+        needs("grants")
         if os.environ.get("REHEARSE_RULES"):
             raise SystemExit("rehearse: your organization's rules (%s) decide what may be allowed here" % os.environ["REHEARSE_RULES"])
         if not args.time or not args.most:
@@ -239,23 +178,6 @@ def _name_for(cmd):
     last = next((p for p in reversed(cmd) if not p.startswith("-")), cmd[0])
     name = os.path.basename(last.rstrip("/\\")) or "server"
     return re.sub(r"[^A-Za-z0-9_\-]", "-", name)[:40]
-
-
-def _servers(path):
-    with open(path, "rb") as f:
-        conf = json.loads(f.read().decode("utf-8"))
-    conf = conf.get("mcpServers", conf) if isinstance(conf, dict) else {}
-    cmds, envs = {}, {}
-    for name, spec in conf.items():
-        if not isinstance(spec, dict) or not spec.get("command"):
-            _say("skipping %s: only servers started by a command are supported" % name)
-            continue
-        if name == "rehearse" or spec.get("command") == "rehearse":
-            continue
-        cmds[name] = [spec["command"]] + [str(a) for a in spec.get("args", [])]
-        if spec.get("env"):
-            envs[name] = {str(k): str(v) for k, v in spec["env"].items()}
-    return cmds, envs
 
 
 def _sessions(home):
@@ -329,7 +251,7 @@ def cmd_setup(args):
         return path if args.client == "claude-code" else os.path.normpath(os.path.join(here, path))
     # what would stop Rehearse from starting is said here, where someone reads it, and not in an agent app's log
     if _budget(args.budget)[1]:
-        _needs("budgets")
+        needs("budgets")
     _secret_hosts(args.secret)
     extra = []
     for given in args.api or []:
@@ -341,12 +263,16 @@ def cmd_setup(args):
         extra += ["--undo", own(args.undo)]
     if args.sqlite:
         extra += ["--sqlite", own(args.sqlite)]
-    if _covered(args.database):  # never a password in a settings file: it goes in the entry's environment
+    if covered(args.database):  # never a password in a settings file: it goes in the entry's environment
         extra += ["--database", strip_password(args.database)]
         if strip_password(args.database) != args.database:
             print("Left the database password out of the settings; put it in PGPASSWORD in the server's env.")
     for b in args.budget:
         extra += ["--budget", b]
+    if args.tests:
+        needs("tests")
+    for t in args.tests:
+        extra += ["--tests", t]
     for sec in args.secret:
         extra += ["--secret", sec]
     if args.client == "claude-code":
@@ -404,7 +330,7 @@ def cmd_serve(args, upstream):
     from .session import Session
     ups, envs = {}, {}
     if args.servers:
-        ups, envs = _servers(args.servers)
+        ups, envs = servers(args.servers)
     if upstream:
         name = _name_for(upstream)
         ups[name] = upstream
@@ -415,13 +341,15 @@ def cmd_serve(args, upstream):
         _say("no --workspace given, so the workspace is the current folder: %s" % here)
     per_changeset, across = _budget(args.budget)
     if across:
-        _needs("budgets", wait=False)
-    _governed(wait=False)
+        needs("budgets", wait=False)
+    if args.tests:
+        needs("tests", wait=False)
+    governed(wait=False)
     session = Session(workspace=args.workspace, sqlite=args.sqlite, upstreams=ups, upstream_env=envs,
                       budget=per_changeset, shared_budget=across, read_tools=args.read_tool, write_tools=args.write_tool,
-                      http=not args.no_http, email=not args.no_email, new=args.new, review_port=args.port,
+                      http=not args.no_http, email=not args.no_email, programs=not args.no_run, tests=args.tests, websites=websites(args.website), new=args.new, review_port=args.port,
                       secret_hosts=_secret_hosts(args.secret), apply_now=not args.no_apply_now,
-                      database=_covered(args.database or os.environ.get("REHEARSE_DATABASE") or None), plugin_args=args,
+                      database=covered(args.database or os.environ.get("REHEARSE_DATABASE") or None), plugin_args=args,
                       undo_rules=args.undo, apis=args.api, max_file=args.max_file, agent=args.agent)
     if args.open:
         _open(session.review.url)
@@ -453,7 +381,7 @@ def cmd_review(args):
         print("Nothing is waiting for review.")
         return 0
     from .session import Session
-    envs = _servers(args.servers)[1] if args.servers else {}
+    envs = servers(args.servers)[1] if args.servers else {}
     session = Session(home=home, session_dir=target, upstream_env=envs, review_port=args.port,
                       log=lambda m: None, secret_hosts=_secret_hosts([]), plugin_args=args)
     print("Reviewing %s" % target)
@@ -570,6 +498,12 @@ def main(argv=None):
     s.add_argument("--agent", metavar="NAME", help="what this agent is called, for rules that are only for some agents")
     s.add_argument("--no-http", action="store_true", help="don't offer the http_request tool")
     s.add_argument("--no-email", action="store_true", help="don't offer the send_email tool")
+    s.add_argument("--tests", action="append", default=[], metavar="COMMAND",
+                   help="tests that must pass, such as \"npm test\": they run on exactly the changes you ticked, and nothing happens if they fail (Pro plan and up)")
+    s.add_argument("--website", action="append", default=[], metavar="HOST",
+                   help="a website that programs in a rehearsal may reach over https, such as registry.npmjs.org or *.pythonhosted.org. What they do there is "
+                        "real at once (Pro plan and up)")
+    s.add_argument("--no-run", action="store_true", help="don't offer the run_program tool, which runs programs and tests in a walled-off copy of the workspace")
     s.add_argument("--port", type=int, default=0, help="the review page's port (default: any free port)")
     s.add_argument("--new", action="store_true", help="start a new changeset instead of resuming a waiting one")
     s.add_argument("--open", action="store_true", help="open the review page when it starts")
@@ -586,6 +520,7 @@ def main(argv=None):
     st.add_argument("--sqlite", help="a SQLite database the agent may query and change")
     st.add_argument("--database", metavar="URL", help="a database URL (see rehearse serve --help)")
     st.add_argument("--budget", action="append", default=[], metavar="KIND=N")
+    st.add_argument("--tests", action="append", default=[], metavar="COMMAND", help="tests that must pass before anything happens, such as \"npm test\"")
     st.add_argument("--secret", action="append", default=[], metavar="NAME@HOST")
     st.add_argument("--api", action="append", metavar="FILE", help="a service's OpenAPI 3 description (see rehearse serve --help)")
     st.add_argument("--undo", metavar="FILE", help="how to undo actions of your own services (see rehearse serve --help)")

@@ -22,6 +22,8 @@ jobs:
         with:
           persist-credentials: false   # or the agent could read the token; Rehearse posts with its own
       - run: pipx install git+https://github.com/dennisgbay22-rgb/rehearse@v0
+      # So that the agent can run programs and tests in the rehearsal, behind a wall:
+      - run: sudo apt-get install -qqy bubblewrap && sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
       - name: Run your agent
         env:
           TASK: ${{ inputs.task }}

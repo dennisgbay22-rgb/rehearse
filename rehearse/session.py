@@ -23,13 +23,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import __version__, alerts, budgets, events, plans, plugins, services, updates
+from . import __version__, alerts, budgets, events, plans, plugins, services, updates, wall
 from .apis import Apis
 from .applying import Applying, gits_own
 from .bigfiles import BigFiles, about, from_base64, part_of
 from .conditions import ConditionError, otherwise, parse as parse_condition
 from .core import (APPLIED, APPLYING, DISCARDED, KINDS, MASK, MB, PENDING, ROWS_KEEP, SECRET_HEADERS, SECRET_RE,
-                   SKIPPED, STAGED, TOKEN_RE, UNKNOWN, as_text, atomic_write, bad_address, bases_in, fetch, file_hash, file_title,
+                   SKIPPED, STAGED, TOKEN_RE, UNKNOWN, WORDS, as_text, atomic_write, bad_address, bases_in, fetch, file_hash, file_title,
                    fill_email, fill_request, fill_secrets, fill_sql_text, lookup, mask_secrets, new_token, ping_review, read_rows,
                    refs_in, SecretError, sha, split_ref, sqlite_authorizer, sqlite_ro, Store,
                    strip_password, substitute, text_in, ToolError)
@@ -37,6 +37,7 @@ from .governing import Governing
 from .mcpclient import MCPClient, UpstreamError, result_value
 from .outside import compare as compare_scans, scan as scan_workspace
 from .rules import RuleError
+from .running import MOST_SECONDS, SECONDS, Programs, throw_away
 from .schema import relax, sample, shape, validate
 from .undoing import Undoing
 from .whatif import WhatIf, lines as whatif_lines
@@ -121,12 +122,12 @@ def _origin(url):
     return (p.scheme.lower(), (p.hostname or "").lower(), p.port)
 
 
-class Session(Applying, Governing, Undoing, WhatIf, BigFiles):
+class Session(Applying, Governing, Undoing, WhatIf, BigFiles, Programs):
     def __init__(self, home=None, workspace=None, sqlite=None, upstreams=None, upstream_env=None, budget=None,
                  read_tools=(), write_tools=(), http=True, email=True, new=False, session_dir=None, review_port=0,
                  start_review=True, log=None, secret_hosts=None, apply_now=True, watch_outside=True,
                  database=None, plugin_args=None, shared_budget=(), undo_rules=None, apis=(),
-                 max_file=None, agent=None):
+                 max_file=None, agent=None, programs=True, tests=(), websites=None):
         self.max_file = int(max_file * MB) if max_file else self.max_file
         self.apis, self._doubted, self._shapes = Apis(apis), set(), {}
         if undo_rules:
@@ -135,7 +136,8 @@ class Session(Applying, Governing, Undoing, WhatIf, BigFiles):
         self.log = log or (lambda msg: print("rehearse: " + msg, file=sys.stderr, flush=True))
         self.home = os.path.abspath(home or default_home())
         os.makedirs(os.path.join(self.home, "sessions"), mode=0o700, exist_ok=True)
-        self.http, self.email = http, email
+        self.http, self.email, self.programs = http, email, bool(programs and wall.system())
+        self.tests, self.websites = [t.strip() for t in tests if t.strip()], dict(websites or {})
         self.read_tools, self.write_tools = set(read_tools), set(write_tools)
         self.upstream_env = dict(upstream_env or {})
         self.upstreams = {}
@@ -206,14 +208,15 @@ class Session(Applying, Governing, Undoing, WhatIf, BigFiles):
         if start_review:
             os.makedirs(self.drop, mode=0o700, exist_ok=True)
             from .review import ReviewServer
-            self.review = ReviewServer(self, review_port, guard=plugins.review_guard(self, plugin_args))
+            self.review = ReviewServer(self, review_port, guard=plugins.review_guard(self, plugin_args), once=self.opens_once)
             self._publish()
             updates.start(self.home)  # in the background, at most once a day
         self.alerts = None
         if start_review and not workflow_run():  # on GitHub, the step that publishes says what is waiting, with a link to it
             self.alerts = alerts.start(where="%s on %s" % (os.path.basename(self.root) or self.root, platform.node()),
                                        link=getattr(plugin_args, "public_url", None), waiting=self._waiting,
-                                       plan=self.tier, log=self.log, escalate=self._steps)
+                                       plan=self.tier, log=self.log, escalate=self._steps,
+                                       how="%s on that computer." % (WORDS["review"][0].upper() + WORDS["review"][1:]))
         plugins.started(self, plugin_args)
         events.emit("session.started", session=self.state["session"], workspace=self.root,
                     database=self.sqlite or self.database, version=__version__,
@@ -224,6 +227,7 @@ class Session(Applying, Governing, Undoing, WhatIf, BigFiles):
     # plans
 
     on_github = False
+    opens_once = False  # whether each address of the review page works just once: see review.py
 
     def tier(self, wait=True):
         """The plan this runs on (free, pro, team, ...), which decides which paid features there are: see plans.py."""
@@ -290,7 +294,7 @@ class Session(Applying, Governing, Undoing, WhatIf, BigFiles):
         host = self.review.httpd.server_address[0]
         host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
         info = {"session": self.state["session"], "dir": self.dir, "url": self.review.url, "port": self.review.port,
-                "key": self.review.key, "pid": os.getpid(), "workspace": self.state["workspace"],
+                "key": self.review.hello, "pid": os.getpid(), "workspace": self.state["workspace"],
                 "ping": "%s://%s:%d" % (self.review.scheme, ("[%s]" % host) if ":" in host else host,
                                         self.review.port)}
         data = json.dumps(info, indent=1).encode("utf-8")
@@ -311,7 +315,17 @@ class Session(Applying, Governing, Undoing, WhatIf, BigFiles):
                 pass
 
         atexit.register(cleanup)
+        if self.programs:
+            atexit.register(self.clear_stage)
+            threading.Thread(target=self._clear_old_stages, daemon=True, name="rehearse-clear").start()
         self.log("review the changes with `rehearse review`, or open %s" % self.review.url)
+
+    def _clear_old_stages(self):
+        """A copy of the workspace that a rehearsal left behind when it was killed takes up room for nothing."""
+        for name in os.listdir(os.path.join(self.home, "sessions")):
+            folder = os.path.join(self.home, "sessions", name)
+            if folder != self.dir and os.path.isdir(os.path.join(folder, "stage")) and not ping_review(folder):
+                throw_away(os.path.join(folder, "stage"))
 
     # units
 
@@ -695,6 +709,15 @@ class Session(Applying, Governing, Undoing, WhatIf, BigFiles):
                           "pretend results, to check your conditions.",
                           {"assume": {"type": "object", "description": "Pretend results by change number, such as "
                                       "{\"1\": {\"total\": 50, \"_status\": 201}}."}}, read=True))
+        if self.programs:
+            specs.append(tool("run_program", "Run a program, a build or the tests with a shell command. It runs in a copy of the workspace that has your staged "
+                              "changes in it, behind a wall: %s, and nothing outside the copy can be changed. You get what it printed and its exit code. "
+                              "Files that it changes are staged like your own changes; what git ignores isn't kept. Everything it starts ends with it, so "
+                              "start a server and use it in one command. It waits up to about 45 seconds; call it again with the same command to go on waiting." % (
+                                  "no internet except https to " + ", ".join(sorted(self.websites)) if self.websites else "no internet"),
+                              {"command": s, "folder": {"type": "string", "description": "Where to run it: a folder in the workspace."},
+                               "seconds": {"type": "integer", "description": "How long it may take: %d if you don't say, at most %d." % (SECONDS, MOST_SECONDS)},
+                               "stop": {"type": "boolean", "description": "End the program that is still running."}}))
         if self.apply_now_enabled:
             specs.append(tool("rehearse_apply_now",
                               "Ask the user to apply some staged changes now, because you need their real results "
@@ -715,6 +738,11 @@ class Session(Applying, Governing, Undoing, WhatIf, BigFiles):
         if name == "rehearse_apply_now" and self.apply_now_enabled:
             try:
                 return {"content": [{"type": "text", "text": self._apply_now(args or {})}]}
+            except ToolError as e:
+                return {"content": [{"type": "text", "text": str(e)}], "isError": True}
+        if name == "run_program" and self.programs:  # it takes its time, and the person's page has to go on working
+            try:
+                self._program_first(args or {})
             except ToolError as e:
                 return {"content": [{"type": "text", "text": str(e)}], "isError": True}
         with self.lock:
@@ -836,7 +864,7 @@ class Session(Applying, Governing, Undoing, WhatIf, BigFiles):
 
     def _set_final(self, u, content):
         p = u["payload"]
-        for k in ("raw", "now", "hunks", "from"):
+        for k in ("raw", "now", "hunks", "from", "by"):
             p.pop(k, None)
         p["final_blob"] = self.store.put_blob(content) if content is not None else None
         return self._settled(u)
@@ -1171,6 +1199,10 @@ class Session(Applying, Governing, Undoing, WhatIf, BigFiles):
         if method in SAFE_METHODS:
             if when:
                 raise ToolError("conditions are for changes; a read happens now")
+            hidden = services.not_a_read(method, req["url"], req["headers"])
+            if hidden:
+                raise ToolError("This %s is real at once, and %s. Make it with the method that says so, such as POST or "
+                                "DELETE, and it's held back until the user approves it." % (method, hidden))
             pending = self._pending_bases(req)
             if pending:
                 return self._stage_answer(pending)
@@ -1276,15 +1308,15 @@ class Session(Applying, Governing, Undoing, WhatIf, BigFiles):
                  "tool": ("tool action", "tool actions")}
         parts = ", ".join("%d %s" % (counts[k], names[k][counts[k] != 1]) for k in names if k in counts)
         text = ("%d change%s staged (%s). Nothing has happened for real yet. When the task is done, tell the user "
-                "to run `rehearse review` to see and approve them." % (
-                    len(pending), " is" if len(pending) == 1 else "s are", parts))
+                "to %s to see and approve them." % (
+                    len(pending), " is" if len(pending) == 1 else "s are", parts, WORDS["review"]))
         outside = self.outside_changes()
         if outside:
             text += ("\nRehearse also noticed %d file(s) changed outside it since the session started (%s). Those "
                      "changes are real already and not part of the changeset. If you changed them with your own "
                      "tools, redo the change with Rehearse's tools instead." % (
                          len(outside), ", ".join(o["path"] for o in outside[:5])))
-        return text
+        return text + self.last_failed()
 
     # any other server
 
@@ -1334,7 +1366,7 @@ class Session(Applying, Governing, Undoing, WhatIf, BigFiles):
     def _detail(self, u):
         k, p = u["kind"], u["payload"]
         if k == "file":
-            key = (u["id"], p.get("base_blob"), p.get("final_blob"), p.get("raw"), p.get("from"), p.get("to"))
+            key = (u["id"], p.get("base_blob"), p.get("final_blob"), p.get("raw"), p.get("from"), p.get("to"), p.get("by"))
             cache = self.__dict__.setdefault("_diffs", {})
             if key not in cache:
                 cache[key] = self._file_detail(p)
@@ -1343,7 +1375,7 @@ class Session(Applying, Governing, Undoing, WhatIf, BigFiles):
 
     def _file_detail(self, p):
         action = "create" if p["base"] is None else "edit" if p.get("final_blob") else "delete"
-        out = dict({k: p[k] for k in ("now", "was", "from", "to") if p.get(k)}, action=action, path=p["path"])
+        out = dict({k: p[k] for k in ("now", "was", "from", "to", "by") if p.get(k)}, action=action, path=p["path"])
         if p.get("raw"):  # not a text to compare: what it is, and the places an edit changed
             return dict(out, diff="".join(p.get("hunks") or []))
         base = self.store.blob(p["base_blob"]) if p.get("base_blob") else ""
@@ -1430,6 +1462,7 @@ class Session(Applying, Governing, Undoing, WhatIf, BigFiles):
                     "across": self._across_line(), "partway": self.partway(), "whatif": self.fields_used(),
                     "kinds": kinds if len(out) > 9 else [], "advice": self.advice_now(), "judge": self._has_judge(),
                     "undo_needs": None if plans.includes(self.tier(wait=False), "undo") else plans.offer("undo"),
+                    "runs": self.runs(), "tests": self.tests_shown(),
                     "update": updates.notice(self.home)}
 
     # asking for real results now

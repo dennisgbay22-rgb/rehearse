@@ -21,7 +21,8 @@
 [**dennisgbay22-rgb.github.io/rehearse**](https://dennisgbay22-rgb.github.io/rehearse/) &nbsp;|&nbsp;
 [Install](#try-it-in-two-minutes) &nbsp;|&nbsp;
 [On GitHub pull requests](#on-github-pull-requests) &nbsp;|&nbsp;
-[Pricing](#pricing)
+[Pricing](#pricing) &nbsp;|&nbsp;
+[Ask a question](https://github.com/dennisgbay22-rgb/rehearse/discussions)
 
 </div>
 
@@ -560,7 +561,8 @@ signed licence instead, which is never checked over the network. On GitHub, put 
 package's folder in `enterprise-path`.
 
 **Questions about your plan, or something that doesn't work?** Write to [dennisgbay22@gmail.com](mailto:dennisgbay22@gmail.com).
-Team and Enterprise customers are answered first.
+Team and Enterprise customers are answered first. **Any other question?** Ask it in the [discussions](https://github.com/dennisgbay22-rgb/rehearse/discussions). Everyone can read
+along there, so never post keys or customers' data.
 
 ## Limits of this version
 
@@ -606,8 +608,7 @@ checks that the result is the same.
 ## About
 
 Rehearse is made by Dennis Norman Brown, from a series of manuscripts on bounded-consequence security for AI agents.
-Contributions are welcome ([CONTRIBUTING.md](CONTRIBUTING.md)); security reports go privately to
-[dennisgbay22@gmail.com](mailto:dennisgbay22@gmail.com) ([SECURITY.md](SECURITY.md)).
+Security reports go privately to [dennisgbay22@gmail.com](mailto:dennisgbay22@gmail.com) ([SECURITY.md](SECURITY.md)).
 
 Licensed under the [PolyForm Noncommercial License 1.0.0](LICENCE.md). Commercial use needs a [plan](#pricing), except on
 public repositories. The [commercial licence](COMMERCIAL.md) has the terms.

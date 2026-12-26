@@ -1,7 +1,7 @@
 # macOS has its own workflow: GitHub is often short of macOS runners, and a job waiting for one
-# shouldn't hold back the main test results. It asks for three kinds of Mac at once (Intel, and two
-# Apple silicon images), so whichever has a runner free first shows whether Rehearse works on macOS.
-# It also runs once a week, in case Apple silicon runners were all busy when the last change landed.
+# shouldn't hold back the main test results. A push asks for a Mac with an Intel chip, which GitHub usually has.
+# It hardly ever has one with Apple silicon free, and gives up on such a job after a while, which looks like a
+# mistake. So those are only asked for when somebody starts this by hand.
 name: tests on macOS
 on:
   push:
@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15-intel, macos-15, macos-26]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["macos-15-intel", "macos-15", "macos-26"]' || '["macos-15-intel"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:

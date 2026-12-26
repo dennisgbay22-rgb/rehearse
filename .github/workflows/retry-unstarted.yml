@@ -1,17 +1,17 @@
 # GitHub sometimes cancels a Mac job after about 15 minutes in its queue without ever starting it ("The job was
-# not acquired by Runner of type hosted"). When that is the only reason a run didn't pass, ask again, up to three
+# not acquired by Runner of type hosted"). When that is the only reason a run didn't pass, ask again, up to nine
 # more times. A job that started and failed is never retried, and neither is one a person cancelled.
 name: retry jobs GitHub never started
 on:
   workflow_run:
-    workflows: ["tests on macOS"]
+    workflows: ["tests on macOS", "claude-code"]
     types: [completed]
 permissions:
   actions: write
   checks: read
 jobs:
   retry:
-    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 4
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 10
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

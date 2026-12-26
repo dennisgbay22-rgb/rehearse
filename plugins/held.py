@@ -40,7 +40,7 @@ class Held:
 
     def _notes(self, meta):
         """Where guard.py wrote about this conversation: by its number, or else the latest one in this folder."""
-        for said in (meta.get("sessionId"), meta.get("threadId"), os.environ.get("GROK_SESSION_ID"), os.environ.get("COPILOT_AGENT_SESSION_ID")):
+        for said in (meta.get("sessionId"), meta.get("threadId"), meta.get("antigravity.google/root_conversation_id"), os.environ.get("GROK_SESSION_ID"), os.environ.get("COPILOT_AGENT_SESSION_ID")):
             if said:
                 yield guard.path(self.app["name"], str(said))
         here, found, where = os.path.realpath(os.getcwd()), [], guard.folder(self.app["name"])

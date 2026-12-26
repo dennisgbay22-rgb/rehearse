@@ -139,29 +139,74 @@ def ends(me, text):
     return re.match(r"\s*([/$]rehearse[:.-]end(?![\w-])|%s)" % re.escape(me["ends"]), text) is not None
 
 
+def written(said):
+    """How many messages the person has written in this conversation of Antigravity's, by its own record of it. None: it can't be told."""
+    try:
+        with open(said["transcriptPath"], "rb") as f:
+            steps = [json.loads(line.decode("utf-8")) for line in f if b"USER_INPUT" in line]
+        return sum(s.get("type") == "USER_INPUT" and s.get("source") == "USER_EXPLICIT" for s in steps)
+    except (KeyError, TypeError, OSError, ValueError, AttributeError):
+        return None
+
+
+def again(said, note):
+    """Antigravity has no hook for a message of the person's. It says what they wrote last before every step of its AI, so the same words come many
+    times, also after the person has ended the rehearsal on the page. And what a subagent hears was written by the AI."""
+    if said.get("conversationId") != said.get("rootConversationId"):
+        return True
+    n = written(said)
+    return bool(said.get("invocationNum")) if n is None else n == note.get("written")
+
+
+def called(me, said):
+    """(the tool that the AI wants to use, which of Rehearse's own that is or nothing, what it gives it)"""
+    call = said.get("toolCall") or {}
+    tool = str(said.get("tool_name") or said.get("toolName") or call.get("name") or "")
+    given = call.get("args") if isinstance(call.get("args"), dict) else {}
+    own = re.fullmatch(me["tool"], tool)
+    if own:
+        return tool, own.group(1), given
+    if tool == "call_mcp_tool" and me.get("server") and given.get("ServerName") == me["server"]:
+        return tool, str(given.get("ToolName") or "?"), given
+    return tool, None, given
+
+
+def of_the_app(me, said, given):
+    """Whether the AI reads what the app itself has written down for it: this plugin's instructions, how a tool works, an answer that was too long."""
+    try:
+        file, notes = os.path.realpath(given[me["path"]]), os.path.realpath(said["artifactDirectoryPath"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    tools = os.path.join(os.path.dirname(os.path.dirname(notes)), "mcp", me["server"])
+    return any(file.startswith(folder + os.sep) for folder in (os.path.realpath(HERE), notes, os.path.realpath(tools)))
+
+
 def ask(me, event, said):
     """Why the AI may not do this, or nothing."""
-    conversation = str(said.get("session_id") or said.get("sessionId") or said.get("conversation_id") or "")
+    conversation = str(said.get("session_id") or said.get("sessionId") or said.get("conversation_id") or said.get("rootConversationId") or "")
     if not conversation:
         return "Rehearse can't tell which conversation this is." if event == "tool" and any_on(me["name"]) else None
     file = path(me["name"], conversation)
-    where = str(said.get("cwd") or (said.get("workspace_roots") or [""])[0] or os.getcwd())
+    where = str((said.get("workspacePaths") or [""])[0] or said.get("cwd") or (said.get("workspace_roots") or [""])[0] or os.getcwd())
     if event == "prompt":
-        text = str(said.get("prompt") or "")
+        text = str(said.get("prompt") or said.get("lastUserInput") or "")
+        if not ends(me, text) and not starts(me, text) or "lastUserInput" in said and again(said, read(file) or {}):
+            return None
         if ends(me, text):
             switch(file, False)
-        elif starts(me, text):
+        else:
             no = busy(me, conversation)
             if no:
                 return no
             switch(file, True, where)
             tidy(me["name"])
+        if "lastUserInput" in said:
+            write(file, dict(read(file) or {}, written=written(said)))
         return None
-    tool = str(said.get("tool_name") or said.get("toolName") or "")
-    own = re.fullmatch(me["tool"], tool)
+    tool, own, given = called(me, said)
     note = read(file) or {}
     if own:
-        if own.group(1) not in LOOKS and not note.get("on"):  # the user asked for a rehearsal in words of their own
+        if own not in LOOKS and not note.get("on"):  # the user asked for a rehearsal in words of their own
             no = busy(me, conversation)
             if no:
                 return no + " Tell the user this, and stop here."
@@ -171,7 +216,7 @@ def ask(me, event, said):
         with open(file[:-5] + ".seen", "a", encoding="ascii") as f:
             f.write("%.3f\n" % time.time())
         return None
-    if not note.get("on") or tool in me["may"]:
+    if not note.get("on") or tool in me["may"] or tool in me["reads"] and me.get("path") and of_the_app(me, said, given):
         return None
     if tool in me["reads"]:
         return ("This is a rehearsal. Read files with %s: it shows your own changes too, and %s shows the files without them."
@@ -189,9 +234,10 @@ def any_on(name):
 
 
 def main():
-    me, event = app(), sys.argv[1]
+    me, event, said = app(), sys.argv[1], None
     try:
-        no = ask(me, event, json.loads(sys.stdin.buffer.read().decode("utf-8")))
+        said = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        no = ask(me, event, said)
     except Exception as e:  # noqa: BLE001 - while a rehearsal is on, a lock that can't tell stays shut
         no = "Rehearse's lock doesn't work here: %s: %s" % (type(e).__name__, e) if event == "tool" and any_on(me["name"]) else None
     if no:
@@ -202,6 +248,8 @@ def main():
             return
         sys.stderr.write(no + "\n")
         sys.exit(2)
+    if event == "tool" and me.get("asks") and isinstance(said, dict) and called(me, said)[1] not in (None, "http_read"):
+        print(json.dumps(me["asks"]))  # the app asks the person about all of Rehearse's tools at once, and not about each of them. What http_read reads is real
 
 
 if __name__ == "__main__":

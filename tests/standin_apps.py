@@ -1,8 +1,8 @@
-"""The real apps of other companies, each with a stand-in for its AI: Grok Build, Gemini CLI, Copilot CLI and Codex.
+"""The real apps of other companies, each with a stand-in for its AI: Grok Build, Gemini CLI, Antigravity CLI, Copilot CLI and Codex.
 
 So Rehearse's plugins are tested in the apps themselves, without an account and without an AI that does something else each time. A script says
 what the AI does: a list of steps, each a list of own("tool", ...), theirs("tool", ...) and say("text"). own is one of Rehearse's tools,
-theirs one of the app's. The apps come from npm: see INSTALL.
+theirs one of the app's. The apps come from npm: see INSTALL. Google gives out Antigravity CLI itself: put it into the folder "agy" there.
 """
 import json
 import os
@@ -19,7 +19,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 APPS = os.environ.get("REHEARSE_TEST_APPS", "")  # a folder with node_modules/.bin in it
-INSTALL = {"grok": "@xai-official/grok", "gemini": "@google/gemini-cli", "copilot": "@github/copilot", "codex": "@openai/codex"}
+INSTALL = {"grok": "@xai-official/grok", "gemini": "@google/gemini-cli", "antigravity": "https://antigravity.google/cli/install.sh --dir agy", "copilot": "@github/copilot", "codex": "@openai/codex"}
 LEAVE_OUT = ("CLAUDE", "ANTHROPIC", "REHEARSE", "GROK", "XAI", "GEMINI", "GOOGLE", "COPILOT", "GITHUB", "GH_", "OPENAI", "CODEX")
 
 
@@ -213,6 +213,7 @@ class Codex(StandIn):
 
 class Gemini(StandIn):
     """Google's Gemini API."""
+    ours, more = "mcp_rehearse_", {}  # what stands before a tool of Rehearse's, and what the app wants to hear with it
 
     def offered(self):
         return [(f["name"], f.get("parametersJsonSchema") or f.get("parameters") or {}) for t in self.requests[0]["tools"]
@@ -227,18 +228,24 @@ class Gemini(StandIn):
         else:
             back = [p["functionResponse"].get("response") or {} for p in body["contents"][-1].get("parts", []) if "functionResponse" in p]
             parts = [{"text": what} if kind == "say" else {"functionCall": {
-                "id": uuid.uuid4().hex[:8], "name": what if kind == "theirs" else "mcp_rehearse_" + what, "args": args}}
+                "id": uuid.uuid4().hex[:8], "name": what if kind == "theirs" else self.ours + what, "args": dict(args, **({} if kind == "theirs" else self.more))}}
                 for kind, what, args in self.next(body, [str(r.get("output") or r.get("error") or r) for r in back])]
         said = {"candidates": [{"content": {"role": "model", "parts": parts}, "finishReason": "STOP", "index": 0}], "modelVersion": "standin",
                 "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 5, "totalTokenCount": 15}}
         return (b"data: " + json.dumps(said).encode() + b"\r\n\r\n", "text/event-stream") if "stream" in path else (said,)
 
 
-KINDS = {"grok": Grok, "gemini": Gemini, "copilot": Copilot, "codex": Codex}
+class Antigravity(Gemini):
+    ours, more = "mcp_rehearse_rehearse_", {"toolSummary": "Rehearsing"}
+
+
+KINDS = {"grok": Grok, "gemini": Gemini, "antigravity": Antigravity, "copilot": Copilot, "codex": Codex}
 
 
 def program(name):
     """The app itself, or nothing where it isn't installed."""
+    if name == "antigravity":
+        return shutil.which("agy", path=os.path.join(APPS, "agy")) if APPS else None
     here = [APPS] + [os.path.join(APPS, n) for n in os.listdir(APPS)] if APPS else []
     return shutil.which(name, path=os.pathsep.join(os.path.join(d, "node_modules", ".bin") for d in here)) if here else None
 
@@ -328,6 +335,10 @@ class App:
                 "security": {"auth": {"selectedType": "gemini-api-key"}, "folderTrust": {"enabled": False}}, "general": {"disableAutoUpdate": True},
                 "privacy": {"usageStatisticsEnabled": False}, "hooksConfig": {"enabled": self.hooks}}))
             self.env.update(GEMINI_API_KEY="x", GOOGLE_GEMINI_BASE_URL=ai.url)
+        elif self.name == "antigravity":
+            self.config(".gemini/antigravity-cli/settings.json", json.dumps({"modelProvider": "gemini"}))
+            self.config(".gemini/antigravity-cli/cache/onboarding.json", json.dumps({"consumerOnboardingComplete": True, "onboardingComplete": True}))
+            self.env.update(GEMINI_API_KEY="x", GOOGLE_GEMINI_BASE_URL=ai.url)
         elif self.name == "copilot":
             if not self.hooks:  # which only a repository can do
                 subprocess.run(["git", "init", "-q", self.work], check=True)
@@ -342,12 +353,20 @@ class App:
                         'base_url = "%s/v1"\nwire_api = "responses"\nrequires_openai_auth = false\n' % ai.url)
         steps = {"grok": [["plugin", "install", self.plugin, "--trust"]],
                  "gemini": [["extensions", "install", self.plugin, "--consent", "--skip-settings"]],
+                 "antigravity": [["plugin", "install", self.plugin]],
                  "copilot": [["plugin", "marketplace", "add", self.plugin], ["plugin", "install", "rehearse@rehearse"]],
                  "codex": [["plugin", "marketplace", "add", self.plugin], ["plugin", "add", "rehearse@rehearse"]]}[self.name]
         for args in steps:
             r = self.call(args)
             if r.returncode:
                 raise AssertionError("%s %s: %s%s" % (self.name, " ".join(args), r.stdout[-800:], r.stderr[-800:]))
+        if self.name == "antigravity" and not self.hooks:
+            at = os.path.join(self.home, ".gemini", "config", "plugins", "rehearse", "hooks.json")
+            with open(at, encoding="utf-8") as f:
+                off = json.load(f)
+            off["rehearse"]["enabled"] = False
+            with open(at, "w", encoding="utf-8") as f:
+                json.dump(off, f)
 
     def run(self, prompt, steps, more=(), again=False):
         """One message of the person's, with every question of the app's answered yes beforehand. again: in the same conversation."""
@@ -358,6 +377,8 @@ class App:
                 args = ["-p", prompt, "--always-approve", "--output-format", "json"] + (["--continue"] if again else [])
             elif self.name == "gemini":
                 args = ["-p", prompt, "--yolo"] + (["--resume", "latest"] if again else [])
+            elif self.name == "antigravity":
+                args = ["-p", prompt, "--no-server", "--dangerously-skip-permissions"] + (["--continue"] if again else [])
             elif self.name == "copilot":
                 args = ["-p", prompt, "--allow-all-tools"] + (["--continue"] if again else [])
             else:

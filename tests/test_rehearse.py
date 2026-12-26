@@ -197,6 +197,29 @@ class TheWorldMovedMeanwhile(RehearseCase):
         problem = self.api_call("/api/check")["units"]["u1"]
         self.assertIn("returns different rows", json.dumps(problem))
 
+    def test_a_statement_that_begins_with_with_is_counted_too(self):
+        """Python's own sqlite3 leaves its count open. The agent was told that nothing changed, and one more row since then went unnoticed."""
+        late = "WITH late AS (SELECT id FROM orders WHERE total > 3000)\n"
+        self.assertIn("OK: 1 row(s) changed. ", self.ok("sql", sql=late + "UPDATE orders SET note = 'late' WHERE id IN (SELECT id FROM late)"))
+        self.assertIn("OK: 1 row(s) changed, new row id 3. ", self.ok("sql", sql="-- a copy ------\n/* of it */ " + late + "INSERT INTO orders (total) SELECT 7 FROM late"))
+        self.assertIn("OK: 0 row(s) changed. ", self.ok("sql", sql="WITH x AS (SELECT 99 AS id) DELETE FROM orders WHERE id IN (SELECT id FROM x)"))
+        self.assertIn("OK: 0 row(s) changed. ", self.ok("sql", sql="CREATE INDEX by_total ON orders (total)"))
+        shown = [s.get("rowcount") for s in self.api_call("/api/changes")["units"][0]["detail"]["statements"]]
+        self.assertEqual(shown, [1, 1, 0, -1])
+        self.assertEqual(self.api_call("/api/check"), {"drift": [], "units": {}, "outside": []})
+        conn = sqlite3.connect(self.db)
+        conn.execute("UPDATE orders SET total = 3500 WHERE id = 2")
+        conn.commit()
+        conn.close()
+        self.assertIn("Statement 1 changes 2 row(s) now; it changed 1 in the rehearsal.", json.dumps(self.api_call("/api/check")["units"]["u1"]))
+        self.assertEqual(self.apply()["applied"], [])
+        conn = sqlite3.connect(self.db)
+        conn.execute("UPDATE orders SET total = 2500 WHERE id = 2")
+        conn.commit()
+        conn.close()
+        self.assertEqual(self.apply()["applied"], ["u1"])
+        self.assertEqual(self.real_rows("SELECT id, note FROM orders ORDER BY id"), [(1, "late"), (2, None), (3, None)])
+
     def test_time_and_random_values_do_not_cause_false_alarms(self):
         self.ok("sql", sql="UPDATE orders SET at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = 2")
         self.ok("sql", sql="SELECT at FROM orders WHERE id = 2")

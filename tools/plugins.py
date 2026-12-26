@@ -1,4 +1,4 @@
-"""Puts Rehearse's plugin for one of the other apps together: python3 tools/plugins.py grok|gemini|copilot|codex FOLDER
+"""Puts Rehearse's plugin for one of the other apps together: python3 tools/plugins.py grok|gemini|antigravity|copilot|codex FOLDER
 
 Everything is made from what the Claude Code plugin has (claude-plugin/ and rehearse/), with the lock of plugins/ added and the words of
 plugins/apps.json. What an app's own plugin format asks for stands here.
@@ -156,6 +156,8 @@ None of them is needed to start. Type `%s`: they open in your browser, on Rehear
             ("that is deleted when the session ends.", "that is deleted when the session ends. The lock is a second small program: %s asks it before each step of its AI, and it "
              "ends as soon as it has answered." % app),
             ("**Let Claude finish", "**Let %s finish" % me.get("who", ai)),  # some makers don't want their names in other people's headlines
+            ("Files, database, web requests, email: every change waits on one page.", "A plugin for %s. Files, database, web requests, email: every change waits on one page." % me.get("named", app)),
+            ("comes with a [commercial licence](COMMERCIAL.md).", "comes with a [commercial licence](COMMERCIAL.md). %s, which has no part in Rehearse." % me["marks"]),
             ("Claude Code", app), ("Claude", ai)):
         out = out.replace(old, new)
     for word in ("Claude", "/plugin", "--agent"):
@@ -197,6 +199,21 @@ def gemini(out, me):
         for event, what in (("BeforeAgent", "prompt"), ("BeforeTool", "tool"))}})
 
 
+def antigravity(out, me):
+    skills(out, me)
+    os.makedirs(os.path.join(out, "assets"), exist_ok=True)
+    shutil.copyfile(os.path.join(OWN, ".claude-plugin", "icon.png"), os.path.join(out, "assets", "logo.png"))
+    what = describe(me, displayName="Rehearse", logo="assets/logo.png")
+    what["author"] = {"name": what["author"]["name"], "url": SITE}
+    js(out, "plugin.json", dict({"$schema": "https://antigravity.google/schemas/v1/plugin.json"}, **what))
+    # "eager": its AI gets to see how these work at once. Otherwise it would have to look each one up in a file first
+    js(out, "mcp_config.json", {"mcpServers": {"rehearse": {"command": "python3", "args": ["${PLUGIN_ROOT}/start.py"], "tools": {
+        n: {"eager": True} for n in [t["name"] for t in json.loads(claude_plugin.tools(out))] + ["sql"]}}}})
+    js(out, "hooks.json", {"rehearse": {  # an app that waits too long for the lock goes on without it, so there is a lot of time
+        "PreInvocation": [{"type": "command", "command": "python3 ./guard.py prompt", "timeout": 120}],
+        "PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "python3 ./guard.py tool", "timeout": 120}]}]}})
+
+
 def copilot(out, me):
     """The open format "Agent Plugins", with what only Copilot has in a folder of its own. GitHub's list of plugins takes no other."""
     schema = "https://agent-plugins.org/schemas/1.0.0/%s.schema.json"
@@ -226,7 +243,7 @@ def codex(out, me):
         for event, what in (("UserPromptSubmit", "prompt"), ("PreToolUse", "tool"))}})
 
 
-KINDS = {"grok": grok, "gemini": gemini, "copilot": copilot, "codex": codex}
+KINDS = {"grok": grok, "gemini": gemini, "antigravity": antigravity, "copilot": copilot, "codex": codex}
 
 
 def picture(name):
@@ -254,7 +271,8 @@ def build(name, out):
         shutil.copyfile(os.path.join(HERE, n), os.path.join(out, n))
     claude_plugin.licences(out)
     js(out, "app.json", dict({k: me[k] for k in (
-        "name", "app", "ai", "do", "tool", "tools", "hooks", "reads", "may", "says_no", "terminal", "web_asks", "starts", "ends", "page") if k in me},
+        "name", "app", "ai", "do", "tool", "tools", "server", "hooks", "reads", "path", "may", "says_no", "asks", "terminal", "web_asks", "starts", "ends",
+        "page") if k in me},
         **({"handed": PASS_ON} if name == "grok" else {})))
     if me.get("search_tool"):
         js(out, "app.json", dict(json.loads(read(out, "app.json")), search=True))

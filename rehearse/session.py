@@ -31,7 +31,7 @@ from .conditions import ConditionError, otherwise, parse as parse_condition
 from .core import (APPLIED, APPLYING, DISCARDED, KINDS, MASK, MB, PENDING, ROWS_KEEP, SECRET_HEADERS, SECRET_RE,
                    SKIPPED, STAGED, TOKEN_RE, UNKNOWN, WORDS, as_text, atomic_write, bad_address, bases_in, fetch, file_hash, file_title,
                    fill_email, fill_request, fill_secrets, fill_sql_text, lookup, mask_secrets, new_token, ping_review, read_rows,
-                   refs_in, SecretError, sha, split_ref, sqlite_authorizer, sqlite_ro, Store,
+                   refs_in, rows_changed, SecretError, sha, split_ref, sqlite_authorizer, sqlite_ro, Store,
                    strip_password, substitute, text_in, ToolError)
 from .governing import Governing
 from .grace import Grace
@@ -1102,9 +1102,10 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
         conn.set_authorizer(sqlite_authorizer)
         try:
             conn.execute("BEGIN")
+            before = conn.total_changes
             cur = conn.execute(sql, params)
             cols, rows, digest, n = read_rows(cur)  # INSERT ... RETURNING gives rows back
-            rowcount, lastrowid = cur.rowcount, cur.lastrowid
+            rowcount, lastrowid = rows_changed(conn, cur, sql, before), cur.lastrowid
             self._may_stage_sql(sql, rowcount)
             conn.execute("COMMIT")
         except (sqlite3.DatabaseError, sqlite3.ProgrammingError, ValueError, OverflowError) as e:

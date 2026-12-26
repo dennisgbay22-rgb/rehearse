@@ -34,7 +34,7 @@ from . import budgets, events, services
 from .conditions import ConditionError, evaluate as evaluate_condition
 from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, MASK, PENDING, SKIPPED, UNKNOWN, WORDS, NoAnswer, as_text,
                    atomic_write, fetch, file_hash, fill_email, fill_request, fill_secrets, fill_sql, mask_secrets,
-                   read_rows, refs_in, SecretError, sha, split_ref, sqlite_authorizer, sqlite_ro, substitute, text_in,
+                   read_rows, refs_in, rows_changed, SecretError, sha, split_ref, sqlite_authorizer, sqlite_ro, substitute, text_in,
                    tls_context, Unresolved, visible, within)
 from .mcpclient import UpstreamError, result_text, result_value
 from .rules import RuleError
@@ -436,9 +436,10 @@ class Applying:
                 close()
                 raise Unresolved(missing)
             try:
+                before = conn.total_changes
                 cur = conn.execute(sql, params)
                 _, rows, digest, n = read_rows(cur)
-                rowcount, lastrowid = cur.rowcount, cur.lastrowid
+                rowcount, lastrowid = rows_changed(conn, cur, sql, before), cur.lastrowid
             except (sqlite3.Error, ValueError, OverflowError) as e:
                 issues.append({"statement": i, "sql": s["sql"], "message": "Statement %d fails now: %s" % (i, e)})
                 fatal = True
@@ -449,7 +450,7 @@ class Applying:
                 if problem:
                     issues.append(dict(problem, statement=i, sql=s["sql"]))
             if s["kind"] == "write":
-                if rowcount != s.get("rowcount"):
+                if rowcount != s.get("rowcount") and s.get("rowcount") != -1:  # -1 with a count now: staged by an older version, which left it open
                     issues.append({"statement": i, "sql": s["sql"], "message": (
                         "Statement %d changes %d row(s) now; it changed %d in the rehearsal."
                         % (i, rowcount, s.get("rowcount")))})

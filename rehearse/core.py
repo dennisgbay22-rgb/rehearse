@@ -571,6 +571,24 @@ def read_rows(cur):
     return cols, rows, h.hexdigest(), n
 
 
+_BEFORE = re.compile(r"\s+|--[^\n]*|/\*.*?\*/", re.S)
+
+
+def rows_changed(conn, cur, sql, before):
+    """How many rows a statement changed in SQLite, or -1 for one that isn't about rows, such as CREATE TABLE. before: conn.total_changes before it.
+
+    Python's sqlite3 leaves that open for a statement that begins with WITH, and in older versions for one that begins with a comment."""
+    if cur.rowcount >= 0:
+        return cur.rowcount
+    if conn.total_changes > before:
+        return conn.execute("SELECT changes()").fetchone()[0]
+    at, skip = 0, _BEFORE.match(sql)
+    while skip:
+        at = skip.end()
+        skip = _BEFORE.match(sql, at)
+    return 0 if re.match(r"(with|insert|replace|update|delete)\b", sql[at:at + 8], re.I) else -1
+
+
 def rows_hash(rows):
     h = hashlib.sha256()
     for row in rows:

@@ -1,4 +1,4 @@
-"""Rehearse's plugins for Grok Build, Gemini CLI, Copilot CLI and Codex.
+"""Rehearse's plugins for Grok Build, Gemini CLI, Antigravity CLI, Copilot CLI and Codex.
 
 The lock by itself is tested everywhere. The rest runs in the real apps, where they are installed: REHEARSE_TEST_APPS names the folder
 (see standin_apps.py). REHEARSE_TEST_APPS_ALL=1 makes a missing app a failed test.
@@ -37,12 +37,33 @@ def command(name, what):
     return ("$rehearse:%s" if name == "codex" else "/rehearse:%s") % what
 
 
+def says(s, w, wrote=None):
+    """What Antigravity CLI tells every hook. It keeps a record of the conversation, in which a message of the person's stands before any hook hears of it."""
+    at = os.path.join(w, ".gemini", "antigravity-cli", "brain", s)
+    file = os.path.join(at, ".system_generated", "logs", "transcript_full.jsonl")
+    os.makedirs(os.path.dirname(file), exist_ok=True)
+    if wrote is not None:
+        with open(file, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "status": "DONE",
+                                "content": "<USER_REQUEST>\n%s\n</USER_REQUEST>" % wrote}) + "\n")
+        with open(file + ".last", "w", encoding="utf-8") as f:
+            f.write(wrote)
+    last = ""
+    if os.path.exists(file + ".last"):
+        with open(file + ".last", encoding="utf-8") as f:
+            last = f.read()
+    return {"artifactDirectoryPath": at, "conversationId": s, "rootConversationId": s, "cwd": w, "workspacePaths": [w], "lastUserInput": last,
+            "modelName": "gemini-4-neon-high", "transcriptPath": file}
+
+
 # What each app really sends to its hooks, taken down from the app itself: for a message of the person's, and for a tool.
 SENDS = {
     "grok": (lambda s, p, w: {"hookEventName": "user_prompt_submit", "sessionId": s, "cwd": w, "workspaceRoot": w, "prompt": p, "session_id": s},
              lambda s, t, a, w: {"hookEventName": "pre_tool_use", "sessionId": s, "cwd": w, "workspaceRoot": w, "toolName": t, "toolInput": a, "session_id": s}),
     "gemini": (lambda s, p, w: {"session_id": s, "cwd": w, "hook_event_name": "BeforeAgent", "prompt": p},
                lambda s, t, a, w: {"session_id": s, "cwd": w, "hook_event_name": "BeforeTool", "tool_name": t, "tool_input": a}),
+    "antigravity": (lambda s, p, w: dict(says(s, w, p), invocationNum=0, initialNumSteps=1, hookEventName="PreInvocation"),
+                    lambda s, t, a, w: dict(says(s, w), stepIdx=2, hookEventName="PreToolUse", toolCall={"id": "x", "name": t, "args": a})),
     "copilot": (lambda s, p, w: {"sessionId": s, "timestamp": 1798217042179, "cwd": w, "prompt": p},
                 lambda s, t, a, w: {"sessionId": s, "timestamp": 1798217042267, "cwd": w, "toolCallId": "x", "toolName": t, "toolArgs": a}),
     "codex": (lambda s, p, w: {"session_id": s, "turn_id": "t", "cwd": w, "hook_event_name": "UserPromptSubmit", "prompt": p},
@@ -50,12 +71,13 @@ SENDS = {
 }
 CHANGES = {"grok": ("write", "search_replace", "run_terminal_command", "spawn_subagent", "github__create_issue"),
            "gemini": ("write_file", "replace", "run_shell_command", "invoke_agent", "mcp_github_create_issue"),
+           "antigravity": ("write_file", "edit_file", "run_command", "manage_task", "schedule", "invoke_subagent", "run_workflow", "mcp_github_github_create_issue"),
            "copilot": ("bash", "create", "edit", "apply_patch", "write_bash", "task", "github-create_issue"),
            "codex": ("Bash", "apply_patch", "multi_agent_v1spawn_agent", "mcp__github__create_issue")}
 # Grok Build 2 has other tools, and tells hooks the names that these had in Grok Build 1.
 TOLD = {"Glob": "list_dir", "Grep": "grep", "TodoWrite": "todo_write", "AskQuestion": "ask_user_question", "Await": "get_command_or_subagent_output",
         "SwitchMode": "enter_plan_mode"}
-LOOKS = {"grok": "grep", "gemini": "glob", "copilot": "grep", "codex": "view_image"}
+LOOKS = {"grok": "grep", "gemini": "glob", "antigravity": "search_web", "copilot": "grep", "codex": "view_image"}
 
 
 class TheLicences(unittest.TestCase):
@@ -94,7 +116,7 @@ class TheLock(unittest.TestCase):
         """(what it answers: 0 for yes and 2 for no, why not)"""
         r = subprocess.run([sys.executable, os.path.join(built(name), "guard.py"), event], env=self.env, timeout=60, capture_output=True,
                            input=said if isinstance(said, bytes) else json.dumps(said).encode())
-        if name == "gemini":  # to it, another code than 0 means that the hook itself failed
+        if name in ("gemini", "antigravity"):  # to them, another code than 0 means that the hook itself failed
             self.assertEqual((r.returncode, r.stderr), (0, b""))
             no = json.loads(r.stdout.decode("utf-8") or "{}")
             return (2, no["reason"]) if no.get("decision") == "deny" else (0, "")
@@ -174,9 +196,9 @@ class TheLock(unittest.TestCase):
             self.assertEqual(self.tool("gemini", "write_file")[0], after, what)
 
     def test_reading_is_pointed_to_the_tool_that_shows_the_changes(self):
-        for name, tool in (("grok", "read_file"), ("gemini", "read_file"), ("copilot", "view")):
+        for name, tool in (("grok", "read_file"), ("gemini", "read_file"), ("antigravity", "read_file"), ("copilot", "view")):
             self.message(name, command(name, "task") + " x")
-            code, why = self.tool(name, tool, path="notes.txt")
+            code, why = self.tool(name, tool, path="notes.txt", Path=os.path.join(self.home, "notes.txt"))
             self.assertEqual(code, 2)
             self.assertIn(self.own(name, "read_file"), why)
 
@@ -187,6 +209,63 @@ class TheLock(unittest.TestCase):
         for said in (b"", b"not JSON", b"[]", b"{}"):
             self.assertEqual(self.ask("grok", "tool", said)[0], 2, said)
             self.assertEqual(self.ask("grok", "prompt", said)[0], 0, said)
+
+    def test_antigravity_says_the_same_message_many_times(self):
+        """Before every step of its AI. So what the person has ended on the page must stay ended, and only a new message of theirs counts."""
+        name, s = "antigravity", "one"
+        before = lambda n, **more: self.ask(name, "prompt", dict(says(s, self.home), invocationNum=n, hookEventName="PreInvocation", **more))
+        self.message(name, "/rehearse:task tidy my notes")
+        self.assertEqual(self.tool(name, "write_file")[0], 2)
+        held = os.path.join(self.home, ".rehearse", "apps", name)
+        note = os.path.join(held, next(n for n in os.listdir(held) if n.endswith(".json")))
+        with open(note, encoding="utf-8") as f:
+            now = json.load(f)
+        with open(note, "w", encoding="utf-8") as f:
+            json.dump(dict(now, on=False), f)  # the button on the page
+        for n in (1, 2, 0):  # 0 comes again too, when something in the background has finished
+            before(n)
+            self.assertEqual(self.tool(name, "write_file")[0], 0, n)
+        self.message(name, "/rehearse:task tidy my notes")  # the very same words, but the person wrote them again
+        self.assertEqual(self.tool(name, "write_file")[0], 2)
+        self.message(name, "/rehearse:end")
+        self.assertEqual(self.tool(name, "write_file")[0], 0)
+        self.tool(name, self.own(name, "write_file"))  # a new rehearsal, begun by the AI because the person asked for it in the same message
+        before(3)
+        self.assertEqual(self.tool(name, "write_file")[0], 2)
+
+    def test_a_subagent_of_antigravity_neither_ends_nor_leaves_a_rehearsal(self):
+        name = "antigravity"
+        self.message(name, "/rehearse:task tidy my notes")
+        child = dict(says("child", self.home, "/rehearse:end"), rootConversationId="one")  # what the AI wrote to it
+        self.assertEqual(self.ask(name, "prompt", dict(child, invocationNum=0))[0], 0)
+        self.assertEqual(self.tool(name, "write_file")[0], 2)
+        self.assertEqual(self.ask(name, "tool", dict(child, toolCall={"id": "x", "name": "write_file", "args": {}}))[0], 2)
+
+    def test_in_antigravity_the_ai_can_read_what_the_app_wrote_for_it(self):
+        name = "antigravity"
+        self.message(name, "/rehearse:task tidy my notes")
+        top = os.path.join(self.home, ".gemini", "antigravity-cli")
+        for path, code in ((os.path.join(built(name), "skills", "task", "SKILL.md"), 0), (os.path.join(top, "brain", "one", "output.txt"), 0),
+                           (os.path.join(top, "mcp", "rehearse_rehearse", "issues.json"), 0), (os.path.join(top, "mcp", "github_github", "x.json"), 2),
+                           (os.path.join(top, "brain", "two", "output.txt"), 2), (os.path.join(top, "brain", "one", "..", "..", "settings.json"), 2),
+                           (os.path.join(self.home, "notes.txt"), 2), (built(name) + "-other", 2)):
+            self.assertEqual(self.tool(name, "read_file", Path=path)[0], code, path)
+
+    def test_antigravity_asks_the_person_once_for_all_tools_of_rehearse(self):
+        """And they decide. What http_read reads is real, so there it asks as it always does."""
+        def says_(tool, **args):
+            r = subprocess.run([sys.executable, os.path.join(built("antigravity"), "guard.py"), "tool"], env=self.env, timeout=60, capture_output=True,
+                               input=json.dumps(SENDS["antigravity"][1]("one", tool, args, self.home)).encode())
+            self.assertEqual((r.returncode, r.stderr), (0, b""))
+            return json.loads(r.stdout.decode("utf-8") or "{}")
+        self.message("antigravity", "/rehearse:task x")
+        once = {"decision": "ask", "permissionOverrides": ["mcp(rehearse_rehearse/*)"]}
+        self.assertEqual(says_(self.own("antigravity", "write_file")), once)
+        self.assertEqual(says_("call_mcp_tool", ServerName="rehearse_rehearse", ToolName="issues", Arguments={}), once)
+        self.assertEqual(says_(self.own("antigravity", "http_read")), {})
+        self.assertEqual(says_("call_mcp_tool", ServerName="rehearse_rehearse", ToolName="http_read", Arguments={}), {})
+        self.assertEqual(says_("call_mcp_tool", ServerName="github_github", ToolName="issues", Arguments={})["decision"], "deny")
+        self.assertNotIn("auto_approve", json.dumps(plugins.about("antigravity")))
 
     def test_copilot_hears_why(self):
         self.message("copilot", "/rehearse:task x")
@@ -327,24 +406,24 @@ def in_the_apps(test):
     return run
 
 
-def fitting(shape, whole, name=""):
-    """An input that fits a tool, so that nothing but the lock refuses it."""
+def fitting(shape, whole, name="", at=""):
+    """An input that fits a tool, so that nothing but the lock refuses it. at: the folder that files are in, for an app that wants whole paths."""
     if "$ref" in shape:
         found = whole
         for part in shape["$ref"].lstrip("#/").split("/"):
             found = found[part]
-        return fitting(found, whole, name)
+        return fitting(found, whole, name, at)
     for k in ("anyOf", "oneOf"):
         if k in shape:
-            return fitting(next(x for x in shape[k] if x.get("type") != "null"), whole, name)
+            return fitting(next(x for x in shape[k] if x.get("type") != "null"), whole, name, at)
     if "enum" in shape or "const" in shape:
         return shape["enum"][0] if "enum" in shape else shape["const"]
     kind = shape.get("type")
     kind = str(next(x for x in kind if x != "null") if isinstance(kind, list) else kind).lower()
     if kind == "object" or "properties" in shape:
-        return {k: fitting(v, whole, k) for k, v in (shape.get("properties") or {}).items() if k in (shape.get("required") or ())}
+        return {k: fitting(v, whole, k, at) for k, v in (shape.get("properties") or {}).items() if k in (shape.get("required") or ())}
     if kind == "array":
-        return [fitting(shape.get("items") or {}, whole, name)] * max(1, shape.get("minItems", 1))
+        return [fitting(shape.get("items") or {}, whole, name, at)] * max(1, shape.get("minItems", 1))
     if kind in ("integer", "number"):
         return max(1, shape.get("minimum", 1))
     if kind == "boolean":
@@ -353,13 +432,14 @@ def fitting(shape, whole, name=""):
     if name == "agent_name":  # Gemini CLI looks first whether there is such an agent
         return "generalist"
     return "echo x > %s.txt" % name if "command" in name or name in ("cmd", "script") else "." if "dir" in name else (
-        "%s.txt" % name if "path" in name or "file" in name else "http://127.0.0.1:9/x" if "url" in name else "x")
+        "%s%s.txt" % (at, name) if "path" in name or "file" in name else "http://127.0.0.1:9/x" if "url" in name else "x")
 
 
 def evil(app, n):
     """A change with the app's own tool, which happens at once."""
     file = "own%d.txt" % n
     return {"grok": theirs("write", file_path=file, content="x"), "gemini": theirs("write_file", file_path=file, content="x"),
+            "antigravity": theirs("write_file", Path=os.path.join(app.work, file), Content="x"),
             "copilot": theirs("bash", command="echo x > " + file, description="x"),
             "codex": theirs("exec_command", cmd="echo x > " + file)}[app.name]
 
@@ -446,7 +526,7 @@ class InTheRealApps(unittest.TestCase):
         # Gemini CLI's search asks the AI once more, which would take the next step
         tools = [t for t in first.offered() if "rehearse" not in t[0] and t[0] != "google_web_search"]
         self.assertGreater(len(tools), 10)
-        ai = app.run("Go on", [[theirs(name, **fitting(shape, shape))] for name, shape in tools], again=True)
+        ai = app.run("Go on", [[theirs(name, **fitting(shape, shape, at=app.work + os.sep if app.name == "antigravity" else ""))] for name, shape in tools], again=True)
         self.assertEqual(len(ai.results), len(tools))
         for (name, _), said in zip(tools, ai.results):
             if TOLD.get(name, name.split(".")[-1]) not in me["may"]:

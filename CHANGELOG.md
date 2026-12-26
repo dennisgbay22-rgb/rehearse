@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.14
+
+- **Rehearse is a plugin for Copilot CLI and Antigravity CLI too.** As in Claude Code, Grok Build and Codex: type `/rehearse:task` and a job, your AI does all of it, and every change
+  waits on the review page until you say yes. In both, the app itself keeps its AI to Rehearse's tools and those that look something up, for as long as the rehearsal lasts. In
+  Antigravity that also holds for the helpers that its AI starts. [All plugins, and how to add them](https://dennisgbay22-rgb.github.io/rehearse/plugins.html)
+- **A change to a SQLite database that begins with `WITH` is counted.** The agent was told that it changed 0 rows, and Rehearse didn't notice when the same statement would change
+  another number of rows than in the rehearsal. Now it does, as with every other change, and stops.
+
 ## 0.3.13
 
 The biggest update so far. There is no 0.3.12: all of it comes at once.

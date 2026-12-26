@@ -1,4 +1,4 @@
-"""The website's pages about Rehearse's plugins for other apps: docs/grok.html, openai.html, gemini.html and copilot.html.
+"""The website's pages about Rehearse's plugins for other apps: docs/grok.html, openai.html, copilot.html, antigravity.html and so on.
 
     python3 tools/plugin_pages.py          write them
     python3 tools/plugin_pages.py check    say whether they are up to date
@@ -18,23 +18,30 @@ import plugins  # noqa: E402
 DOCS = os.path.join(ROOT, "docs")
 BLOB = "https://github.com/dennisgbay22-rgb/rehearse/blob/main/"
 
-# owner: who makes the app. marks: whose names they are. sends: where its own privacy policy is. more: (question, answer) for this app alone.
-# plain: its maker wants no recording of its app in somebody else's film, so there the film shows what the AI did in Rehearse's own look.
+# owner: who makes the app. sends: where its own privacy policy is. more: (question, answer) for this app alone.
+# plain: its maker wants no recording of its app in somebody else's film, or doesn't say that it's allowed. There the film shows what the AI did in
+# Rehearse's own look.
 APPS = {
     "grok": {
-        "owner": "SpaceXSI", "marks": "Grok and Grok Build are trademarks of SpaceXSI", "sends": "https://x.ai/legal/privacy-policy",
+        "owner": "SpaceXSI", "sends": "https://x.ai/legal/privacy-policy",
         "more": [("Does it work with Grok Build 2, which came out of Cursor?", "Yes. It’s tested in both, the first Grok Build and the one that was put together "
                   "with Cursor’s. In the desktop app that used to be called Cursor, it isn’t there yet.")]},
     "gemini": {
-        "owner": "Google", "marks": "Gemini and Gemini CLI are trademarks of Google LLC", "sends": "https://policies.google.com/privacy",
+        "owner": "Google", "sends": "https://policies.google.com/privacy",
         "more": [("Which accounts does Gemini CLI still work with?", "Google has moved personal accounts to another app, Antigravity CLI. Gemini CLI goes on working "
-                  "with a key from Google AI Studio, and for companies. Rehearse for Antigravity CLI isn’t there yet.")]},
+                  "with a key from Google AI Studio, and for companies. For Antigravity CLI there is <a href=\"antigravity.html\">a plugin of its own</a>.")]},
+    "antigravity": {
+        "owner": "Google", "sends": "https://policies.google.com/privacy", "plain": True,
+        "more": [("Which Antigravity does it work in?", "It’s tested in the one for the terminal, Antigravity CLI. Google’s desktop app and its editor take the same "
+                  "plugins, but Rehearse hasn’t been tried there yet."),
+                 ("I’ve used Gemini CLI until now. Is this for me?", "Yes. For personal accounts, Google has put Antigravity CLI in its place, and this plugin is made for it.")]},
     "copilot": {
-        "owner": "GitHub", "marks": "GitHub and GitHub Copilot are trademarks of GitHub, Inc.", "sends": "https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement",
-        "more": [("Is this the same as Rehearse on pull requests?", "No, but they go together. This plugin holds back what Copilot does on your computer. "
+        "owner": "GitHub", "sends": "https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement", "plain": True,
+        "more": [("Which Copilot does it work in?", "It’s tested in the one for the terminal, Copilot CLI. In VS Code and in the GitHub Copilot app, Rehearse hasn’t been tried yet."),
+                 ("Is this the same as Rehearse on pull requests?", "No, but they go together. This plugin holds back what Copilot does on your computer. "
                   "<a href=\"./#github\">On GitHub</a>, Rehearse puts an agent’s changes on the pull request, and you approve them there.")]},
     "codex": {
-        "owner": "OpenAI", "marks": "Codex, ChatGPT and OpenAI are trademarks of OpenAI", "sends": "https://openai.com/policies/privacy-policy/", "plain": True,
+        "owner": "OpenAI", "sends": "https://openai.com/policies/privacy-policy/", "plain": True,
         "more": [("Which Codex does it work in?", "It’s tested in the one for the terminal, Codex CLI. OpenAI’s desktop app takes plugins too, but Rehearse hasn’t been "
                   "tried there yet."),
                  ("Why isn’t it in OpenAI’s plugin directory?", "OpenAI takes no plugins there that use hooks, and Rehearse’s lock is one. "
@@ -51,6 +58,11 @@ def typed(text):
     """The website's own quotation marks."""
     text = re.sub(r"(?<=\w)'(?=\w)|(?<=s)'(?= )", "’", text)
     return re.sub(r'"([^"]*)"', "“\\1”", text)
+
+
+def spoken(text):
+    """A sentence of plugins/apps.json, as the website writes it."""
+    return re.sub(r"`([^`]+)`", r"<code>\1</code>", typed(html.escape(text, quote=False)))
 
 
 def code(text):
@@ -114,7 +126,7 @@ def make(name):
         <li><span>End the rehearsal: %s has its own tools again</span>%s%s</li>
       </ul>
     </div>
-""" % ("One line" if len(me["install"]) == 1 else "Two lines", "it" if len(me["install"]) == 1 else "them", ai, typed(html.escape(me["first"], quote=False)), me["needs"], wall,
+""" % ("One line" if len(me["install"]) == 1 else "Two lines", "it" if len(me["install"]) == 1 else "them", ai, spoken(me["first"]), me["needs"], wall,
         "".join(code(x) + copy for x in me["install"]), code(do.format("task") + " Rename notes.txt to ideas.txt, and correct every file that mentions the old name"), copy,
         code(do.format("review")), copy, ai, code(do.format("end")), copy))
     asked = '      <details class="q"><summary>%s</summary><p>%s</p></details>\n'
@@ -128,9 +140,12 @@ def make(name):
         ("This is the privacy policy of the Rehearse plugin for Claude Code, of", "This is the privacy policy of Rehearse’s plugin for Claude Code, of"),
         ("What Claude Code itself sends to Anthropic is in <a href=\"https://www.anthropic.com/legal/privacy\">Anthropic’s privacy policy</a>.",
          "What Claude Code itself sends to %s is in <a href=\"%s\">%s’s privacy policy</a>." % (own["owner"], own["sends"], own["owner"])),
-        ("Claude and Claude Code are trademarks of Anthropic, which has no part in Rehearse.", own["marks"] + ", which has no part in Rehearse."),
+        ("Claude and Claude Code are trademarks of Anthropic, which has no part in Rehearse.", me["marks"] + ", which has no part in Rehearse."),
         ("<code>/rehearse:review</code>", code(do.format("review")))])
     page = page.replace("Claude Code", app).replace("Claude", ai)
+    if me.get("named"):  # the sign of a trademark, once, where the page says the name first
+        a = page.index('<p class="lead">')
+        page = page[:a] + page[a:].replace(app, me["named"], 1)
     for word in ("claude", "anthropic", "/plugin", "--agent"):
         for found in re.finditer(re.escape(word), page, re.I):
             line = page[max(0, found.start() - 60):found.end() + 60]

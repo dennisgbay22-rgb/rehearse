@@ -37,7 +37,8 @@
     "where": "In a terminal",
     "needs": "Grok Build 1.0.116 or newer",
     "first": "When Grok Build asks whether Grok may use one of Rehearse's tools, press ← and then 2, for all tools of Rehearse. It doesn't ask again in that project. You give nothing away with that: these tools hold changes back.",
-    "web": "after Grok Build's usual question, unless you have allowed all of Rehearse's tools"
+    "web": "after Grok Build's usual question, unless you have allowed all of Rehearse's tools",
+    "marks": "Grok and Grok Build are trademarks of SpaceXSI"
   },
   "gemini": {
     "app": "Gemini CLI",
@@ -88,7 +89,9 @@
     "where": "In a terminal",
     "needs": "Gemini CLI 0.74 or newer",
     "first": "When Gemini CLI asks whether it may use Rehearse, choose \"Allow all server tools for this session\". You give nothing away with that: these tools hold changes back.",
-    "web": "after Gemini CLI's usual question, unless you have allowed all of Rehearse's tools"
+    "web": "after Gemini CLI's usual question, unless you have allowed all of Rehearse's tools",
+    "marks": "Gemini and Gemini CLI are trademarks of Google LLC",
+    "named": "Gemini™ CLI"
   },
   "copilot": {
     "app": "Copilot CLI",
@@ -143,7 +146,8 @@
     "where": "In a terminal",
     "needs": "Copilot CLI 1.0.129 or newer",
     "first": "Copilot CLI doesn't ask about Rehearse's tools during a rehearsal, because they hold changes back. It still asks before Copilot reads something from the web, since that is real.",
-    "web": "after Copilot CLI's usual question"
+    "web": "after Copilot CLI's usual question",
+    "marks": "GitHub and GitHub Copilot are trademarks of GitHub, Inc."
   },
   "codex": {
     "app": "Codex",
@@ -186,6 +190,58 @@
     "needs": "Codex 0.180 or newer",
     "first": "The next time you open Codex, it says that 2 hooks need review. Choose \"Trust all and continue\": they are Rehearse's lock, and without them it does nothing. After that, Codex asks only before it reads something from the web, and before it asks for your approval in the middle of a job.",
     "web": "after Codex's usual question",
-    "web_asks": true
+    "web_asks": true,
+    "marks": "Codex, ChatGPT and OpenAI are trademarks of OpenAI"
+  },
+  "antigravity": {
+    "app": "Antigravity CLI",
+    "ai": "Antigravity",
+    "do": "/rehearse:{}",
+    "tool": "mcp_rehearse_rehearse_(\\w+)",
+    "tools": "mcp_rehearse_rehearse_{}",
+    "server": "rehearse_rehearse",
+    "call": " A tool that is listed under rehearse_rehearse without a name of that kind belongs to one of the user's own servers, and works through Rehearse too: use it with call_mcp_tool.",
+    "why": "/mcp in Antigravity CLI shows why it didn't start",
+    "hooks": "Type /hooks in Antigravity CLI, and switch on the ones of Rehearse",
+    "reads": [
+      "read_file"
+    ],
+    "path": "Path",
+    "may": [
+      "ask_question",
+      "list_resources",
+      "search_web",
+      "update_steps"
+    ],
+    "page": "antigravity.html",
+    "who": "your AI",
+    "says": "Let your AI finish the whole job. Then decide if it happened. Files, database, web requests and email: every change waits on one page until you say yes.",
+    "job": "The job is what the user wrote after /rehearse:task. If that is nothing, ask the user what the job is, and wait for the answer.",
+    "search": "To find something in the files, use search_files.",
+    "finds": "search_files",
+    "search_tool": true,
+    "says_no": {
+      "json": {
+        "decision": "deny",
+        "reason": "WHY"
+      },
+      "code": 0
+    },
+    "asks": {
+      "decision": "ask",
+      "permissionOverrides": [
+        "mcp(rehearse_rehearse/*)"
+      ]
+    },
+    "repository": "dennisgbay22-rgb/rehearse-for-antigravity",
+    "install": [
+      "agy plugin install https://github.com/dennisgbay22-rgb/rehearse-for-antigravity"
+    ],
+    "where": "In a terminal",
+    "needs": "Antigravity CLI 1.6 or newer",
+    "first": "When Antigravity asks whether it may call `rehearse_rehearse/*`, choose \"Yes, and always allow\". That is one answer for all of Rehearse's tools, and you give nothing away with it: these tools hold changes back.",
+    "web": "after Antigravity's usual question, unless you have allowed all of Rehearse's tools",
+    "marks": "Antigravity and Gemini are trademarks of Google LLC",
+    "named": "Antigravity™ CLI"
   }
 }

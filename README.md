@@ -16,6 +16,9 @@
 <a href="https://dennisgbay22-rgb.github.io/rehearse/claude-code.html"><img src="docs/assets/card-claude-code.png" alt="The plugin for Claude Code" width="32%"></a>
 <a href="https://dennisgbay22-rgb.github.io/rehearse/grok.html"><img src="docs/assets/card-grok-build.png" alt="The plugin for Grok Build" width="32%"></a>
 <a href="https://dennisgbay22-rgb.github.io/rehearse/openai.html"><img src="docs/assets/card-codex.png" alt="The plugin for Codex" width="32%"></a>
+<a href="https://dennisgbay22-rgb.github.io/rehearse/copilot.html"><img src="docs/assets/card-copilot-cli.png" alt="The plugin for Copilot CLI" width="32%"></a>
+<a href="https://dennisgbay22-rgb.github.io/rehearse/antigravity.html"><img src="docs/assets/card-antigravity.png" alt="The plugin for Antigravity CLI" width="32%"></a>
+<a href="https://dennisgbay22-rgb.github.io/rehearse/#phone"><img src="docs/assets/card-phone.png" alt="Approve from your phone" width="32%"></a>
 
 [![tests](https://img.shields.io/github/actions/workflow/status/dennisgbay22-rgb/rehearse/test.yml?branch=main&label=tests&labelColor=14231D&color=137347)](https://github.com/dennisgbay22-rgb/rehearse/actions/workflows/test.yml)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-137347?labelColor=14231D)](#try-it-in-two-minutes)
@@ -62,7 +65,7 @@ moved underneath, then does exactly that, **once, in the right order**. Reject i
 
 | | |
 |---|---|
-| **Where your AI works** | [Claude Code](#in-claude-code), [Grok Build](#in-grok-build) and [Codex](#in-codex) with a plugin, Cursor and Claude Desktop [with one command](#use-it-with-your-agent), any app that uses MCP tools, and [GitHub pull requests](#on-github-pull-requests) |
+| **Where your AI works** | [Claude Code](#in-claude-code), [Grok Build](#in-grok-build), [Codex](#in-codex), [Copilot CLI](#in-copilot-cli) and [Antigravity CLI](#in-antigravity-cli) with a plugin, Cursor and Claude Desktop [with one command](#use-it-with-your-agent), any app that uses MCP tools, and [GitHub pull requests](#on-github-pull-requests) |
 | **What waits for your yes** | [Files](#files-and-email) of any kind, [web requests and APIs](#what-happens-to-each-kind-of-change), email, SQLite and [Postgres](#postgres), your other tools, and whatever [programs and tests](#programs-and-tests) change |
 | **How you decide** | On one page, [on your phone](#approve-from-your-phone) or on the pull request, with ["what if"](#how-it-works), [approval policies](#approval-policies), [a second opinion](#rules) from an AI of your own, and escalation when nobody answers |
 | **What you needn't look at** | What your [rules](#rules) let through or block, inside a [budget](#budgets) for all agents, or with a grant for a while. [Slack, Teams or a webhook](#alerts) tells you when something needs you |
@@ -155,6 +158,23 @@ codex plugin add rehearse@rehearse
 ```
 
 Then type `$rehearse:task` and the job. [See it at work in Codex](https://dennisgbay22-rgb.github.io/rehearse/openai.html)
+
+### In Copilot CLI
+
+```
+copilot plugin marketplace add dennisgbay22-rgb/rehearse-for-copilot
+copilot plugin install rehearse@rehearse
+```
+
+Then type `/rehearse:task` and the job. [See it at work in Copilot CLI](https://dennisgbay22-rgb.github.io/rehearse/copilot.html)
+
+### In Antigravity CLI
+
+```
+agy plugin install https://github.com/dennisgbay22-rgb/rehearse-for-antigravity
+```
+
+Then type `/rehearse:task` and the job. [See it at work in Antigravity CLI](https://dennisgbay22-rgb.github.io/rehearse/antigravity.html)
 
 ## Use it with your agent
 

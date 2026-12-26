@@ -85,7 +85,7 @@
    "n": 3,
    "kind": "db",
    "title": "Database changes",
-   "status": "staged",
+   "status": "applied",
    "payload": {
     "database": "demo/workspace/shop.db",
     "base": "present",
@@ -137,36 +137,51 @@
     ]
    },
    "token": null,
-   "result": null,
+   "result": {
+    "database": "/home/runner/work/_temp/rehearse-pr-2319/demo/workspace/shop.db",
+    "changes": 2,
+    "committed": true
+   },
    "error": null,
    "created": 1798249306.1666667,
-   "updated": 1798249306.169653
+   "updated": 1798249306.169653,
+   "conflict": null,
+   "applied_at": 1798249874.8325071
   },
   "u4": {
    "id": "u4",
    "n": 4,
    "kind": "file",
    "title": "notes.md",
-   "status": "staged",
+   "status": "applied",
    "payload": {
     "path": "notes.md",
     "base": "f58a72a0c06d0bee042760bad173686c9d53a0d33a3beece1d0799d4f5e9f36e",
     "final_blob": "8e2dbd119aca69356dc35cc55d8b68d77561864a93e6f209b3fd26049771219a",
     "writes": 2,
-    "base_blob": "f58a72a0c06d0bee042760bad173686c9d53a0d33a3beece1d0799d4f5e9f36e"
+    "base_blob": "f58a72a0c06d0bee042760bad173686c9d53a0d33a3beece1d0799d4f5e9f36e",
+    "applying_hash": "410b019ed09bc2fb18d6075a608f99d32393deeb5ec3cac99275c86811aa61c3",
+    "old": "f58a72a0c06d0bee042760bad173686c9d53a0d33a3beece1d0799d4f5e9f36e",
+    "old_mode": 420,
+    "old_blob": "f58a72a0c06d0bee042760bad173686c9d53a0d33a3beece1d0799d4f5e9f36e"
    },
    "token": null,
-   "result": null,
+   "result": {
+    "path": "notes.md",
+    "sha256": "410b019ed09bc2fb18d6075a608f99d32393deeb5ec3cac99275c86811aa61c3"
+   },
    "error": null,
    "created": 1798249306.170993,
-   "updated": 1798249306.1739142
+   "updated": 1798249306.1739142,
+   "conflict": null,
+   "applied_at": 1798249874.833541
   },
   "u5": {
    "id": "u5",
    "n": 5,
    "kind": "email",
    "title": "Email to ada@example.com: Your refund for order 1042",
-   "status": "staged",
+   "status": "applying",
    "payload": {
     "to": [
      "ada@example.com"
@@ -181,7 +196,8 @@
    "result": null,
    "error": null,
    "created": 1798249306.1756358,
-   "updated": 1798249306.1756358
+   "updated": 1798249306.1756358,
+   "conflict": null
   },
   "u6": {
    "id": "u6",
@@ -245,13 +261,13 @@
   }
  ],
  "sql": {
-  "unit": "u3",
-  "shadow": true,
-  "base": "present",
+  "unit": null,
+  "shadow": false,
+  "base": null,
   "pending": []
  },
  "run": "51878998692.1.demo",
  "requests": [],
  "sealed": "0801d9e238808e84ae3532475a16ea54",
- "round": 1798249873.8969302
+ "round": 1798249874.8375587
 }

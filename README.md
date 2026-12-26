@@ -770,7 +770,7 @@ checks that the result is the same.
 
 Rehearse is made by Dennis Norman Brown, from a series of manuscripts on bounded-consequence security for AI agents.
 Security reports go privately to [dennisgbay22@gmail.com](mailto:dennisgbay22@gmail.com) ([SECURITY.md](SECURITY.md)).
-It is listed on [Glama](https://glama.ai/mcp/servers/dennisgbay22-rgb/rehearse) and
+Rehearse is listed on [Glama](https://glama.ai/mcp/servers/dennisgbay22-rgb/rehearse) and
 [mcpservers.org](https://mcpservers.org/servers/dennisgbay22-rgb/rehearse).
 
 Licensed under the [PolyForm Noncommercial License 1.0.0](LICENCE.md). Commercial use needs a [plan](#pricing), except on

@@ -1,0 +1,191 @@
+{
+  "grok": {
+    "app": "Grok Build",
+    "ai": "Grok",
+    "do": "/rehearse:{}",
+    "tool": "rehearse__(\\w+)",
+    "tools": "rehearse__{}",
+    "call": " Find them with search_tool and use them with use_tool, or with GetMcpTools and CallMcpTool where you have those instead.",
+    "why": "/mcps in Grok Build shows why it didn't start",
+    "hooks": "Type /hooks in Grok Build, and switch on the ones of Rehearse",
+    "reads": [
+      "read_file"
+    ],
+    "may": [
+      "GetMcpTools",
+      "ask_user_question",
+      "enter_plan_mode",
+      "exit_plan_mode",
+      "get_command_or_subagent_output",
+      "grep",
+      "list_dir",
+      "scheduler_list",
+      "search_tool",
+      "todo_write",
+      "web_fetch",
+      "web_search"
+    ],
+    "page": "grok.html",
+    "says": "Let Grok finish the whole job. Then decide if it happened. Files, database, web requests and email: every change waits on one page until you say yes.",
+    "job": "The job:\n\n$ARGUMENTS\n\nIf there is no job here, ask the user what it is, and wait for the answer.",
+    "search": "grep and list_dir show the real files, where your changes aren't yet.",
+    "finds": "grep",
+    "repository": "dennisgbay22-rgb/rehearse-for-grok",
+    "install": [
+      "grok plugin install dennisgbay22-rgb/rehearse-for-grok --trust"
+    ],
+    "where": "In a terminal",
+    "needs": "Grok Build 1.0.116 or newer",
+    "first": "When Grok Build asks whether Grok may use one of Rehearse's tools, press ← and then 2, for all tools of Rehearse. It doesn't ask again in that project. You give nothing away with that: these tools hold changes back.",
+    "web": "after Grok Build's usual question, unless you have allowed all of Rehearse's tools"
+  },
+  "gemini": {
+    "app": "Gemini CLI",
+    "ai": "Gemini",
+    "do": "/rehearse:{}",
+    "tool": "mcp_rehearse_(\\w+)",
+    "tools": "mcp_rehearse_{}",
+    "call": "",
+    "why": "/mcp in Gemini CLI shows why it didn't start",
+    "hooks": "Type /hooks panel in Gemini CLI, and switch on the ones of Rehearse",
+    "reads": [
+      "read_file",
+      "read_many_files"
+    ],
+    "may": [
+      "activate_skill",
+      "ask_user",
+      "enter_plan_mode",
+      "exit_plan_mode",
+      "get_internal_docs",
+      "glob",
+      "google_web_search",
+      "grep_search",
+      "list_background_processes",
+      "list_directory",
+      "read_background_output",
+      "update_topic",
+      "web_fetch",
+      "write_todos"
+    ],
+    "page": "gemini.html",
+    "who": "your AI",
+    "says": "Let your AI finish the whole job. Then decide if it happened. Files, database, web requests and email: every change waits on one page until you say yes.",
+    "job": "The job:\n\n{{args}}\n\nIf there is no job here, ask the user what it is, and wait for the answer.",
+    "search": "glob, grep_search and Gemini CLI's own list_directory show the real files, where your changes aren't yet.",
+    "finds": "grep_search",
+    "says_no": {
+      "json": {
+        "decision": "deny",
+        "reason": "WHY"
+      },
+      "code": 0
+    },
+    "repository": "dennisgbay22-rgb/rehearse-for-gemini",
+    "install": [
+      "gemini extensions install https://github.com/dennisgbay22-rgb/rehearse-for-gemini"
+    ],
+    "where": "In a terminal",
+    "needs": "Gemini CLI 0.74 or newer",
+    "first": "When Gemini CLI asks whether it may use Rehearse, choose \"Allow all server tools for this session\". You give nothing away with that: these tools hold changes back.",
+    "web": "after Gemini CLI's usual question, unless you have allowed all of Rehearse's tools"
+  },
+  "copilot": {
+    "app": "Copilot CLI",
+    "ai": "Copilot",
+    "do": "/rehearse:{}",
+    "tool": "rehearse-(\\w+)",
+    "tools": "rehearse-{}",
+    "call": "",
+    "why": "/mcp in Copilot CLI shows why it didn't start",
+    "hooks": "In this project, hooks are switched off (disableAllHooks in .github/copilot/settings.json). Take that out",
+    "reads": [
+      "view"
+    ],
+    "may": [
+      "ask_user",
+      "exit_plan_mode",
+      "fetch_copilot_cli_documentation",
+      "glob",
+      "grep",
+      "list_agents",
+      "list_bash",
+      "read_agent",
+      "read_bash",
+      "report_intent",
+      "session_store_sql",
+      "skill",
+      "sql",
+      "tool_search_tool",
+      "update_todo",
+      "web_fetch",
+      "web_search"
+    ],
+    "page": "copilot.html",
+    "who": "your AI",
+    "says": "Let your AI finish the whole job. Then decide if it happened. Files, database, web requests and email: every change waits on one page until you say yes.",
+    "job": "The job is what the user wrote after /rehearse:task. If that is nothing, ask the user what the job is, and wait for the answer.",
+    "search": "glob and grep search the real files, where your changes aren't yet.",
+    "finds": "grep",
+    "says_no": {
+      "json": {
+        "permissionDecision": "deny",
+        "permissionDecisionReason": "WHY"
+      },
+      "code": 2
+    },
+    "allows": "rehearse({})",
+    "repository": "dennisgbay22-rgb/rehearse-for-copilot",
+    "install": [
+      "copilot plugin marketplace add dennisgbay22-rgb/rehearse-for-copilot",
+      "copilot plugin install rehearse@rehearse"
+    ],
+    "where": "In a terminal",
+    "needs": "Copilot CLI 1.0.129 or newer",
+    "first": "Copilot CLI doesn't ask about Rehearse's tools during a rehearsal, because they hold changes back. It still asks before Copilot reads something from the web, since that is real.",
+    "web": "after Copilot CLI's usual question"
+  },
+  "codex": {
+    "app": "Codex",
+    "ai": "Codex",
+    "do": "$rehearse:{}",
+    "tool": "mcp__rehearse__(\\w+)",
+    "tools": "mcp__rehearse__{}",
+    "call": "",
+    "why": "/mcp in Codex shows why it didn't start",
+    "hooks": "Type /hooks in Codex, and trust the ones of Rehearse",
+    "reads": [],
+    "may": [
+      "get_goal",
+      "list_agent_models",
+      "list_mcp_resource_templates",
+      "list_mcp_resources",
+      "request_user_input",
+      "update_plan",
+      "view_image",
+      "web_search"
+    ],
+    "page": "openai.html",
+    "who": "your AI",
+    "says": "Let your AI finish the whole job. Then decide if it happened. Files, database, web requests and email: every change waits on one page until you say yes.",
+    "job": "The job is what the user wrote with $rehearse:task. If that is nothing, ask the user what the job is, and wait for the answer.",
+    "search": "To find something in the files, use search_files.",
+    "finds": "search_files",
+    "terminal": {
+      "program": "codex",
+      "whose": "CODEX_THREAD_ID",
+      "stop": "/stop"
+    },
+    "search_tool": true,
+    "repository": "dennisgbay22-rgb/rehearse-for-codex",
+    "install": [
+      "codex plugin marketplace add dennisgbay22-rgb/rehearse-for-codex",
+      "codex plugin add rehearse@rehearse"
+    ],
+    "where": "In a terminal",
+    "needs": "Codex 0.180 or newer",
+    "first": "The next time you open Codex, it says that 2 hooks need review. Choose \"Trust all and continue\": they are Rehearse's lock, and without them it does nothing. After that, Codex asks only before it reads something from the web, and before it asks for your approval in the middle of a job.",
+    "web": "after Codex's usual question",
+    "web_asks": true
+  }
+}

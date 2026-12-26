@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.3.13
+
+The biggest update so far. There is no 0.3.12: all of it comes at once.
+
+- **Approve from your phone** (Pro and up). Leave your desk while your agent works: your phone rings when something waits, shows you the same review page, and you decide there. Pair
+  it once, with "On your phone" on the review page or `rehearse phone` in a terminal: its camera reads a code, and both show the same number. What goes between the two is sealed
+  with a key that only they have, so the relay in the middle can't read it, change it or say yes for you, and it keeps nothing. Settings and keys stay on the computer. With Team,
+  several phones can be paired: all of them ring, and the first answer counts. A company can run [the relay](tools/phone_relay) itself.
+- **Rehearse is a plugin for Claude Code, Grok Build and Codex.** Type `/rehearse:task` and a job, and your AI does all of it while every change waits on the review page until you say
+  yes. During a rehearsal the app itself keeps its AI to Rehearse's tools and those that look something up, also in the mode where it approves everything by itself. The page's
+  address goes straight to your browser, works once, and is never told to the AI. Installing a plugin changes nothing about how your AI works otherwise.
+  [All plugins, and how to add them](https://dennisgbay22-rgb.github.io/rehearse/plugins.html)
+- **Time to change your mind** (Team and up, and public repositories). What can't be taken back, such as an email, a refund or a committed database change, can wait a while after
+  you approved it, and a button still stops it. What could be undone happens at once. Tick the box beside the Apply button, start Rehearse with `--wait 10m`, or put `"wait": "10m"`
+  in `rules.json` (then nobody can skip it) or in `.github/rehearse.json` (`/rehearse stop` stops it there). You can close the page and the agent's app meanwhile. When the time is
+  up, everything is checked once more first.
+- **As an extra, the agent can run programs and tests.** With `run_program` they run in a copy of the workspace that has the staged changes in it, behind a wall that Linux
+  (Bubblewrap) or macOS builds: no network, no keys, and nothing outside the copy can be changed. What a program changes is staged and waits for you. Without a plan they run five
+  times a day, and the review page shows how many runs are left. With Pro and up there is no limit. `--no-run` switches it off.
+- **Nothing happens unless the tests pass** (Pro and up). Tick "Must pass first" on the review page, use `--tests "npm test"`, or put `tests` in `rules.json`. They run once
+  more on exactly what you ticked. If one fails, nothing happens.
+- **Websites for programs** (Pro and up): `--website registry.npmjs.org` lets them download packages there, and reach nothing else.
+- **On a small screen, Apply takes you to what you haven't seen.** If some of the changes haven't been on it yet, it goes to them first, and only the next press approves.
+- **`rehearse demo` and the [live demo](https://dennisgbay22-rgb.github.io/rehearse/demo.html) repair a program and test it.** In the live demo the tests run in your own browser.
+- **A read that would change something is no longer sent at once.** Some servers take the real method from a header or from the address, such as
+  `X-HTTP-Method-Override: DELETE` or `?_method=DELETE`, and Telegram and Slack also change things on a GET. Rehearse took such a request for a read,
+  and reads are real. Now the agent is told to make it as a change, and that waits for you.
+
 ## 0.3.11
 
 All of this is about pull requests. It was tried out on GitHub itself, with several hundred difficult texts in every kind of place that a comment has.

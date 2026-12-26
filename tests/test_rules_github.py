@@ -255,5 +255,89 @@ for _name in [n for n in dir(GitHubFlow) if n.startswith("test_")]:
     setattr(RulesFlow, _name, None)
 del GitHubFlow
 
+class TimeToChangeYourMind(RulesFlow):
+    """With `wait` in the repository's settings, an approval's run leaves people time to stop what can't be taken back."""
+
+    def setUp(self):
+        super().setUp()
+        for name, value in (("LOOK_FOR_STOP", 0.1), ("LOOK_AGAIN", 0.1)):
+            patched = mock.patch.object(github, name, value)
+            patched.start()
+            self.addCleanup(patched.stop)
+        self.staged(("write_file", {"path": "a.txt", "content": "x\n"}), ("send_email", {"to": "ada@example.com", "subject": "Your refund", "body": "x"}), self.ticket(5))
+
+    def approving(self, words="/rehearse apply", who="alice"):
+        self.came = []
+        run = threading.Thread(target=lambda: self.came.append(self.comment_event(who, words)))
+        run.start()
+        self.addCleanup(run.join, 30)
+        end = time.time() + 20
+        while time.time() < end and not any("⏳" in r for r in self.replies()):
+            time.sleep(0.05)
+        return run
+
+    def replies(self):
+        return [seen(c["body"]) for c in self.fake.comments[7] if github.REPLY in c["body"]]
+
+    def test_the_rest_waits_and_then_happens(self):
+        self.policy(wait="3s")
+        run = self.approving()
+        self.assertRegex(self.replies()[-1], r"✅ Applied #1\.\n⏳ #2, #3 can't be taken back, so they wait until \*\*\d\d:\d\d UTC\*\* in case somebody changes their mind\. Comment `/rehearse stop` to stop them")
+        self.assertEqual((self.branch_file("a.txt"), self.smtp.messages, self.api.tickets), ("x\n", [], {}))
+        self.assertEqual(self.fake.statuses[-1]["state"], "pending")
+        run.join(30)
+        self.assertEqual((self.came, len(self.smtp.messages), len(self.api.tickets)), ([0], 1, 1))
+        self.assertIn("✅ Applied #2, #3.", self.replies()[-1])
+        self.assertEqual(self.fake.statuses[-1]["state"], "success")
+
+    def test_a_word_stops_it(self):
+        self.policy(wait="6s")
+        run = self.approving()
+        self.fake.user_comment(7, "mallory", "/rehearse stop")  # she may not approve here, so she can't stop anything either
+        time.sleep(0.6)
+        self.assertTrue(run.is_alive())
+        said = self.fake.user_comment(7, "bob", "/rehearse stop")
+        run.join(4)
+        self.assertEqual((self.came, self.smtp.messages, self.api.tickets), ([0], [], {}))
+        self.assertIn("✋ Stopped by @bob: #2, #3 didn't happen. They're still in the list.", self.replies()[-1])
+        self.assertIn((said["id"], "+1"), self.fake.reactions)
+        before = len(self.fake.comments[7])
+        ws = os.path.join(self.tmp, "stop")
+        self.assertEqual(github.main("run", self.env(ws, "issue_comment", {"action": "created", "issue": {"number": 7, "pull_request": {"url": "x"}}, "comment": said,
+                                                                           "sender": {"login": "bob", "type": "User"}}, REHEARSE_WORKDIR=ws)), 0)
+        self.assertEqual(len(self.fake.comments[7]), before)  # its own run has nothing to add
+        self.policy()
+        self.assertEqual(self.comment_event("alice", "/rehearse apply"), 0)
+        self.assertEqual(len(self.smtp.messages), 1)
+
+    def test_unticking_one_stops_it_too(self):
+        self.policy(wait="3s")
+        run = self.approving()
+        c = self.fake.changeset_comment()
+        c["body"] = github.retick(c["body"], {2: False, 3: True})
+        run.join(30)
+        self.assertEqual((self.came, self.smtp.messages, len(self.api.tickets)), ([0], [], 1))
+        self.assertIn("✅ Applied #3.", self.replies()[-1])
+
+    def test_nothing_to_stop(self):
+        self.assertEqual(self.comment_event("alice", "/rehearse stop"), 0)
+        self.assertIn("Nothing that was approved is waiting here", self.last())
+
+    def test_how_long_and_on_which_plan(self):
+        self.policy(wait="2h")
+        self.assertEqual(self.comment_event("alice", "/rehearse apply"), 1)
+        self.assertIn("`wait` can be at most 1h on GitHub", self.last())
+        self.policy(wait="soon")
+        self.assertEqual(self.comment_event("alice", "/rehearse apply"), 1)
+        self.assertIn("`wait` is a time such as 30s, 10m or 1h", self.last())
+        self.assertEqual((github.plan_problem({"governance": github.rules.Governance(wait=60)}, "pro") or "")[:44], "Time to change your mind comes with the Team")
+        self.assertIsNone(github.plan_problem({"governance": github.rules.Governance(wait=60)}, "team"))
+        self.assertEqual((self.smtp.messages, self.api.tickets), ([], {}))
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+for _name in [n for n in vars(RulesFlow) if n.startswith("test_") and n not in vars(TimeToChangeYourMind)]:
+    setattr(TimeToChangeYourMind, _name, None)  # they are for the class they stand in

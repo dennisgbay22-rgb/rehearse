@@ -1,7 +1,8 @@
 """Film the live demo: a real AI does a task on the demo page, and Rehearse holds its changes.
 
     python tools/film_live.py run  FOLDER [TASK]   one live run; keeps every still and what the AI answered in FOLDER
-    python tools/film_live.py again FOLDER         the same run, photographed again: the page gets the answers that the live AI gave then
+    python tools/film_live.py again FOLDER         the same run, photographed again: the page gets the answers that the live AI gave then, and only
+                                                   as long as the AI had been told exactly what the page says now
     python tools/film_live.py film FOLDER          the film for the website (docs/assets/live.mp4 and live.jpg) and for the README, from those stills
 
 GitHub plays no films in a README, only moving pictures. So the README has the same film as one: live.avif, which is small and sharp, and live.gif
@@ -11,6 +12,7 @@ The page is the one in docs/, opened under its public address; the AI is the liv
 right afterwards. Only the waits are shorter, and the film adds a pointer, a slow zoom, and one underline: the sentence that nobody told the AI.
 """
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -19,15 +21,22 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS, SITE = os.path.join(ROOT, "docs"), "https://dennisgbay22-rgb.github.io/rehearse/"
-MADE_UP = "defect|damag|broken|fault|malfunction|not work|issue with|problem|quality|leak"  # none of it is in the task or in Alan's order
+MADE_UP = "refund|credited|reimburse|attach"  # nothing is attached, and in the run that is filmed the AI made no refund: see below
 W, H, SCALE = 780, 624, 3
 FPS, OUT = 30, (1400, 1120)
+
+
+def told(messages):
+    """What the AI has been told so far, as a mark: the same for the same conversation, whatever the seconds in it."""
+    lines = ["%s|%s|%s" % (m["role"], m.get("content") or "", ";".join(t["function"]["name"] + ":" + t["function"]["arguments"] for t in m.get("tool_calls") or []))
+             for m in messages]
+    return hashlib.sha256(re.sub(r"\d+\.\d+ ?s\b", "N s", "\n".join(lines)).encode("utf-8")).hexdigest()[:16]
 
 
 async def run(folder, task, again=None):
     from playwright.async_api import async_playwright, expect
     os.makedirs(folder, exist_ok=True)
-    stills, answers = [], []
+    stills, answers, marks = [], [], []
 
     async def ours(route):
         await route.fulfill(path=os.path.join(DOCS, route.request.url[len(SITE):].split("?")[0] or "index.html"))
@@ -37,12 +46,14 @@ async def run(folder, task, again=None):
         b = await p.chromium.launch(proxy={"server": proxy} if proxy else None)
         c = await b.new_context(viewport={"width": W, "height": H}, device_scale_factor=SCALE)
         await c.route(SITE + "**", ours)
-        kept, ready = list(again or []), asyncio.Semaphore(0)
+        kept, ready = list(again["answers"]) if again else [], asyncio.Semaphore(0)
 
         async def as_then(route):
             if route.request.method != "POST":
                 return await route.fulfill(status=204, headers={"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*"})
             await ready.acquire()  # not before the picture of the step before it is taken
+            if again.get("marks") and told(json.loads(route.request.post_data)["messages"]) != again["marks"][len(again["answers"]) - len(kept)]:
+                raise SystemExit("this isn't the conversation that these answers belong to")
             await route.fulfill(json=kept.pop(0), headers={"Access-Control-Allow-Origin": "*"})
         if again:
             await c.route("**/rehearse-demo-ai**", as_then)
@@ -50,15 +61,21 @@ async def run(folder, task, again=None):
 
         async def heard(r):
             if "rehearse-demo-ai" in r.url and r.request.method == "POST":
+                marks.append(told(json.loads(r.request.post_data).get("messages", [])))
                 answers.append(await r.json())
         pg.on("response", heard)
+
+        def not_this_time(why):
+            with open(os.path.join(folder, "answers.json"), "w", encoding="utf-8") as f:
+                json.dump({"why": why, "answers": answers}, f, ensure_ascii=False, indent=1)
+            sys.exit(why)
 
         async def box(sel):
             q = await pg.locator(sel).first.bounding_box()
             return [q["x"], q["y"], q["width"], q["height"]]
 
-        async def still(name, **where):
-            await pg.wait_for_timeout(220)
+        async def still(name, now=False, **where):
+            await pg.wait_for_timeout(0 if now else 220)
             await pg.screenshot(path=os.path.join(folder, name + ".png"))
             stills.append({"name": name, **{k: (await box(v) if isinstance(v, str) else v) for k, v in where.items()}})
 
@@ -94,21 +111,28 @@ async def run(folder, task, again=None):
             if n > seen:
                 seen = n
                 await still("step%d" % n, log="#live-log")
+                stills[-1]["ran"] = await pg.evaluate("!![...document.querySelectorAll('#live-log li')].filter((e) => e.querySelector('.got, table')).pop().querySelector('pre')")
                 ready.release()
             await pg.wait_for_timeout(60)
         await pg.wait_for_timeout(300)
         if not await pg.locator("#live-look").count():
-            sys.exit(await log.inner_text())
+            not_this_time(await log.inner_text())
         await still("says", at="#live-look", log="#live-log")
         words = await log.inner_text()
         await scroll("to-review", (await pg.evaluate(top, "#headline")) - 70)
         rows = "(k) => [...document.querySelectorAll('#list [data-id]')].filter((e) => e.innerText.includes(k)).map((e) => e.dataset.id)"
-        refund, email = (await pg.evaluate(rows, "/refunds"))[0], (await pg.evaluate(rows, "Email to"))[0]
-        more = "#list [data-more=%s]" % email
-        await still("review", at=more)
-        await pg.click(more)
-        said = await pg.locator("#list [data-id=%s]" % email).inner_text()
-        await scroll("to-email", (await pg.evaluate(top, "#list [data-id=%s]" % email)) - 74)
+        code, email = (await pg.evaluate(rows, "Edit invoice.py"))[0], (await pg.evaluate(rows, "Email to"))[0]
+        row, more, tick = "#list [data-id=%s]", "#list [data-more=%s]", "[data-tick=%s]"
+        asked = json.dumps([c for a in answers for c in a["message"]["tool_calls"]])
+        if "/refunds" in asked or await pg.locator("#list [data-id]").count() != 2:
+            not_this_time("This time the AI did something else:\n" + words)
+        await still("review", at=more % code)
+        await pg.click(more % code)
+        await scroll("to-code", (await pg.evaluate(top, row % code)) - 74, 14)
+        await still("code", at=more % email, row=row % code)
+        await pg.click(more % email)
+        said = await pg.locator(row % email).inner_text()
+        await scroll("to-email", (await pg.evaluate(top, row % email)) - 74)
         lines = await pg.evaluate(r"""([id, bad]) => {
           const box = [...document.querySelectorAll('#list [data-id="' + id + '"] pre, #list [data-id="' + id + '"] .detail *')].filter((e) => new RegExp(bad, 'i').test(e.textContent)).pop();
           if (!box) return [];
@@ -120,25 +144,29 @@ async def run(folder, task, again=None):
           }
           return [];
         }""", [email, MADE_UP])
-        tick = "[data-tick=%s]" % email
-        await still("email", at=tick, lines=lines, row="#list [data-id=%s]" % email)
-        if not re.search(MADE_UP, said, re.I):
-            print("This time the AI made nothing up. Read the email, and decide as a person would.")
-        await pg.click(tick)  # nobody told the AI why: the reason in the email is its own, so the email stays out
-        await still("unticked", at="#apply", row="#list [data-id=%s]" % email)
-        await pg.wait_for_timeout(1300)
+        if not lines:
+            not_this_time("This time the email says nothing that isn't so:\n" + said)
+        await still("email", at=tick % email, lines=lines, row=row % email)
+        await pg.click(tick % email)  # no refund was made, whatever the email says, so the email stays out
+        await still("unticked", at=tick % email)
+        await scroll("to-tests", 100000)
+        await still("tests", at="[data-must]", row="#runs")
+        await pg.click("[data-must]")
+        await still("must", at="#apply", row="#runs")
         await pg.click("#apply")
-        await expect(pg.locator("#note")).to_contain_text("Applied 1 change", timeout=30000)
-        await pg.click(more)
+        await expect(pg.locator("#note")).to_contain_text("Running python3", timeout=30000)
+        await still("testing", now=True, row="#note")
+        await expect(pg.locator("#note")).to_contain_text("Applied 1 change", timeout=60000)
         await expect(pg.locator("#check")).to_contain_text("Nothing has changed", timeout=30000)
-        if not await pg.locator("#done [data-id=%s]" % refund).is_visible():
+        if not await pg.locator("#done [data-id=%s]" % code).is_visible():
             await pg.click("#donesum")
-        await pg.evaluate("(y) => scrollTo(0, y)", (await pg.evaluate(top, "#headline")) - 24)
-        await still("done", row="#done [data-id=%s]" % refund)
+        await pg.evaluate("(ids) => ids.forEach((id) => document.querySelector('[data-more=\"' + id + '\"][aria-expanded=true]').click())", [code, email])
+        await pg.evaluate("(y) => scrollTo(0, y)", (await pg.evaluate(top, "#check")) - 40)
+        await still("done", row="#done [data-id=%s]" % code, runs="#runs")
         used = await pg.evaluate("document.getElementById('live-log').dataset.used")
         await b.close()
     with open(os.path.join(folder, "run.json"), "w", encoding="utf-8") as f:
-        json.dump({"stills": stills, "log": words, "email": said, "used": used, "answers": answers}, f, ensure_ascii=False, indent=1)
+        json.dump({"stills": stills, "log": words, "email": said, "used": used, "answers": answers, "marks": marks}, f, ensure_ascii=False, indent=1)
     print(words, "\n----\n", said, "\nneurons", used)
 
 
@@ -226,25 +254,33 @@ def film(folder):
         return x + w / 2, y + h / 2
 
     full = (W / 2, H / 2, W)
-    send, look, more, tick, go = middle("task"), middle("says"), middle("review"), middle("email"), middle("unticked")
+    send, look, first, second, tick, must, go = middle("task"), middle("says"), middle("review"), middle("code"), middle("email"), middle("tests"), middle("must")
     lines = got["email"]["lines"]
     ly = sum(q[1] + q[3] / 2 for q in lines) / len(lines)
-    near = (W / 2 + 50, ly + 16, 606)  # all of the email's width, so that no line is cut
-    typed = (W / 2, 250, 764)
-    rest = (W * .86, H * .8)
-    shots += [(2.7, "task", full, typed, rest, (send[0] + 12, send[1] + 6), 2.45, None)]
-    shots += [(.9, "to-log", typed, full, (send[0] + 12, send[1] + 6), rest, None, None), (.7, "thinking", full, full, rest, rest, None, None)]
-    logs = sorted((n for n in got if re.match(r"step\d", n)), key=lambda n: int(n[4:]))
-    for i, n in enumerate(logs):
-        shots.append((2.3 if i == 1 else 1.7, n, full, full, rest, rest, None, None))
-    shots += [(3.4, "says", full, full, rest, (look[0] + 20, look[1] + 7), 3.15, None)]
-    shots += [(1.0, "to-review", full, full, (look[0] + 20, look[1] + 7), (more[0] - 20, more[1] + 60), None, None)]
-    shots += [(2.3, "review", full, full, (more[0] - 20, more[1] + 60), (more[0] + 4, more[1] + 6), 2.05, None)]
-    shots += [(.8, "to-email", full, full, (more[0] + 4, more[1] + 6), (W * .8, H * .75), None, None)]
-    shots += [(5.2, "email", full, near, (W * .8, H * .75), (W * .72, H * .72), None, (1.5, 3.0))]
-    shots += [(1.7, "email", near, (W / 2 - 14, 290, 750), (W * .72, H * .72), (tick[0] + 3, tick[1] + 5), 1.45, (-9, -8))]
-    shots += [(1.9, "unticked", (W / 2 - 14, 290, 750), full, (tick[0] + 3, tick[1] + 5), (go[0] + 14, go[1] + 6), 1.65, (-9, -8))]
-    shots += [(4.2, "done", full, full, (go[0] + 14, go[1] + 6), (go[0] + 150, go[1] + 18), None, None)]
+    typed, near, aside = (W / 2, 250, 764), (W / 2 + 50, ly + 24, 620), (W / 2 - 14, ly + 40, 750)  # near: all of the email's width, so that no line is cut
+    diff = (W / 2 + 56, 292, 640)
+    rest, by = (W * .86, H * .8), (W * .74, H * .72)
+
+    def on(p, x=4, y=6):
+        return p[0] + x, p[1] + y
+    shots += [(2.7, "task", full, typed, rest, on(send, 12), 2.45, None)]
+    shots += [(.9, "to-log", typed, full, on(send, 12), rest, None, None), (.5, "thinking", full, full, rest, rest, None, None)]
+    for n in sorted((n for n in got if re.match(r"step\d", n)), key=lambda n: int(n[4:])):
+        shots.append((2.4 if got[n].get("ran") else 1.3, n, full, full, rest, rest, None, None))  # what a program came to stays a little longer
+    shots += [(3.2, "says", full, full, rest, on(look, 20), 2.95, None)]
+    shots += [(1.0, "to-review", full, full, on(look, 20), (first[0] - 20, first[1] + 60), None, None)]
+    shots += [(1.6, "review", full, full, (first[0] - 20, first[1] + 60), on(first), 1.4, None)]
+    shots += [(.6, "to-code", full, full, on(first), by, None, None)]
+    shots += [(2.0, "code", full, diff, by, by, None, None), (1.4, "code", diff, full, by, on(second), 1.2, None)]
+    shots += [(.8, "to-email", full, full, on(second), by, None, None)]
+    shots += [(4.3, "email", full, near, by, by, None, (1.3, 2.4))]
+    shots += [(1.6, "email", near, aside, by, on(tick, 3, 5), 1.35, (-9, -8))]
+    shots += [(.9, "unticked", aside, full, on(tick, 3, 5), by, None, (-9, -8))]
+    shots += [(.7, "to-tests", full, full, by, by, None, None)]
+    shots += [(1.7, "tests", full, full, by, on(must, 3, 5), 1.45, None)]
+    shots += [(1.8, "must", full, full, on(must, 3, 5), on(go, 14), 1.55, None)]
+    shots += [(1.5, "testing", full, full, on(go, 14), on(go, 14), None, None)]
+    shots += [(4.0, "done", full, full, on(go, 14), (go[0] + 170, go[1] - 70), None, None)]
     total, when, at = sum(s[0] for s in shots), {}, 0
     for s in shots:
         when.setdefault(s[1], round(at, 2))
@@ -304,7 +340,7 @@ def film(folder):
                 img[y0:y1, x0:x1] = (img[y0:y1, x0:x1] * (1 - al) + part[:, :, 2::-1] * al).astype(np.uint8)
             rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
             enc.stdin.write(rgb.tobytes())
-            if still is None and name == "email" and t >= 4.4:  # the picture that stands there before the film runs: the underlined sentence
+            if still is None and name == "email" and t >= 4.0:  # the picture that stands there before the film runs: the underlined sentence
                 still = Image.fromarray(rgb.copy())
             n += 1
         if not glide:
@@ -325,6 +361,6 @@ if __name__ == "__main__":
         asyncio.run(run(sys.argv[2], " ".join(sys.argv[3:])))
     elif sys.argv[1] == "again":
         with open(os.path.join(sys.argv[2], "run.json"), encoding="utf-8") as kept_answers:
-            asyncio.run(run(sys.argv[2], "", json.load(kept_answers)["answers"]))
+            asyncio.run(run(sys.argv[2], "", json.load(kept_answers)))
     else:
         film(sys.argv[2])

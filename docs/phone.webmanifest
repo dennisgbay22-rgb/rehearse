@@ -1,0 +1,13 @@
+{
+  "name": "Rehearse",
+  "short_name": "Rehearse",
+  "description": "Approve what your AI wants to change, from your phone.",
+  "start_url": "phone.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#EEF1EF",
+  "theme_color": "#EEF1EF",
+  "icons": [
+    {"src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

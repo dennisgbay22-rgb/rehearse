@@ -182,6 +182,8 @@ class FakeGitHub:
                         return self._send(201, c)
                     if len(p) == 8 and p[7] == "reactions":
                         fake.reactions.append((int(p[6]), body["content"]))
+                        for c in (c for cs in fake.comments.values() for c in cs if c["id"] == int(p[6])):
+                            c.setdefault("reactions", {})[body["content"]] = c.get("reactions", {}).get(body["content"], 0) + 1
                         return self._send(201, {"content": body["content"], "user": {"login": fake.me}})
                     if len(p) == 5 and p[4] == "pulls":
                         if not fake.runs_may_open:

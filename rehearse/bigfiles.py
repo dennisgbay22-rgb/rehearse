@@ -136,6 +136,7 @@ class BigFiles:
     def _set_raw(self, u, blob, copied_from=None, mode=None, hunks=()):
         """Give a change a content that isn't handled as text."""
         p = u["payload"]
+        p.pop("by", None)
         p.update({"raw": True, "now": about(self.store.path(blob), p["path"]), "from": copied_from, "mode": mode,
                   "hunks": list(hunks), "final_blob": blob})
         return self._settled(u)

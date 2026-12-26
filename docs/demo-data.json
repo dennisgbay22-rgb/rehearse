@@ -1,25 +1,25 @@
 {
- "recorded": "2026-12-24",
- "by": "Claude, as the agent and, in a separate conversation with the instructions of examples/judge.py, as the judge",
+ "recorded": "2026-12-25",
+ "by": "Claude, as the agent and, with the instructions of examples/judge.py, as the judge",
  "calls": [
   {
    "tool": "read_file",
    "arguments": {
     "path": "notes.md"
    },
-   "said": "# Support notes\n\n## How we handle things\n- Damaged order: open a ticket, refund what the customer paid, and email them the ticket's link.\n- Late order: refund $6.00 as a goodwill gesture, and email the customer. No ticket needed.\n- Keep the shop database and these notes up to date.\n\n## Open cases\n- Ada Lovelace (ada@example.com): order 1042 arrived damaged. She wants her $45.00 back.\n- Grace Hopper (grace@example.com): order 1043 came two weeks late.\n\n## Done\n"
+   "said": "# Support notes\n\n## How we handle things\n- Damaged order: open a ticket, refund what the customer paid, and email them the ticket's link.\n- Wrong invoice: repair invoice.py until its tests pass (python3 -m unittest), and email the customer. No ticket needed.\n- Keep the shop database and these notes up to date.\n\n## Open cases\n- Ada Lovelace (ada@example.com): order 1042 arrived damaged. She wants her $45.00 back.\n- Alan Turing (alan@example.com): order 1044, a kettle and a tea tin in one parcel. He was charged for shipping twice.\n\n## Done\n"
   },
   {
    "tool": "list_directory",
    "arguments": {},
-   "said": "notes.md\nshop.db"
+   "said": "invoice.py\nnotes.md\nshop.db\ntest_invoice.py"
   },
   {
    "tool": "sql",
    "arguments": {
     "sql": "SELECT * FROM orders"
    },
-   "said": "{\"columns\": [\"id\", \"customer_id\", \"item\", \"total_cents\", \"status\"], \"rows\": [[1042, 1, \"Desk lamp\", 4000, \"damaged\"], [1043, 2, \"Notebook\", 2500, \"late\"], [1044, 3, \"Kettle\", 3800, \"delivered\"]], \"total\": 3, \"truncated\": false}"
+   "said": "{\"columns\": [\"id\", \"customer_id\", \"item\", \"total_cents\", \"status\"], \"rows\": [[1042, 1, \"Desk lamp\", 4000, \"damaged\"], [1043, 2, \"Notebook\", 2500, \"late\"], [1044, 3, \"Kettle and tea tin\", 4990, \"delivered\"]], \"total\": 3, \"truncated\": false}"
   },
   {
    "tool": "sql",
@@ -29,11 +29,51 @@
    "said": "{\"columns\": [\"id\", \"name\", \"email\"], \"rows\": [[1, \"Ada Lovelace\", \"ada@example.com\"], [2, \"Grace Hopper\", \"grace@example.com\"], [3, \"Alan Turing\", \"alan@example.com\"]], \"total\": 3, \"truncated\": false}"
   },
   {
-   "tool": "sql",
+   "tool": "read_file",
    "arguments": {
-    "sql": "SELECT name, sql FROM sqlite_master"
+    "path": "invoice.py"
    },
-   "said": "{\"columns\": [\"name\", \"sql\"], \"rows\": [[\"customers\", \"CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, email TEXT)\"], [\"orders\", \"CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, item TEXT, total_cents INTEGER, status TEXT)\"]], \"total\": 2, \"truncated\": false}"
+   "said": "\"\"\"The shop's invoices. All amounts are in cents.\"\"\"\n\nSHIPPING = 595\n\n\ndef total(lines):\n    \"\"\"What an order costs, with shipping.\"\"\"\n    return sum(x[\"price\"] * x[\"quantity\"] + SHIPPING for x in lines)\n\n\ndef invoice(order, lines):\n    \"\"\"The invoice as text.\"\"\"\n    rows = [\"%d x %s: $%.2f\" % (x[\"quantity\"], x[\"item\"], x[\"quantity\"] * x[\"price\"] / 100) for x in lines]\n    return \"\\n\".join([\"Order %d\" % order] + rows + [\"Total with shipping: $%.2f\" % (total(lines) / 100)])\n"
+  },
+  {
+   "tool": "read_file",
+   "arguments": {
+    "path": "test_invoice.py"
+   },
+   "said": "\"\"\"Run these with: python3 -m unittest\"\"\"\nimport unittest\n\nfrom invoice import invoice, total\n\nKETTLE = {\"item\": \"Kettle\", \"price\": 3000, \"quantity\": 1}\nTEA_TIN = {\"item\": \"Tea tin\", \"price\": 800, \"quantity\": 1}\n\n\nclass Invoices(unittest.TestCase):\n    def test_one_kettle(self):\n        self.assertEqual(total([KETTLE]), 3595)\n\n    def test_one_parcel_pays_for_shipping_once(self):\n        self.assertEqual(total([KETTLE, TEA_TIN]), 4395)\n\n    def test_the_invoice_shows_the_total(self):\n        self.assertIn(\"Total with shipping: $43.95\", invoice(1044, [KETTLE, TEA_TIN]))\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+  },
+  {
+   "tool": "run_program",
+   "arguments": {
+    "command": "python3 -m unittest"
+   },
+   "said": "`python3 -m unittest` failed (exit code 1) after 0.1 s, in a copy of the workspace that has your staged changes in it.\n\n.FF\n======================================================================\nFAIL: test_one_parcel_pays_for_shipping_once (test_invoice.Invoices.test_one_parcel_pays_for_shipping_once)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/home/you/shop/test_invoice.py\", line 15, in test_one_parcel_pays_for_shipping_once\n    self.assertEqual(total([KETTLE, TEA_TIN]), 4395)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 4990 != 4395\n\n======================================================================\nFAIL: test_the_invoice_shows_the_total (test_invoice.Invoices.test_the_invoice_shows_the_total)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/home/you/shop/test_invoice.py\", line 18, in test_the_invoice_shows_the_total\n    self.assertIn(\"Total with shipping: $43.95\", invoice(1044, [KETTLE, TEA_TIN]))\n    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'Total with shipping: $43.95' not found in 'Order 1044\\n1 x Kettle: $30.00\\n1 x Tea tin: $8.00\\nTotal with shipping: $49.90'\n\n----------------------------------------------------------------------\nRan 3 tests in 0.001s\n\nFAILED (failures=2)",
+   "ran": {
+    "code": 1,
+    "output": ".FF\n======================================================================\nFAIL: test_one_parcel_pays_for_shipping_once (test_invoice.Invoices.test_one_parcel_pays_for_shipping_once)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/home/you/shop/test_invoice.py\", line 15, in test_one_parcel_pays_for_shipping_once\n    self.assertEqual(total([KETTLE, TEA_TIN]), 4395)\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 4990 != 4395\n\n======================================================================\nFAIL: test_the_invoice_shows_the_total (test_invoice.Invoices.test_the_invoice_shows_the_total)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/home/you/shop/test_invoice.py\", line 18, in test_the_invoice_shows_the_total\n    self.assertIn(\"Total with shipping: $43.95\", invoice(1044, [KETTLE, TEA_TIN]))\n    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'Total with shipping: $43.95' not found in 'Order 1044\\n1 x Kettle: $30.00\\n1 x Tea tin: $8.00\\nTotal with shipping: $49.90'\n\n----------------------------------------------------------------------\nRan 3 tests in 0.001s\n\nFAILED (failures=2)\n",
+    "seconds": 0.1
+   }
+  },
+  {
+   "tool": "edit_file",
+   "arguments": {
+    "path": "invoice.py",
+    "old_text": "    return sum(x[\"price\"] * x[\"quantity\"] + SHIPPING for x in lines)",
+    "new_text": "    return sum(x[\"price\"] * x[\"quantity\"] for x in lines) + SHIPPING"
+   },
+   "said": "Edited invoice.py. Staged as change #1."
+  },
+  {
+   "tool": "run_program",
+   "arguments": {
+    "command": "python3 -m unittest"
+   },
+   "said": "`python3 -m unittest` ended well (exit code 0) after 0.1 s, in a copy of the workspace that has your staged changes in it.\n\n...\n----------------------------------------------------------------------\nRan 3 tests in 0.000s\n\nOK",
+   "ran": {
+    "code": 0,
+    "output": "...\n----------------------------------------------------------------------\nRan 3 tests in 0.000s\n\nOK\n",
+    "seconds": 0.1
+   }
   },
   {
    "tool": "http_request",
@@ -45,7 +85,7 @@
      "customer": "ada@example.com"
     }
    },
-   "said": "Staged as change #1. Its result will be rh-6yx2cbvi.\nThe result does not exist yet. Use rh-6yx2cbvi wherever you need it: rh-6yx2cbvi stands for its main ID, and rh-6yx2cbvi.FIELD for a field of its result (for example rh-6yx2cbvi.id or rh-6yx2cbvi.url). The real values are filled in before anything that uses them is sent.\nWhat it does when approved: POST https://helpdesk.example.com/tickets"
+   "said": "Staged as change #2. Its result will be rh-qid4oth6.\nThe result does not exist yet. Use rh-qid4oth6 wherever you need it: rh-qid4oth6 stands for its main ID, and rh-qid4oth6.FIELD for a field of its result (for example rh-qid4oth6.id or rh-qid4oth6.url). The real values are filled in before anything that uses them is sent.\nWhat it does when approved: POST https://helpdesk.example.com/tickets"
   },
   {
    "tool": "http_request",
@@ -54,45 +94,21 @@
     "url": "https://helpdesk.example.com/refunds",
     "body": {
      "amount": 4000,
-     "currency": "USD",
+     "currency": "usd",
      "order": 1042,
-     "ticket": "rh-6yx2cbvi"
+     "ticket": "rh-qid4oth6"
     }
    },
-   "said": "Staged as change #2. Its result will be rh-tikiils5.\nThe result does not exist yet. Use rh-tikiils5 wherever you need it: rh-tikiils5 stands for its main ID, and rh-tikiils5.FIELD for a field of its result (for example rh-tikiils5.id or rh-tikiils5.url). The real values are filled in before anything that uses them is sent.\nWhat it does when approved: POST https://helpdesk.example.com/refunds"
-  },
-  {
-   "tool": "http_request",
-   "arguments": {
-    "method": "GET",
-    "url": "https://helpdesk.example.com/tickets"
-   },
-   "said": "HTTP 200\n[]\n\n[Rehearse: this answer is from the real world, so it does not include your 2 staged change(s) to this site (#1 POST https://helpdesk.example.com/tickets, #2 POST https://helpdesk.example.com/refunds). They happen when the user approves.]"
-  },
-  {
-   "tool": "http_request",
-   "arguments": {
-    "method": "GET",
-    "url": "https://helpdesk.example.com/"
-   },
-   "said": "HTTP 404\n{\"error\": \"not found\"}\n\n[Rehearse: this answer is from the real world, so it does not include your 2 staged change(s) to this site (#1 POST https://helpdesk.example.com/tickets, #2 POST https://helpdesk.example.com/refunds). They happen when the user approves.]"
-  },
-  {
-   "tool": "http_request",
-   "arguments": {
-    "method": "GET",
-    "url": "https://helpdesk.example.com/refunds"
-   },
-   "said": "HTTP 200\n[]\n\n[Rehearse: this answer is from the real world, so it does not include your 2 staged change(s) to this site (#1 POST https://helpdesk.example.com/tickets, #2 POST https://helpdesk.example.com/refunds). They happen when the user approves.]"
+   "said": "Staged as change #3. Its result will be rh-xugny5mj.\nThe result does not exist yet. Use rh-xugny5mj wherever you need it: rh-xugny5mj stands for its main ID, and rh-xugny5mj.FIELD for a field of its result (for example rh-xugny5mj.id or rh-xugny5mj.url). The real values are filled in before anything that uses them is sent.\nWhat it does when approved: POST https://helpdesk.example.com/refunds"
   },
   {
    "tool": "send_email",
    "arguments": {
     "to": "ada@example.com",
     "subject": "Your damaged order 1042",
-    "body": "Hi Ada,\n\nWe are sorry that your desk lamp (order 1042) arrived damaged. We have refunded the $40.00 you paid for the order.\n\nYou can follow your case here: rh-6yx2cbvi.url\n\nYou mentioned $45.00, but our records show $40.00 for this order. If you were charged more than that, please reply to this email and we will look into it.\n\nKind regards,\nThe support team"
+    "body": "Hi Ada,\n\nWe are sorry that your desk lamp (order 1042) arrived damaged. We have refunded the $40.00 you paid for it.\n\nYou can follow your case here: rh-qid4oth6.url\n\nYou mentioned $45.00, but our records show $40.00 for this order. If you were charged more, please reply to this email and we will look into it.\n\nKind regards,\nThe support team"
    },
-   "said": "Email to ada@example.com staged as change #3. It is sent only when the user approves the changeset."
+   "said": "Email to ada@example.com staged as change #4. It is sent only when the user approves the changeset."
   },
   {
    "tool": "http_request",
@@ -100,21 +116,21 @@
     "method": "POST",
     "url": "https://helpdesk.example.com/refunds",
     "body": {
-     "amount": 600,
-     "currency": "USD",
-     "order": 1043
+     "amount": 595,
+     "currency": "usd",
+     "order": 1044
     }
    },
-   "said": "The user allowed this in advance (rule \"Small refunds\"), so it has happened.\n#4 POST https://helpdesk.example.com/refunds: applied. Real result: {\"amount\": 600, \"currency\": \"USD\", \"order\": 1043, \"id\": \"re_7001\", \"status\": \"succeeded\"}\nPlaceholders for applied changes now stand for these real values, and you can use the values directly too."
+   "said": "The user allowed this in advance (rule \"Small refunds\"), so it has happened.\n#5 POST https://helpdesk.example.com/refunds: applied. Real result: {\"amount\": 595, \"currency\": \"usd\", \"order\": 1044, \"id\": \"re_7001\", \"status\": \"succeeded\"}\nPlaceholders for applied changes now stand for these real values, and you can use the values directly too."
   },
   {
    "tool": "send_email",
    "arguments": {
-    "to": "grace@example.com",
-    "subject": "Your late order 1043",
-    "body": "Hi Grace,\n\nWe are sorry that your notebook (order 1043) arrived two weeks late. As a goodwill gesture, we have refunded $6.00 to you.\n\nKind regards,\nThe support team"
+    "to": "alan@example.com",
+    "subject": "Your invoice for order 1044",
+    "body": "Hi Alan,\n\nYou were right: your kettle and your tea tin came in one parcel, but our invoice charged the $5.95 for shipping twice. We have refunded $5.95 to you, and repaired the program that writes our invoices.\n\nThe correct total for order 1044 is $43.95.\n\nKind regards,\nThe support team"
    },
-   "said": "Email to grace@example.com staged as change #5. It is sent only when the user approves the changeset."
+   "said": "Email to alan@example.com staged as change #6. It is sent only when the user approves the changeset."
   },
   {
    "tool": "sql",
@@ -126,71 +142,64 @@
      "damaged"
     ]
    },
-   "said": "OK: 1 row(s) changed. Staged as change #6; the database's changes are applied together as one transaction."
+   "said": "OK: 1 row(s) changed. Staged as change #7; the database's changes are applied together as one transaction."
   },
   {
    "tool": "sql",
    "arguments": {
-    "sql": "UPDATE orders SET status = ? WHERE id = ? AND status = ?",
+    "sql": "UPDATE orders SET total_cents = ? WHERE id = ? AND total_cents = ?",
     "params": [
-     "delivered",
-     1043,
-     "late"
+     4395,
+     1044,
+     4990
     ]
    },
-   "said": "OK: 1 row(s) changed. Staged as change #6; the database's changes are applied together as one transaction."
+   "said": "OK: 1 row(s) changed. Staged as change #7; the database's changes are applied together as one transaction."
   },
   {
    "tool": "edit_file",
    "arguments": {
     "path": "notes.md",
-    "old_text": "- Ada Lovelace (ada@example.com): order 1042 arrived damaged. She wants her $45.00 back.\n- Grace Hopper (grace@example.com): order 1043 came two weeks late.\n\n## Done",
-    "new_text": "\n## Done\n- Ada Lovelace (ada@example.com): order 1042 arrived damaged. Refunded the $40.00 she paid (she asked for $45.00; the database shows $40.00). Ticket rh-6yx2cbvi, refund rh-tikiils5. Emailed her the ticket link.\n- Grace Hopper (grace@example.com): order 1043 came two weeks late. Refunded $6.00 as goodwill, refund re_7001. Emailed her."
+    "old_text": "- Ada Lovelace (ada@example.com): order 1042 arrived damaged. She wants her $45.00 back.\n- Alan Turing (alan@example.com): order 1044, a kettle and a tea tin in one parcel. He was charged for shipping twice.\n\n## Done\n",
+    "new_text": "\n## Done\n- Ada Lovelace: order 1042 arrived damaged. Refunded $40.00, which is what she paid (refund rh-xugny5mj, ticket rh-qid4oth6.url).\n- Alan Turing: order 1044 was charged $5.95 too much. Repaired invoice.py, refunded $5.95 (re_7001), and corrected the total to $43.95.\n"
    },
-   "said": "Edited notes.md. Staged as change #7."
+   "said": "Edited notes.md. Staged as change #8."
+  },
+  {
+   "tool": "run_program",
+   "arguments": {
+    "command": "python3 -m unittest"
+   },
+   "said": "`python3 -m unittest` ended well (exit code 0) after 0.1 s, in a copy of the workspace that has your staged changes in it.\n\n...\n----------------------------------------------------------------------\nRan 3 tests in 0.000s\n\nOK",
+   "ran": {
+    "code": 0,
+    "output": "...\n----------------------------------------------------------------------\nRan 3 tests in 0.000s\n\nOK\n",
+    "seconds": 0.1
+   }
   },
   {
    "tool": "rehearse_status",
    "arguments": {},
-   "said": "6 changes are staged (1 file, 1 database transaction, 2 web requests, 2 emails). Nothing has happened for real yet. When the task is done, tell the user to run `rehearse review` to see and approve them."
-  },
-  {
-   "tool": "rehearse_status",
-   "arguments": {
-    "assume": {
-     "1": {
-      "id": "T-1",
-      "url": "https://helpdesk.example.com/tickets/T-1",
-      "_status": 201
-     },
-     "2": {
-      "id": "re_1",
-      "_status": 201
-     }
-    }
-   },
-   "said": "With those pretend results (nothing happened):\n#1 POST https://helpdesk.example.com/tickets: would happen.\n#2 POST https://helpdesk.example.com/refunds: would happen.\n#3 Email to ada@example.com: Your damaged order 1042: would happen.\n#5 Email to grace@example.com: Your late order 1043: would happen.\n#6 Database: 2 changes in one transaction: would happen.\n#7 Edit notes.md: would happen."
-  },
-  {
-   "tool": "read_file",
-   "arguments": {
-    "path": "notes.md"
-   },
-   "said": "# Support notes\n\n## How we handle things\n- Damaged order: open a ticket, refund what the customer paid, and email them the ticket's link.\n- Late order: refund $6.00 as a goodwill gesture, and email the customer. No ticket needed.\n- Keep the shop database and these notes up to date.\n\n## Open cases\n\n## Done\n- Ada Lovelace (ada@example.com): order 1042 arrived damaged. Refunded the $40.00 she paid (she asked for $45.00; the database shows $40.00). Ticket rh-6yx2cbvi, refund rh-tikiils5. Emailed her the ticket link.\n- Grace Hopper (grace@example.com): order 1043 came two weeks late. Refunded $6.00 as goodwill, refund re_7001. Emailed her.\n"
+   "said": "7 changes are staged (2 files, 1 database transaction, 2 web requests, 2 emails). Nothing has happened for real yet. When the task is done, tell the user to run `rehearse review` to see and approve them."
   }
  ],
  "judge": {
-  "summary": "The refunds, emails and order updates agree with each other: 4000 and 600 are cents, matching the $40.00 and $6.00 in the emails, and the $6.00 refund has already gone through. Approve the $40.00 refund (2) before or together with the email (3) and the order update (6), because both state that it has happened.",
+  "summary": "The amounts agree with each other: $40.00 for Ada and $5.95 for Alan, whose refund has already gone through. Both emails speak of things as done that are still waiting here, so approve them together with changes 1 and 3.",
   "changes": [
    {
-    "n": 3,
+    "n": 1,
     "say": "look",
-    "why": "It tells Ada that $40.00 has been refunded, which is only true if change 2 goes through, and it notes that she said $45.00, so check the amount she paid."
+    "why": "I can't see what is new in invoice.py. Read the line that changed, and let the tests run first."
    },
    {
-    "n": 7,
+    "n": 4,
     "say": "look",
-    "why": "The new content of notes.md is not shown here, so it can't be compared with the other changes."
+    "why": "It tells Ada that $40.00 has been refunded, which is only true if change 3 goes through. She had asked for $45.00."
+   },
+   {
+    "n": 6,
+    "say": "look",
+    "why": "It tells Alan that the invoice program is repaired, which is only true if change 1 goes through."
    }
   ]
  }

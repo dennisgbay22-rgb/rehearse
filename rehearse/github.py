@@ -32,7 +32,6 @@ import copy
 import email.utils
 import html
 import http.client
-import importlib
 import json
 import os
 import re
@@ -52,19 +51,11 @@ from . import __version__, alerts, budgets, events, hooks, plans, plugins, rules
 from .applying import seal
 from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, PENDING, SECRET_HEADERS, SECRET_RE, SKIPPED, STAGED,
                    TOKEN_RE, UNKNOWN, Store, _opener, atomic_write, file_hash, parse_secrets, refs_in, sha, visible)
+from .licence import BENEFITS, CHECKOUT, POLAR_ORG, PORTAL, SITE, VALIDATE_URL, licence, signed_licence  # noqa: F401
 from .owners import Approvers, CantSee
 from .rules import reached
 from .session import Session, _same_database, workflow_run
 
-POLAR_ORG = "6ad1602a-1bff-4794-9052-2145dcfc4c48"
-BENEFITS = {"team": "68b94b96-18b7-4a6e-ba37-6959bcd5f7e6",   # licence-key benefits in Polar
-            "pro": "8282adce-18a8-45b8-b50b-7a08349cc4c0",
-            "enterprise": "25f8a995-e970-4a57-a9db-c5b23826cd12"}
-CHECKOUT = {"pro": "https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4",
-            "team": "https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj"}
-SITE = "https://dennisgbay22-rgb.github.io/rehearse/"
-PORTAL = "https://polar.sh/rehearse/portal"  # where customers find their key
-VALIDATE_URL = "https://api.polar.sh/v1/customer-portal/license-keys/validate"
 BOT_NAME = "github-actions[bot]"
 BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
 MARK_RE = re.compile(r"<!-- rehearse:changeset ([A-Za-z0-9+/=]+) -->")
@@ -93,6 +84,8 @@ MAX_COMMENT = 60000  # GitHub takes 65,536 characters
 WIDTHS = (90, 40, 20, 12)  # how much of each title the list shows: less in a long one, so that it fits in a comment
 MAX_PAGE = 250000  # GitHub shows a Markdown file up to about twice this size
 GITHUB_MAX = 95 * 1048576  # GitHub refuses files over 100 MB
+LONGEST_WAIT = 3600  # of an approval's run, in which somebody can still change their mind: it is paid by the minute on private repositories
+LOOK_FOR_STOP = 10  # seconds between two looks for a /rehearse stop meanwhile
 LOOK_AGAIN = 5  # seconds between two looks while another run is working on the same changeset
 AGAIN = (1, 4, 10)  # seconds to wait before asking GitHub again, when it has a problem of its own
 GIT_HICCUP = re.compile(  # what Git says then
@@ -638,6 +631,9 @@ class PRSession(Session):
 
     def _agent(self):
         return None  # what the branch says about that was written by the agent's own run
+
+    def _hold_back(self, ids, seconds, accept, force, tests):
+        return {"ids": list(ids), "until": time.time() + seconds, "seconds": seconds}  # the run itself waits: see _give_time()
 
     def _lacking(self, u, asks, g, now):
         return []  # people approve in comments here, and _command counts them
@@ -1339,57 +1335,6 @@ def retick(body, ticked, note=None):
 
 # licences
 
-def licence(ctx, private):
-    """(plan, problem). Public repositories need no licence. Polar is asked directly; there is no licence server."""
-    if not private:
-        return "public", None
-    plan, problem = signed_licence(ctx)
-    if plan:
-        return plan, None
-    if not ctx.license_key:
-        return None, problem or "no key"
-    url = ctx.env.get("REHEARSE_LICENSE_URL") or VALIDATE_URL
-    reached = False
-    for plan in ("team", "pro", "enterprise"):
-        body = {"key": ctx.license_key, "organization_id": POLAR_ORG}
-        if BENEFITS.get(plan):
-            body["benefit_id"] = BENEFITS[plan]
-        req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST",
-                                     headers={"Content-Type": "application/json",
-                                              "User-Agent": "rehearse/" + __version__})
-        try:
-            with _opener(url).open(req, timeout=15) as r:
-                if r.status == 200:
-                    return plan, None
-        except urllib.error.HTTPError as e:
-            if e.code in (400, 404, 422):
-                reached = True
-                continue
-        except (urllib.error.URLError, OSError, ValueError):
-            pass
-    if reached:
-        return None, "not valid"
-    return "unverified", None  # Polar could not be reached: never block a team's work on our account
-
-
-def signed_licence(ctx):
-    """(plan, problem) from a signed Rehearse Enterprise licence. The Enterprise package checks it, with no network."""
-    if not ((ctx.env.get("REHEARSE_LICENSE") or "").strip() or ctx.env.get("REHEARSE_LICENSE_FILE")):
-        return None, None
-    if plugins.ENTERPRISE not in plugins.load().names:
-        return None, ("A signed licence needs the Rehearse Enterprise package: unpack it in the workflow, and name its "
-                      "folder in the Action's `enterprise-path`.")
-    check = importlib.import_module(plugins.ENTERPRISE + ".licence")
-    try:
-        lic = check.current()
-        if lic is None:
-            return None, None
-        check.require(lic.features[0])  # GitHub comes with every Enterprise licence, so any feature it names will do
-    except check.LicenceError as e:
-        return None, str(e)
-    return "enterprise", None
-
-
 def licence_text(problem):
     if problem not in ("no key", "not valid"):
         return ("This private repository's Rehearse Enterprise licence can't be used, so changes can be reviewed here but "
@@ -1481,11 +1426,13 @@ def _checked(policy, where):
     if not isinstance(policy, dict):
         raise Refusal("%s must hold a JSON object." % where)
     out = {k: v for k, v in policy.items() if k[:1] not in ("$", "_", "/")}  # those are notes
-    ours = {k: out.pop(k) for k in ("rules", "grants", "escalate", "hooks", "judge") if k in out}
+    if "tests" in out:
+        raise Refusal("%s: `tests` works where Rehearse runs on a computer. On a pull request, make your test workflow a required check, so nothing was applied." % where)
+    ours = {k: out.pop(k) for k in ("rules", "grants", "escalate", "hooks", "judge", "wait") if k in out}
     wrong = sorted(set(out) - {"approvers", "code_owners", "required_approvals", "required_approvals_for", "budgets"})
     if wrong:
         raise Refusal("%s has `%s`, which isn't a setting, so nothing was applied. The settings are `approvers`, `code_owners`, "
-                      "`required_approvals`, `required_approvals_for`, `budgets`, `rules`, `grants`, `escalate`, `hooks` and `judge`." % (
+                      "`required_approvals`, `required_approvals_for`, `budgets`, `rules`, `grants`, `escalate`, `hooks`, `judge` and `wait`." % (
                           where, _short(wrong[0], 40)))
     if ours:
         try:
@@ -1493,6 +1440,8 @@ def _checked(policy, where):
             out["governance"] = rules.Governance(grants=grants, **rules.settings(ours, where))
         except rules.RuleError as e:
             raise Refusal("%s, so nothing was applied." % str(e).rstrip("."))
+        if out["governance"].wait > LONGEST_WAIT:
+            raise Refusal("%s: `wait` can be at most 1h on GitHub, because the approval's run lasts that long, so nothing was applied." % where)
     if not isinstance(out.get("code_owners", False), bool):
         raise Refusal("%s: `code_owners` must be true or false." % where)
     people, kinds = out.get("approvers") or [], out.get("required_approvals_for") or {}
@@ -1526,7 +1475,7 @@ def plan_problem(policy, plan):
     is worse than none."""
     g = governance_of(policy)
     for feature, used in (("rules", g.rules or g.hooks), ("grants", g.grants), ("escalation", g.escalate or any(r.escalate for r in g.rules)),
-                          ("advice", g.judge)):
+                          ("advice", g.judge), ("wait", g.wait)):
         if used and not plans.includes(plan, feature):
             return plans.missing(feature, on_github=True)
     return None
@@ -1898,8 +1847,12 @@ def command(ctx, n, cmd, actor, comment_id):
     if verb == "help":
         _reply(ctx, n, HELP, comment_id, "eyes")
         return 0
-    if verb not in ("apply", "approve", "discard", "check", "undo", "what if", "advise"):
+    if verb not in ("apply", "approve", "stop", "discard", "check", "undo", "what if", "advise"):
         _reply(ctx, n, "I don't know `/rehearse %s`.\n\n%s" % (verb, HELP), comment_id, "confused")
+        return 0
+    if verb == "stop":  # the run that waits has heard it, or there is none
+        if not (ctx.gh.get(comment_id).get("reactions") or {}).get("+1"):
+            _reply(ctx, n, "Nothing that was approved is waiting here, so there was nothing to stop.", comment_id, "confused")
         return 0
     if comment_id:
         ctx.gh.react(comment_id, "eyes")
@@ -1958,6 +1911,7 @@ HELP = ("**Rehearse commands** (on this pull request, by anyone with write acces
         "- `/rehearse apply 1 3`: apply these, and whatever they use\n"
         "- `/rehearse apply anyway`: apply even though something changed since the rehearsal\n"
         "- `/rehearse approve`: add your approval, where the repository asks for more than one\n"
+        "- `/rehearse stop`: stop what was approved and still waits, where the repository leaves time to change your mind\n"
         "- `/rehearse discard 2`: discard changes for good, and whatever uses them\n"
         "- `/rehearse check`: check again whether anything has moved\n"
         "- `/rehearse advise`: ask your own AI judge, where the repository has one; it only advises\n"
@@ -2226,7 +2180,8 @@ def _command(ctx, n, cmd, actor, comment_id):
         except GitHubError as e:
             raise Refusal("The merge is in, but nothing was applied: Rehearse can't write to `%s` (%s). Let the workflow "
                           "bypass that branch's rules, or approve before merging instead." % (ref, _trouble(e, 200)))
-    report = session.apply(sorted(ids))
+    wait = "over" if cmd.get("waited") else None  # as the repository's settings say, and only once
+    report = session.apply(sorted(ids), wait=wait)
     if (report["problems"] or {}).get("rules"):  # nor around these
         show()
         ctx.gh.status(head_sha(ctx), "failure", "The repository's rules stopped it", comment.get("html_url"))
@@ -2238,7 +2193,10 @@ def _command(ctx, n, cmd, actor, comment_id):
     if report["problems"] and cmd.get("anyway"):
         accept = [d["key"] for d in report["problems"]["drift"]]
         force = list(report["problems"]["units"])
-        report = session.apply(sorted(ids), accept=accept, force=force)
+        report = session.apply(sorted(ids), accept=accept, force=force, wait=wait)
+    later = report.get("later")
+    if later:
+        ids -= set(later["ids"])
     session.live = False
     session.state.pop("round", None)
     session.save()
@@ -2283,6 +2241,10 @@ def _command(ctx, n, cmd, actor, comment_id):
         if back:
             lines.append("To take back what had already happened, comment `/rehearse undo %s`." % (
                 " ".join(str(k) for k in back)))
+    if later:
+        many, there = len(later["ids"]) > 1, time.strftime("%H:%M UTC", time.gmtime(later["until"]))
+        lines.append("⏳ %s can't be taken back, so %s until **%s** in case somebody changes their mind. Comment `/rehearse stop` to stop %s, or untick %s in the list." % (
+            names(later["ids"]), "they wait" if many else "it waits", there, "them" if many else "it", "one of them" if many else "it"))
     if waiting:
         lines.append(waiting.lstrip("\n"))
     lines += [_plain(x) for x in report.get("after") or []]
@@ -2294,7 +2256,39 @@ def _command(ctx, n, cmd, actor, comment_id):
     _reply(ctx, n, "\n".join(lines) + "\n\nThe receipt is in %s`.rehearse/%s/`." % (
         "" if late else "the changeset comment and in ", info["sid"]), comment_id, "rocket" if not report["stopped"] else "confused")
     ctx.summary("\n".join(lines))
+    if later:
+        return _give_time(ctx, n, cmd, actor, comment_id, [session.units[i]["n"] for i in later["ids"]], later["until"])
     return 1 if report["stopped"] else 0
+
+
+def _give_time(ctx, n, cmd, actor, comment_id, numbers, until):
+    """Time to change one's mind (grace.py): this run waits, and then does the rest like a second approval, with every check once more. Whoever may
+    approve here can stop it with a word. Their own comment starts a run too, but that one only comes when this one is over."""
+    base, heard, over = ctx.gh.pull(n)["base"]["ref"], set(), False
+    who = Approvers(ctx, load_policy(ctx, base), base)
+    while not over:
+        over = time.time() >= until  # and one last look
+        time.sleep(0 if over else min(LOOK_FOR_STOP, max(0.05, until - time.time())))
+        for c in ctx.gh.comments(n):
+            newer = c["id"] > comment_id if comment_id else (c.get("created_at") or "") >= (cmd.get("at") or "")
+            said = parse_command(c.get("body")) if newer and c["id"] not in heard else None
+            heard.add(c["id"])
+            by = (c.get("user") or {}).get("login")
+            if said and said["verb"] in ("stop", "discard", "undo") and REPLY not in (c.get("body") or "") and ctx.gh.own_words(c) and (
+                    actor == by or who.may_approve(by) or who.is_owner(by)):
+                if said["verb"] == "stop":
+                    ctx.gh.react(c["id"], "+1")
+                events.emit("apply.called_off", repository=ctx.repo, pull_request=n, changes=numbers, actor={"type": "person", "name": by, "via": "github", "pull_request": n})
+                _reply(ctx, n, "✋ Stopped by @%s: %s didn't happen. %s still in the list." % (by, _names(numbers), "They're" if len(numbers) > 1 else "It's"))
+                return 0
+    found = find_changeset_comment(ctx, n)
+    boxes = ticks(found[0]["body"]) if found else {}
+    left = [k for k in numbers if boxes.get(k)]  # an unticked one was stopped as well
+    if not left:
+        _reply(ctx, n, "✋ %s didn't happen, because %s unticked meanwhile." % (_names(numbers), "they were" if len(numbers) > 1 else "it was"))
+        return 0
+    ctx.say("the time to change one's mind is over")
+    return _command(ctx, n, dict(cmd, numbers=left, all=False, waited=True), actor, comment_id)
 
 
 def _opinion(found):

@@ -6,6 +6,8 @@ on:
 concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
+env:
+  REHEARSE_TEST_WALL: "1"  # where programs can be walled off, the tests must not leave that out
 jobs:
   test:
     strategy:
@@ -30,6 +32,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
+      - name: What programs in a rehearsal need on Ubuntu, in the README's own words
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -qqy bubblewrap
+          sed -n '/sudo tee .etc.apparmor.d.bwrap/,/reload apparmor/p' README.md | sed 's/^  //' | bash
       - name: Run the tests
         working-directory: tests
         run: python ci.py all
@@ -132,6 +139,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      - name: What programs in a rehearsal need on Ubuntu, in the README's own words
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -qqy bubblewrap
+          sed -n '/sudo tee .etc.apparmor.d.bwrap/,/reload apparmor/p' README.md | sed 's/^  //' | bash
       - name: Run every test inside a home folder like "Dennis Brown ü 名前 (José)"
         working-directory: tests
         run: python awkward.py ci.py all
@@ -149,6 +161,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      - name: What programs in a rehearsal need on Ubuntu, in the README's own words
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -qqy bubblewrap
+          sed -n '/sudo tee .etc.apparmor.d.bwrap/,/reload apparmor/p' README.md | sed 's/^  //' | bash
       - name: Install Rehearse with the README's command (pipx, from GitHub)
         shell: bash
         run: |

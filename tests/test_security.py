@@ -18,6 +18,7 @@ sys.path.insert(0, ROOT)
 
 from rehearse import github  # noqa: E402
 from rehearse.core import mask_secrets, same_server, visible  # noqa: E402
+from rehearse.services import not_a_read  # noqa: E402
 from rehearse.session import _looks_like_a_change  # noqa: E402
 from test_github import GitHubFlow, Session, called, git, made_of, now, row, seen  # noqa: E402
 
@@ -155,6 +156,20 @@ class ApproveWhatYouSaw(RehearseCase):
                              ("UPDATE t SET a = 1", True), ("/* x */ delete from t", True), ("WITH x AS (DELETE FROM t RETURNING *) SELECT * FROM x", True),
                              ("select 1; drop table t", True), ("SELECT * INTO backup FROM t", True), ("mutation { pay }", True), ("query { pay }", False), (5, False)):
             self.assertEqual(_looks_like_a_change(text), change, text)
+
+    def test_a_read_that_would_change_something_is_not_real_at_once(self):
+        for headers, query in (({"X-HTTP-Method-Override": "DELETE"}, ""), ({"x_http_method_override": "delete"}, ""), ({"X-Method-Override": " Patch "}, ""),
+                               ({"X-HTTP-Method": "PUT"}, ""), ({}, "?_method=DELETE"), ({}, "?a=1&_METHOD=put")):
+            text, err = self.tool("http_request", url=self.api.url + "/status" + query, headers=headers)
+            self.assertTrue(err and "asks the server to treat it as" in text and "held back until the user approves" in text, (headers, query, text))
+        self.assertEqual(self.api.requests, [])  # nothing went out
+        self.assertIn("HTTP 200", self.ok("http_request", url=self.api.url + "/status", headers={"X-HTTP-Method-Override": "GET"}))
+        for url, change in (("https://api.telegram.org/bot1:a/sendMessage?chat_id=1&text=x", True), ("https://api.telegram.org/bot1:a/getUpdates", False),
+                            ("https://api.telegram.org/bot1:a/%73endMessage", True), ("https://api.telegram.org./bot1:a/deleteMessage/", True),
+                            ("https://slack.com/api/chat.postMessage?text=x", True), ("https://www.slack.com/api/conversations.archive", True),
+                            ("https://slack.com/api/conversations.list", False), ("https://slack.com/api/users.lookupByEmail", False),
+                            ("https://slack.com/api/auth.test", False), ("https://example.com/api/chat.postMessage", False)):
+            self.assertEqual(bool(not_a_read("GET", url, None)), change, url)
 
     def test_gits_own_files_are_not_the_agents(self):
         os.makedirs(os.path.join(self.ws, ".git", "hooks"))

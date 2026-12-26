@@ -29,6 +29,8 @@ h1{font-size:clamp(44px,8vw,84px);line-height:1;letter-spacing:-.036em;font-weig
 .open p{margin:0;font-size:19px;color:#CBD5CE}
 main{padding-top:44px;padding-bottom:90px}
 h2{font-size:clamp(28px,4.4vw,40px);line-height:1.1;letter-spacing:-.03em;font-weight:600;margin:64px 0 14px}
+h3{font-size:21px;line-height:1.25;letter-spacing:-.012em;font-weight:600;margin:34px 0 8px}
+h3+p,h3+ol{margin-top:0}
 .note{background:var(--sheet);padding:clamp(20px,4vw,40px) clamp(22px,5vw,50px);margin:0 0 30px;font:19.5px/1.62 var(--serif);box-shadow:0 1px 2px rgba(21,32,27,.08),0 30px 60px -38px rgba(21,32,27,.5)}
 .sign{font-style:italic}
 ol,ul{padding-left:24px}
@@ -55,22 +57,28 @@ pre{font:14.5px/1.6 var(--mono);background:var(--stage);color:#F1F4F0;padding:18
     <p class="sign">Dennis Norman Brown</p>
   </div>
   <h2 id="setup">Before the curtain goes up</h2>
-  <p>Your licence key is waiting in your customer portal. Polar, our payment provider, has emailed you a link to it.</p>
+  <p>Your licence key is waiting in your customer portal. Polar, our payment provider, has emailed you a link to it. Or go to <a href="https://polar.sh/rehearse/portal">your customer portal</a> and sign in with the email you used at checkout.</p>
+  <p><strong>Copy the key</strong> and put it where you use Rehearse. The same key works in all of these places.</p>
+  <h3>In Claude Code</h3>
+  <p>Type <code>/plugin</code>, choose rehearse on the Installed tab, then Configure options, and paste the key under Licence key. It counts at once. If you haven't added the plugin yet, <a href="claude-code.html#install">here is how</a>.</p>
+  <h3>In Grok Build or Codex</h3>
+  <p>Type <code>/rehearse:settings</code>, or <code>$rehearse:settings</code> in Codex. A page opens in your browser: paste the key there under Licence key. It counts at once. If you haven't added the plugin yet, it's here for <a href="grok.html#install">Grok Build</a> and for <a href="openai.html#install">Codex</a>.</p>
+  <h3>On your computer, with any other agent</h3>
+  <p>Run this once with your own key. It opens what your plan has there, and <code>rehearse key</code> alone shows what that is.</p>
+  <pre>rehearse key YOUR-KEY</pre>
+  <h3>On GitHub pull requests</h3>
   <ol>
-    <li><strong>Copy your licence key</strong> from the customer portal. Open the link in Polar's email, or go to <a href="https://polar.sh/rehearse/portal">your customer portal</a> and sign in with the email you used at checkout.</li>
-    <li><strong>Add it to your repository</strong> as a secret: open the repository on GitHub, then Settings → Secrets and variables → Actions → New repository secret. Name it <code>REHEARSE_LICENSE_KEY</code> and paste the key.</li>
+    <li><strong>Add the key to your repository</strong> as a secret: open the repository on GitHub, then Settings → Secrets and variables → Actions → New repository secret. Name it <code>REHEARSE_LICENSE_KEY</code> and paste the key.</li>
     <li><strong>Add the workflow</strong> if you haven't yet. In your repository, run:
       <pre>pipx install git+https://github.com/dennisgbay22-rgb/rehearse@v0
 rehearse github init</pre>
       Commit the file it writes, then end your agent's workflow with the Rehearse step in <code>publish</code> mode. <a href="https://github.com/dennisgbay22-rgb/rehearse#on-github-pull-requests">The full setup</a></li>
   </ol>
-  <p><strong>On a computer,</strong> run this once with your own key. It opens what your plan has there too, and <code>rehearse key</code> alone shows what that is.</p>
-  <pre>rehearse key YOUR-KEY</pre>
   <p>If you change plans later, your portal has a new key. Put it in the same places.</p>
   <h2>Where to find what you have now</h2>
   <ul>
-    <li><strong>Pro, Team and Enterprise:</strong> <a href="https://github.com/dennisgbay22-rgb/rehearse#postgres">Postgres</a>, <a href="https://github.com/dennisgbay22-rgb/rehearse#budgets">one budget for all your agents</a>, <a href="https://github.com/dennisgbay22-rgb/rehearse#rules">rules and your own checks</a>, and <a href="https://github.com/dennisgbay22-rgb/rehearse#a-check-before-merging-and-applying-on-merge">a check before merging, or applying on merge</a>.</li>
-    <li><strong>Team and Enterprise:</strong> <a href="https://github.com/dennisgbay22-rgb/rehearse#approval-policies">approval rules</a>, <a href="https://github.com/dennisgbay22-rgb/rehearse#undo">undo</a>, and <a href="https://github.com/dennisgbay22-rgb/rehearse#alerts">alerts</a> in Slack, Microsoft Teams or any webhook.</li>
+    <li><strong>Pro, Team and Enterprise:</strong> <a href="https://github.com/dennisgbay22-rgb/rehearse#programs-and-tests">programs and tests</a> without a daily limit, and tests that must pass first, <a href="https://github.com/dennisgbay22-rgb/rehearse#postgres">Postgres</a>, <a href="https://github.com/dennisgbay22-rgb/rehearse#budgets">one budget for all your agents</a>, <a href="https://github.com/dennisgbay22-rgb/rehearse#rules">rules and your own checks</a>, and <a href="https://github.com/dennisgbay22-rgb/rehearse#a-check-before-merging-and-applying-on-merge">a check before merging, or applying on merge</a>.</li>
+    <li><strong>Team and Enterprise:</strong> <a href="https://github.com/dennisgbay22-rgb/rehearse#approval-policies">approval rules</a>, <a href="https://github.com/dennisgbay22-rgb/rehearse#undo">undo</a>, <a href="https://github.com/dennisgbay22-rgb/rehearse#time-to-change-your-mind">time to change your mind</a>, and <a href="https://github.com/dennisgbay22-rgb/rehearse#alerts">alerts</a> in Slack, Microsoft Teams or any webhook.</li>
     <li><strong>Enterprise:</strong> sign-in and the audit trail are in the guide inside your download.</li>
   </ul>
   <p><strong>For your business:</strong> your plan comes with the <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/COMMERCIAL.md">commercial licence</a>, so you may use Rehearse for work. It says who may use it, and for how long.</p>

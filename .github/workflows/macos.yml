@@ -13,6 +13,8 @@ on:
 concurrency:
   group: macos-${{ github.sha }}
   cancel-in-progress: false
+env:
+  REHEARSE_TEST_WALL: "1"  # a Mac can wall programs off, so the tests must not leave that out
 jobs:
   test:
     strategy:
@@ -20,7 +22,7 @@ jobs:
       matrix:
         os: [macos-15-intel, macos-15, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5

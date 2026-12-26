@@ -322,6 +322,19 @@ class ReviewPageInABrowser(RehearseCase):
         expect(page.locator("#apply")).to_be_visible()
         self.assertEqual(self.problems, [])
 
+    def test_on_a_small_screen_what_nobody_has_seen_comes_first(self):
+        """It can be a company's page on somebody's phone, or a narrow window."""
+        for i in range(12):
+            self.ok("write_file", path="note %d.txt" % i, content="%d\n" % i)
+        page = self.open(width=390, height=700)
+        self.ready_to_apply(page, "Apply 12 changes")
+        page.click("#apply")
+        page.wait_for_selector('#note:has-text("been on your screen yet")')
+        self.assertEqual({u["status"] for u in self.changes()["units"]}, {"staged"})
+        self.assertTrue(page.locator("#list .item.here").is_visible())
+        page.click("#apply")
+        page.wait_for_selector("text=Applied 12 changes.")
+
     def test_finding_things_in_a_big_changeset(self):
         for k in range(12):
             self.ok("write_file", path="docs/page-%02d.md" % k, content="Page %d%s\n" % (k, " mentions Ada" if k == 7 else ""))

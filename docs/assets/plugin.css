@@ -45,6 +45,9 @@ nav.in{display:flex;align-items:center;justify-content:space-between;gap:20px;pa
 .links{display:flex;align-items:center;gap:clamp(18px,2.4vw,34px);font-size:16px}
 .links a{text-decoration:none}
 .links a:hover{text-decoration:underline;text-decoration-thickness:1.5px}
+nav>.links{margin:0 clamp(0px,calc(1.6vw - 11px),14px) 0 auto}
+.account{flex:none;margin:-4px 0;padding:9px 15px 10px;border-radius:8px;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.4);font-size:16px;font-weight:550;line-height:1.2;text-decoration:none}
+.account:hover{background:rgba(255,255,255,.09);box-shadow:inset 0 0 0 1.5px currentColor}
 nav details{display:none;position:relative}
 nav summary{list-style:none;cursor:pointer;font-weight:550;padding:9px 0 9px 14px;margin:-9px 0}
 nav summary::-webkit-details-marker{display:none}
@@ -180,8 +183,19 @@ figure{margin:0}
   .beside .reel{margin:0 calc(var(--side)*-1)}
   .beside .reel video{border-radius:0}
 }
+@media (max-width:819px){
+  nav>.links{display:none}
+  nav details{display:block}
+  nav.in{gap:14px}
+  .account{position:relative;margin-left:auto;padding:10px 15px 9px}
+  .account::after{content:"";position:absolute;inset:-5px -3px}
+}
+@media (max-width:359px){
+  .brand{font-size:20px;gap:9px}
+  .account{padding:10px 11px 9px}
+  nav summary{padding-left:4px}
+}
 @media (max-width:760px){
-  nav>.links{display:none}nav details{display:block}
   .head,.points,.setup,.asked,.three{grid-template-columns:1fr}
   .window{margin:0 calc(var(--side)*-.55);border-radius:9px}
   .waits thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

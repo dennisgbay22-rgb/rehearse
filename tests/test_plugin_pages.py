@@ -32,6 +32,12 @@ class ThePages(unittest.TestCase):
         for name in plugin_pages.filmed():
             self.assertEqual(plans(plugin_pages.make(name)[1]), first, name)
 
+    def test_customers_find_their_account(self):
+        """One "Sign in" in every menu, to where a customer's key and invoices are. That page is black for everybody, as the one for paying is."""
+        for page in ["index.html", "plugins.html", "claude-code.html"] + [plugin_pages.make(n)[0] for n in plugin_pages.filmed()]:
+            menu = re.search(r"<nav.*?</nav>", read(page), re.S)[0]
+            self.assertEqual(re.findall(r'<a class="account" href="([^"]+)"[^>]*>Sign in</a>', menu), ["https://polar.sh/rehearse/portal?theme=dark"], page)
+
     def test_what_they_show_is_there(self):
         for page in ["plugins.html", "claude-code.html"] + [plugin_pages.make(n)[0] for n in plugin_pages.filmed()]:
             for found in re.findall(r'(?:src|href|poster)="((?!https?:|mailto:|#)[^"#]+)', read(page)):

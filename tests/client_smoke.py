@@ -138,7 +138,13 @@ def try_the_demo(exe, base, env):
         if b"Rehearse" not in review(info, "/?key=" + info["key"]):
             print("the demo's review page didn't load")
             return False
-        units = review(info, "/api/changes")["units"]
+        there = review(info, "/api/changes")
+        units, runs = there["units"], there["runs"]
+        if os.environ.get("REHEARSE_TEST_WALL") and sys.platform != "win32" and [r["code"] for r in runs] != [1, 0]:
+            print("the demo didn't repair and test its program:\n" + "\n".join(seen[-40:]))
+            return False
+        if runs:
+            say("the demo's agent ran the tests in the rehearsal: %s" % ", then ".join("passed" if r["code"] == 0 else "failed" for r in runs))
         report = review(info, "/api/apply", {"ids": [u["id"] for u in units], "accept": [], "force": []})
         if report.get("problems") or report.get("stopped") or len(report["applied"]) < 3:
             print("approving the demo's changes didn't go through:", json.dumps(report, indent=1))

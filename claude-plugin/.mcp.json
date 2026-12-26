@@ -1,0 +1,25 @@
+{
+  "mcpServers": {
+    "rehearse": {
+      "command": "python3",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/start.py"],
+      "env": {
+        "REHEARSE_PLUGIN_LICENCE_KEY": "${user_config.licence_key}",
+        "REHEARSE_PLUGIN_PAGE": "${user_config.page}",
+        "REHEARSE_PLUGIN_DATABASE": "${user_config.database}",
+        "REHEARSE_PLUGIN_SERVERS": "${user_config.servers}",
+        "REHEARSE_PLUGIN_SMTP_HOST": "${user_config.smtp_host}",
+        "REHEARSE_PLUGIN_SMTP_USER": "${user_config.smtp_user}",
+        "REHEARSE_PLUGIN_SMTP_PASSWORD": "${user_config.smtp_password}",
+        "REHEARSE_PLUGIN_SMTP_FROM": "${user_config.smtp_from}",
+        "REHEARSE_PLUGIN_ALERTS": "${user_config.alerts}",
+        "REHEARSE_PLUGIN_BUDGET": "${user_config.budget}",
+        "REHEARSE_PLUGIN_RULES": "${user_config.rules}",
+        "REHEARSE_PLUGIN_PROGRAMS": "${user_config.programs}",
+        "REHEARSE_PLUGIN_TESTS": "${user_config.tests}",
+        "REHEARSE_PLUGIN_WAIT": "${user_config.wait}",
+        "REHEARSE_PLUGIN_WEBSITES": "${user_config.websites}"
+      }
+    }
+  }
+}

@@ -35,13 +35,22 @@ ship before you publish the details.
 - **The review page or the GitHub integration reachable by someone who shouldn't reach it.** For example, applying
   changes without the page's key, from a fork, without write access, or around an approval policy; or a changeset
   changed after review and applied anyway.
-
+- **A yes from a phone that nobody paired.** Or anything that the relay, or somebody who has seen the pairing code, can read, change or make up between a computer and its phone. And
+  anything that a paired phone can do beyond deciding about changes, such as seeing a key or a setting.
 - **What the agent read ending up in a repository.** Only fingerprints of it belong there.
+- **A program that gets past its wall.** Anything that a program run with `run_program` changes outside its copy of the workspace, reaches over the network,
+  or reads of your keys, your documents or another project. And anything that it leaves in the copy and that then makes Rehearse itself do something.
 
 ## Out of scope
 
 These limits are known:
 
+- **What a program in a rehearsal can see.** It sees the system's own folders, and languages and tools in your home folder. What it prints goes to the agent.
+- **Websites that you name for programs.** What a program does there is real at once.
+- **That a phone is paired, and when it is used.** The relay's host, Cloudflare, sees the two internet addresses, the times and the sizes, as with any website. It doesn't see what is
+  said. A company can run the relay itself.
+- **Whoever holds your unlocked phone** can approve with it. Remove a lost phone on the computer; from then on it opens nothing.
+- **The kernel.** Programs behind the wall use the same one as everything else. If you run code from people who mean you harm, use a virtual machine as well.
 - **Tools an agent has outside Rehearse** can change things directly. Rehearse shows such changes at review, but can't
   prevent them.
 - **Reads are real.** An agent can put what it has read into the address of a page it asks for. For work with private

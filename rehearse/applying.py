@@ -32,7 +32,7 @@ from email.message import EmailMessage
 
 from . import budgets, events, services
 from .conditions import ConditionError, evaluate as evaluate_condition
-from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, MASK, PENDING, SKIPPED, UNKNOWN, NoAnswer, as_text,
+from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, MASK, PENDING, SKIPPED, UNKNOWN, WORDS, NoAnswer, as_text,
                    atomic_write, fetch, file_hash, fill_email, fill_request, fill_secrets, fill_sql, mask_secrets,
                    read_rows, refs_in, SecretError, sha, split_ref, sqlite_authorizer, sqlite_ro, substitute, text_in,
                    tls_context, Unresolved, visible, within)
@@ -216,11 +216,9 @@ def email_problem():
     if cfg["dir"]:
         return None
     if not cfg["host"]:
-        return ("Email sending is not set up. Give Rehearse REHEARSE_SMTP_HOST, REHEARSE_SMTP_USER, "
-                "REHEARSE_SMTP_PASSWORD and REHEARSE_SMTP_FROM (or REHEARSE_EMAIL_DIR to save emails as files "
-                "instead), then apply again.")
+        return "Email sending is not set up. %s." % WORDS["mail"]
     if not cfg["from"]:
-        return "Email sending needs a sender: set REHEARSE_SMTP_FROM."
+        return "Email sending needs a sender: %s." % WORDS["sender"]
     if cfg["security"] not in ("starttls", "ssl", "none"):
         return "REHEARSE_SMTP_SECURITY must be starttls, ssl or none."
     return None
@@ -244,8 +242,10 @@ class Applying:
         return order
 
     def plan(self, ids):
-        """The chosen changes that can go, in order, and those held back because a change they use is not chosen."""
-        chosen = {i for i in ids if i in self.units and self.units[i]["status"] in PENDING}
+        """The chosen changes that can go, in order, and those held back because a change they use is not chosen. What has been approved
+        and waits (grace.py) isn't chosen again."""
+        waits = self.waiting_to_happen()
+        chosen = {i for i in ids if i in self.units and self.units[i]["status"] in PENDING and i not in waits}
         held = {}
         changed = True
         while changed:
@@ -537,19 +537,23 @@ class Applying:
 
     # doing it
 
-    def apply(self, ids, accept=(), force=(), request=None, actor=None, seen=None):
+    def apply(self, ids, accept=(), force=(), request=None, actor=None, seen=None, tests=(), wait=None):
         """Do these changes. seen: {id: version} as the person saw them (from changes()); if the agent has changed one
-        since, nothing happens and they are shown the new one."""
+        since, nothing happens and they are shown the new one. tests: numbers of runs (running.py) that must pass once more first,
+        on exactly these changes. wait: whether what can't be taken back waits a while first (grace.py): True, False, or as it is set."""
         with events.acting(actor or events.current() or events.person()):
-            return self._apply(ids, accept, force, request, seen)
+            proof, report = self._prove(ids, request, seen, tests)
+            return report or self._apply(ids, accept, force, request, seen, tests=tests, proof=proof, wait=wait)
 
-    def _apply(self, ids, accept=(), force=(), request=None, seen=None, by_rule=False):
+    def _with_request(self, ids, request):
+        """The agent asked for these now: apply them, and whatever they need."""
+        req = next((r for r in self.state.get("requests", []) if r["id"] == request), None) if request else None
+        return list(dict.fromkeys(list(ids) + req["units"])) if req else ids
+
+    def _apply(self, ids, accept=(), force=(), request=None, seen=None, by_rule=False, tests=(), proof=None, wait="over"):
         accept, force = set(accept or ()), set(force or ())
         with self.lock:
-            if request:  # the agent asked for these now: apply them, and whatever they need
-                req = next((r for r in self.state.get("requests", []) if r["id"] == request), None)
-                if req:
-                    ids = list(dict.fromkeys(list(ids) + req["units"]))
+            ids = self._with_request(ids, request)
             self._ask_database()
             order, held = self.plan(ids)
             report = {"applied": [], "held": [{"id": i, "n": self.units[i]["n"], "needs": d,
@@ -569,7 +573,8 @@ class Applying:
                 report["not_applied"] = list(order)
                 return report
             try:
-                no = self._ruled(order, by_rule) or self._checks_before(order)
+                seconds = self.waiting_time(wait)
+                no = self._ruled(order, by_rule) or self._not_proved(order, tests, proof) or self._checks_before(order)
             except RuleError as e:
                 no = "Nothing was applied. The rules can't be used: %s." % e
             if no:
@@ -607,6 +612,13 @@ class Applying:
                 report["not_applied"] = list(order)
                 return report
             self.state.pop("partway", None)
+            later = self._later(order) if seconds else []
+            for i in later:  # no transaction stays open meanwhile: everything is checked once more when the time is up
+                conn = conns.pop(i, None)
+                if conn is not None:
+                    conn.execute("ROLLBACK")
+                    conn.close()
+            order = [i for i in order if i not in later]
             try:
                 for k, uid in enumerate(order):
                     u = self.units[uid]
@@ -628,6 +640,10 @@ class Applying:
                 give_back()
                 self._after_round(bool(report["applied"]))
             report["after"] = self._checks_after([i for i in report["applied"] if self.units[i]["status"] == APPLIED])
+            if later and report["stopped"]:
+                report["not_applied"] = report["not_applied"] + later
+            elif later:
+                report["later"] = self._hold_back(later, seconds, accept, force, tests)
             return report
 
     def _book(self, order):
@@ -1016,6 +1032,7 @@ class Applying:
                 for u in self.units.values():
                     if u["status"] in PENDING and u["id"] not in gone and i in self.deps(u):
                         todo.append(u["id"])
+            self._let_go(gone)
             for i in gone:
                 u = self.units[i]
                 u["status"], u["discarded_at"] = DISCARDED, time.time()
@@ -1085,6 +1102,13 @@ class Applying:
             self.state["reads"] = []
         self.save()
 
+    def _receipt_line(self, line):
+        try:
+            with open(os.path.join(self.dir, "receipt.txt"), "a", encoding="utf-8") as f:
+                f.write(visible(" ".join(line.splitlines())) + "\n")
+        except OSError:
+            pass
+
     def _receipt(self, u):
         line = "%s  #%-3d %-9s %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), u["n"], u["status"], " ".join(self._title(u).split()))
         if u["status"] == APPLIED and u.get("result") is not None:
@@ -1093,11 +1117,7 @@ class Applying:
             line += "  (" + " ".join(u["error"].split())[:300] + ")"
         if u.get("reference"):
             line += "  [%s]" % " ".join(str(u["reference"]).split())
-        try:
-            with open(os.path.join(self.dir, "receipt.txt"), "a", encoding="utf-8") as f:
-                f.write(visible(line) + "\n")
-        except OSError:
-            pass
+        self._receipt_line(line)
         events.emit("change." + u["status"], session=self.state["session"], change=self.notice_change(u),
                     error=(u.get("error") or "")[:300] or None,
                     result=_short_result(u["result"]) if u["status"] == APPLIED else None)

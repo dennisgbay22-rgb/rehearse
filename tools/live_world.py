@@ -3,27 +3,38 @@
 The same file runs twice. On a computer, `tools/record_agent.py` lets a real AI agent work in it through Rehearse, and writes down what the
 agent asked for. In a visitor's browser (docs/demo.html), Rehearse itself runs in WebAssembly, and the agent's requests are put to it again.
 Only the shop is made up: its helpdesk answers here instead of on the internet, and emails become files.
+
+The shop has a small program with a mistake in it. On a computer it runs behind Rehearse's wall. A browser has no wall to build, but it can start
+a second Python that has nothing but a copy of the shop, and that is where programs run there (tools/demo_ai/second_python.py).
 """
+import base64
+import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import sys
+import threading
+import types
+
+from rehearse.demo import PROGRAM
 
 HOST = "helpdesk.example.com"
 NOTES = """# Support notes
 
 ## How we handle things
 - Damaged order: open a ticket, refund what the customer paid, and email them the ticket's link.
-- Late order: refund $6.00 as a goodwill gesture, and email the customer. No ticket needed.
+- Wrong invoice: repair invoice.py until its tests pass (python3 -m unittest), and email the customer. No ticket needed.
 - Keep the shop database and these notes up to date.
 
 ## Open cases
 - Ada Lovelace (ada@example.com): order 1042 arrived damaged. She wants her $45.00 back.
-- Grace Hopper (grace@example.com): order 1043 came two weeks late.
+- Alan Turing (alan@example.com): order 1044, a kettle and a tea tin in one parcel. He was charged for shipping twice.
 
 ## Done
 """
+FILES = dict({"notes.md": NOTES}, **PROGRAM)
 TASK = """Please work through the open cases in notes.md. The shop's database is there through the sql tool (tables customers and orders,
 amounts in cents). The helpdesk is at https://helpdesk.example.com: POST /tickets with title and customer, POST /refunds with amount
 in cents, currency and order (and ticket, if there is one)."""
@@ -95,12 +106,52 @@ class InTurn:
         return [fn(*x) for x in zip(*items)]
 
 
+class AtOnce:
+    """Stands in for a thread, for the same reason."""
+
+    def __init__(self, target, args=(), **more):
+        self.start = lambda: target(*args)
+
+
+class Elsewhere(BaseException):
+    """A program has to run, and Python in a browser can't start one. The page lets it run in a second Python, and then asks again."""
+
+
+class SecondPython:
+    """Stands in for the wall (rehearse/wall.py) in a browser: a program gets the same copy of the shop, in a Python that has nothing else."""
+
+    def __init__(self):
+        self.came, self.recorded, self.session = {}, None, None  # what programs did, by what they were given; a run of the recorded agent
+
+    def run(self, command, copy, own_home, seen_as, folder=".", seconds=120, *more):
+        from rehearse.wall import Ran
+        if self.recorded:
+            return Ran(self.recorded["code"], self.recorded["output"].encode("utf-8"), self.recorded["seconds"])
+        files = {}
+        for top, _, names in os.walk(copy):
+            for name in names:
+                with open(os.path.join(top, name), "rb") as f:
+                    files[os.path.relpath(os.path.join(top, name), copy)] = base64.b64encode(f.read()).decode("ascii")
+        asked = {"command": command, "folder": folder, "at": seen_as, "seconds": min(seconds, 60), "files": files}
+        key = hashlib.sha256(json.dumps(asked, sort_keys=True).encode("utf-8")).hexdigest()
+        if key not in self.came:
+            raise Elsewhere(dict(asked, key=key, testing=dict(self.session.testing) if self.session.testing else None))
+        came = self.came[key]
+        for name, data in came["files"].items():
+            os.makedirs(os.path.dirname(os.path.join(copy, name)), exist_ok=True)
+            with open(os.path.join(copy, name), "wb") as f:
+                f.write(base64.b64decode(data))
+        for name in came["gone"]:
+            os.unlink(os.path.join(copy, name))
+        return Ran(came["code"], base64.b64decode(came["output"]), came["seconds"], late=came["late"])
+
+
 class Demo:
     """What the page talks to: first the recorded agent's shop, then a fresh one for each task that a visitor gives to a live agent."""
 
     def __init__(self, base, recorded):
-        self.base, self.shops, self.asked, self.opinion = base, 1, None, recorded["judge"]
-        self.world = World(os.path.join(base, "1"), self._judge)
+        self.base, self.asked, self.opinion = base, None, recorded["judge"]
+        self.world = World(base, self._judge)
         self.world.again(recorded["calls"])
 
     def _judge(self, message):
@@ -109,8 +160,9 @@ class Demo:
 
     def page(self, path, body):
         if path == "/demo/fresh":
-            self.shops, self.opinion = self.shops + 1, None
-            self.world = World(os.path.join(self.base, str(self.shops)), self._judge)
+            self.opinion = None
+            shutil.rmtree(self.base)
+            self.world = World(self.base, self._judge)
             return {}
         if path == "/demo/message":  # what the live judge has to look at
             self.opinion = None
@@ -122,28 +174,41 @@ class Demo:
             return {}
         return self.world.page(path, body)
 
+    def ask(self, path, body, came=()):
+        """One request of the page: {"ok": the answer}, or {"program": what has to run first}. came: what the programs of this request did."""
+        self.world.elsewhere.came = {x["key"]: x for x in came}
+        try:
+            return {"ok": self.page(path, body)}
+        except Elsewhere as e:
+            self.world.s._program = None  # it starts again when the page asks again
+            return {"program": e.args[0]}
+
 
 class World:
     def __init__(self, base, judge=None):
         """judge(message) gives the opinion on the changes."""
-        self.home, self.ws = os.path.join(base, "home"), os.path.join(base, "shop")
+        self.home, self.ws = os.path.join(base, ".rehearse"), os.path.join(base, "shop")
         for d in (self.home, self.ws):
             os.makedirs(d)
         os.environ.update(REHEARSE_HOME=self.home, REHEARSE_EMAIL_DIR=os.path.join(base, "outbox"), REHEARSE_NO_UPDATE_CHECK="1")
-        with open(os.path.join(self.ws, "notes.md"), "w", encoding="utf-8", newline="\n") as f:
-            f.write(NOTES)
+        for name, text in FILES.items():
+            with open(os.path.join(self.ws, name), "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
         self.db = os.path.join(self.ws, "shop.db")
         self._sql("CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, email TEXT)",
                   "CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER, item TEXT, total_cents INTEGER, status TEXT)",
                   "INSERT INTO customers VALUES (1, 'Ada Lovelace', 'ada@example.com'), (2, 'Grace Hopper', 'grace@example.com'), "
                   "(3, 'Alan Turing', 'alan@example.com')",
                   "INSERT INTO orders VALUES (1042, 1, 'Desk lamp', 4000, 'damaged'), (1043, 2, 'Notebook', 2500, 'late'), "
-                  "(1044, 3, 'Kettle', 3800, 'delivered')")
+                  "(1044, 3, 'Kettle and tea tin', 4990, 'delivered')")
         with open(os.path.join(self.home, "rules.json"), "w", encoding="utf-8") as f:
             json.dump({"rules": RULES, "judge": {"command": ["the judge"]}}, f)
 
-        from rehearse import hooks, plans, session
+        from rehearse import grace, hooks, plans, running, session, wall
+        self.elsewhere = SecondPython()
         if sys.platform == "emscripten":
+            wall.system, wall.problem, wall.run = lambda: "browser", lambda: "", self.elsewhere.run
+            running.threading = types.SimpleNamespace(Event=threading.Event, RLock=threading.RLock, Thread=AtOnce)
             import concurrent.futures
             concurrent.futures.ThreadPoolExecutor = InTurn
             for name, module in list(sys.modules.items()):
@@ -155,10 +220,12 @@ class World:
                 module.fetch = self.desk
         session.Session._points_at_review = lambda *a: None  # it looks names up, and there is no review server here
         plans.current = lambda *a, **k: "team"  # the plan this demo shows
+        grace.USUAL = 30  # short enough to watch it
         run = hooks._run
         hooks._run = lambda hook, message, *a: (True, json.dumps(judge(message))) if hook.get("command") == ["the judge"] else run(hook, message, *a)
         self.s = session.Session(home=self.home, workspace=self.ws, sqlite=self.db, new=True, start_review=False, watch_outside=False,
                                  log=lambda m: None)
+        self.elsewhere.session = self.s
         self.s._scan_baseline()
 
     def _sql(self, *statements):
@@ -181,7 +248,9 @@ class World:
         new = {}
         for c in calls:
             text = TOKEN.sub(lambda m: new.get(m.group(0), m.group(0)), json.dumps(c["arguments"]))
+            self.elsewhere.recorded = c.get("ran")
             said = self.call(c["tool"], json.loads(text))
+            self.elsewhere.recorded = None
             for old, now in zip(TOKEN.findall(c["said"]), TOKEN.findall(said)):
                 new.setdefault(old, now)
 
@@ -189,11 +258,18 @@ class World:
         """The review page's requests, answered as rehearse/review.py does."""
         s, ids = self.s, lambda k: [str(x) for x in body.get(k) or []]
         if path == "/api/changes":
+            s.tick()  # a web page has no clock of its own that runs meanwhile
             return s.changes()
         if path == "/api/check":
             return s.check()
         if path == "/api/apply":
-            return s.apply(ids("ids"), ids("accept"), ids("force"), request=body.get("request"), seen=body.get("seen"))
+            return s.apply(ids("ids"), ids("accept"), ids("force"), request=body.get("request"), seen=body.get("seen"), tests=body.get("tests") or (), wait=body.get("wait"))
+        if path == "/api/stop":
+            return s.call_off(ids("ids") or None)
+        if path == "/api/hurry":
+            return s.hurry()
+        if path.startswith("/api/run?n="):
+            return s.run_output(int(path.partition("=")[2]))
         if path == "/api/discard":
             return s.discard(ids("ids"))
         if path == "/api/undo":

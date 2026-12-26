@@ -1,0 +1,130 @@
+{
+  "name": "rehearse",
+  "displayName": "Rehearse",
+  "version": "0.0.0",
+  "description": "Let Claude finish the whole job. Then decide if it happened. Files, database, web requests and email: every change waits on one page until you say yes.",
+  "author": {
+    "name": "Dennis Norman Brown",
+    "email": "dennisgbay22@gmail.com",
+    "url": "https://dennisgbay22-rgb.github.io/rehearse/"
+  },
+  "homepage": "https://dennisgbay22-rgb.github.io/rehearse/claude-code.html",
+  "repository": "https://github.com/dennisgbay22-rgb/rehearse-plugin",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "keywords": [
+    "approval",
+    "review",
+    "dry-run",
+    "human-in-the-loop",
+    "agent-safety"
+  ],
+  "icon": "./.claude-plugin/icon.png",
+  "documentationUrl": "https://dennisgbay22-rgb.github.io/rehearse/claude-code.html",
+  "supportUrl": "https://github.com/dennisgbay22-rgb/rehearse/discussions",
+  "privacyPolicyUrl": "https://dennisgbay22-rgb.github.io/rehearse/claude-code.html#privacy",
+  "termsOfServiceUrl": "https://github.com/dennisgbay22-rgb/rehearse/blob/main/COMMERCIAL.md",
+  "engines": {
+    "claude-code": ">=2.1.340"
+  },
+  "network": {
+    "hosts": [
+      "api.polar.sh",
+      "rehearse-phone.dennisgbay22.workers.dev",
+      "fcm.googleapis.com",
+      "*.push.services.mozilla.com",
+      "*.push.apple.com",
+      "*.notify.windows.com"
+    ]
+  },
+  "userConfig": {
+    "licence_key": {
+      "type": "string",
+      "title": "Licence key",
+      "description": "Only for a paid plan (Pro, Team or Enterprise). Leave it empty on the free plan.",
+      "sensitive": true
+    },
+    "page": {
+      "type": "string",
+      "title": "When a rehearsal is done",
+      "description": "Whether the review page opens in your browser by itself, or waits until you ask for it.",
+      "options": [
+        "Open the review page",
+        "Wait until I type /rehearse:review"
+      ],
+      "default": "Open the review page"
+    },
+    "database": {
+      "type": "string",
+      "title": "Database",
+      "description": "A database whose changes wait for your approval too: the path of a SQLite file, or a postgres:// address (Pro plan and up). Leave it empty if your jobs need no database.",
+      "sensitive": true
+    },
+    "servers": {
+      "type": "file",
+      "title": "Other tools",
+      "description": "A JSON file with MCP servers, in the mcpServers format that Claude uses. A rehearsal can then use their tools, and what they would change waits for your approval too."
+    },
+    "smtp_host": {
+      "type": "string",
+      "title": "Mail server",
+      "description": "Sends the emails that you approve. Such as smtp.gmail.com, or smtp.example.com:465 for another port than 587. Without it, emails can be rehearsed but not sent."
+    },
+    "smtp_user": {
+      "type": "string",
+      "title": "Mail user name",
+      "description": "The user name for that mail server, usually your email address."
+    },
+    "smtp_password": {
+      "type": "string",
+      "title": "Mail password",
+      "description": "The password for that mail server. Use an app password if your provider has them.",
+      "sensitive": true
+    },
+    "smtp_from": {
+      "type": "string",
+      "title": "Sender",
+      "description": "Who the emails come from, such as Ada Lee <ada@example.com>. Empty: the mail user name."
+    },
+    "alerts": {
+      "type": "string",
+      "title": "Alerts",
+      "sensitive": true,
+      "description": "An address that hears when changes wait for you: a topic of the free ntfy app, for your phone (Pro plan and up), or a webhook of Slack, Microsoft Teams or another service (Team plan and up). For more than one, put a space between them."
+    },
+    "budget": {
+      "type": "string",
+      "title": "Budget",
+      "description": "How much all the agents on this computer may really do together, such as email=20/day, web=100/day (Pro plan and up)."
+    },
+    "rules": {
+      "type": "file",
+      "title": "Rules",
+      "description": "A JSON file with rules, for example that small refunds go ahead and large ones wait (Pro plan and up)."
+    },
+    "programs": {
+      "type": "string",
+      "title": "Programs and tests",
+      "description": "Whether Claude may run programs and tests in a rehearsal, in a walled-off copy of the project. What they change waits on the review page like everything else.",
+      "options": [
+        "Claude may run them in a copy",
+        "Never run programs"
+      ],
+      "default": "Claude may run them in a copy"
+    },
+    "tests": {
+      "type": "string",
+      "title": "Tests that must pass",
+      "description": "A command, such as npm test. When you say yes, Rehearse first runs it on exactly the changes that you have ticked, and nothing happens if it fails (Pro plan and up)."
+    },
+    "wait": {
+      "type": "string",
+      "title": "Time to change your mind",
+      "description": "Such as 10m. What can't be taken back, such as an email, waits that long after you said yes, and you can still stop it. The rest happens at once (Team plan and up)."
+    },
+    "websites": {
+      "type": "string",
+      "title": "Websites for programs",
+      "description": "Programs in a rehearsal have no internet, except for the websites named here, such as registry.npmjs.org, pypi.org. What a program does there is real at once (Pro plan and up)."
+    }
+  }
+}

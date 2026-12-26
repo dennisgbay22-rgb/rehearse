@@ -20,6 +20,9 @@ const TOOLS = [
   tool("http_request", "Make an HTTP request. GET is real; POST is staged until the user approves.", { method: text("GET or POST"), url: text("the address"), body: { type: "object", description: "the JSON body" } }, ["method", "url"]),
   tool("send_email", "Send an email (staged until the user approves).", { to: text("one address"), subject: text("the subject"), body: text("the text") }, ["to", "subject", "body"]),
 ];
+// for a page that can run programs (since Rehearse 0.3.13): it says so with "programs": true
+const PROGRAM = tool("run_program", "Run a command in a copy of the workspace that has your staged changes in it. Only Python is there.", { command: text("such as python3 -m unittest") }, ["command"]);
+const PROGRAMS = "invoice.py in the workspace writes the shop's invoices, and test_invoice.py tests it: python3 -m unittest. When you repair code, run the tests with run_program before and after, until they pass. Your edit is staged, so the repaired program is in use only after the user approves.";
 const AGENT = [
   "You are the support agent of a small shop. Do what the user asks with your tools, then say in one or two sentences what you did.",
   "Everything you change is staged by Rehearse and happens only when the user approves it, so do the work instead of asking first.",
@@ -85,12 +88,13 @@ async function answer(request, env) {
   if (!said) return json({ error: "not a conversation" }, 400);
   let model = Object.keys(MODELS)[0];
   const [into, outof] = MODELS[model];  // the dearer of the two
-  const ask = { messages: [{ role: "system", content: judging ? JUDGE : AGENT }].concat(said), max_tokens: MOST, temperature: 0.2 };
+  const programs = q.programs === true;
+  const ask = { messages: [{ role: "system", content: judging ? JUDGE : programs ? AGENT + "\n" + PROGRAMS : AGENT }].concat(said), max_tokens: MOST, temperature: 0.2 };
   const run = (name) => Promise.race([
     env.AI.run(name, Object.assign({}, ask, name.includes("gpt-oss") ? { reasoning_effort: "low" } : { chat_template_kwargs: { enable_thinking: false } })),
     new Promise((yes, no) => setTimeout(() => no(new Error("too slow")), 14000)),
   ]);
-  if (!judging) ask.tools = TOOLS;
+  if (!judging) ask.tools = programs ? TOOLS.concat(PROGRAM) : TOOLS;
   const day = new Date().toISOString().slice(0, 10);
   const from = request.headers.get("CF-Connecting-IP") || "", home = from.includes(":") ? from.split(":").slice(0, 4).join(":") : from;  // one household
   const mark = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(day + home));

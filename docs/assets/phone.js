@@ -1,0 +1,338 @@
+"use strict";
+/* Approve from your phone. This page talks to Rehearse on a paired computer, through a relay that can't read a word of it, and shows the same
+   review page as that computer does. Only data comes from the computer, and it is shown in a frame that can reach nothing else. */
+const RELAY = "wss://rehearse-phone.dennisgbay22.workers.dev";
+const $ = (id) => document.getElementById(id), {b64, unb64, bytes, book} = Sealed;
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const sleep = (ms) => new Promise((yes) => setTimeout(yes, ms)), newId = () => b64(crypto.getRandomValues(new Uint8Array(16)));
+const many = (n, one, more) => n + " " + (n === 1 ? one : more);
+
+// a line to the relay, for one computer
+
+class Line {
+  constructor(keys, heard) { Object.assign(this, {keys, heard, asked: new Map(), wait: 1000, open: false, over: false}); this.dial(); }
+  nudge() { if (Date.now() - this.tried > 3000) this.dial(); }  // somebody waits for it: try now, but not all the time
+  dial() {
+    clearTimeout(this.again);
+    if (this.over || (this.ws && this.ws.readyState < 2)) return;
+    this.tried = Date.now();
+    const ws = this.ws = new WebSocket(RELAY + "/1/" + this.keys.room + "/phone", ["rehearse-1", this.keys.password]);
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () => { this.open = true; this.wait = 1000; this.last = Date.now(); this.heard("open"); };
+    ws.onclose = () => {
+      if (ws !== this.ws) return;
+      const was = this.open;
+      this.open = false;
+      for (const q of this.asked.values()) q.no(new Error("the connection was lost"));
+      this.asked.clear();
+      this.heard("closed", was);
+      if (!this.over) this.again = setTimeout(() => this.dial(), this.wait = Math.min(this.wait * 1.7, 30000));
+    };
+    ws.onmessage = (e) => { this.last = Date.now(); typeof e.data === "string" ? e.data === "pong" || this.heard(e.data) : this.read(new Uint8Array(e.data)); };
+    clearInterval(this.beat);
+    this.beat = setInterval(() => {
+      if (ws.readyState !== 1) return;
+      if (Date.now() - this.last > 70000) { ws.onclose(); ws.close(); return; }
+      ws.send("ping");
+    }, 25000);
+  }
+  async read(sealed) {
+    const said = await Sealed.open(this.keys.in, sealed);
+    if (!said) return;
+    const [head, body] = Sealed.unpack(said), q = this.asked.get(head.id);
+    if (!q) return;
+    const parts = q.parts[head.from] = q.parts[head.from] || [];
+    parts[head.part || 0] = body;
+    if ((head.parts || 1) > Object.keys(parts).length) return;
+    const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    parts.reduce((at, p) => (all.set(p, at), at + p.length), 0);
+    delete q.parts[head.from];
+    q.yes(head, new TextDecoder().decode(all));
+  }
+  async say(head, body, yes, no = () => {}) {
+    const id = head.id = head.id || newId();
+    this.asked.set(id, {yes, no, parts: {}});
+    const sealed = await Sealed.close(this.keys.out, Sealed.pack(head, body));
+    if (this.ws.readyState !== 1) { this.asked.delete(id); throw new Error("the connection was lost"); }
+    this.ws.send(sealed);
+    return id;
+  }
+  ask(head, body, ms = 60000) {  // one question to one rehearsal, and its answer
+    return new Promise((yes, no) => {
+      const done = (f) => (...a) => { clearTimeout(t); this.asked.delete(head.id); f(...a); };
+      const t = setTimeout(done(() => no(new Error("your computer didn’t answer"))), ms);
+      this.say(head, body && bytes(JSON.stringify(body)), done((h, text) => yes({head: h, text})), done(no)).catch(done(no));
+    });
+  }
+  async who() {  // which rehearsals are open there; each of them answers
+    const found = [];
+    const id = await this.say({ask: "who"}, null, (head, text) => found.push(Object.assign(JSON.parse(text), {line: head.from})));
+    for (let i = 0; i < 40 && !found.length; i++) await sleep(100);
+    await sleep(350);
+    this.asked.delete(id);
+    return found;
+  }
+  close() { this.over = true; clearTimeout(this.again); clearInterval(this.beat); this.ws.close(); }
+}
+
+// what the person sees
+
+// where a page can't show alerts: in Safari on an iPhone until it stands on the Home Screen, and inside another app
+const UA = navigator.userAgent, iPhone = /iPhone|iPad/.test(UA), homeScreen = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+const elsewhere = iPhone && !homeScreen ? "home" : /; wv\)|FBA[NV]|Instagram|Line\//.test(UA) ? "browser" : "";
+const computers = [];  // {name, keys, line, found, state}
+let shown = null, wanted = "";  // the rehearsal in the frame: {computer, line, folder, kept, frame}
+
+let written = "";
+const room = (html) => {
+  $("stage").hidden = true; $("room").hidden = false; document.body.className = ""; $("back").hidden = true; $("name").textContent = "Rehearse";
+  if (written !== html) $("room").innerHTML = written = html;  // what stays the same isn't touched, so that nothing jumps under a finger
+};
+
+function better(code) {  // the code isn't used up here, so that it still works in the better place
+  room("<h1>" + (elsewhere === "home" ? "First, onto your Home Screen" : "First, open your browser") + "</h1><p>" + (elsewhere === "home" ?
+    "An iPhone lets this page tell you that something waits only when it stands on your Home Screen. Press <strong>Share</strong>, then <strong>Add to Home Screen</strong>, and open Rehearse from there." :
+    "This page is open inside another app, where it can’t tell you that something waits. Open your browser, and go to <strong>" + esc(location.host + location.pathname) + "</strong>.") +
+    '</p><p>Then type this code there:</p><p class="same"><button data-copy="' + code.slice(0, 4) + "-" + code.slice(4) + '" title="Copy it">' + code.slice(0, 4) + "-" + code.slice(4) + "</button></p>" +
+    '<p><button class="link" data-here="' + code + '">Go on here, without alerts</button></p>');
+}
+
+function welcome(trouble) {
+  room((trouble ? '<div class="told bad"><p>' + trouble + "</p></div>" : "") +
+    "<h1>Approve from your phone</h1><p>Leave your desk while your AI works. Your phone tells you when something waits, shows you every change, and you decide there.</p>" +
+    (elsewhere === "home" ? '<div class="told"><p>On an iPhone, put this page on your Home Screen first: press <strong>Share</strong>, then <strong>Add to Home Screen</strong>, and open it from there. Only then may it alert you.</p></div>' : "") +
+    "<ol><li>On your computer, open Rehearse’s review page.</li><li>Press <strong>On your phone</strong>, at the top.</li><li>Point this phone’s camera at the picture that it shows, and open the page that the camera finds.</li></ol>" +
+    '<form id="typed"><label for="code">No camera? Type the code from your computer</label><p class="muted">It stands under that picture and has 8 letters and numbers. Each one is new and works once.</p>' +
+    '<div class="row"><input id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required><button class="go">Pair</button></div></form>' +
+    '<p class="muted">New to Rehearse? <a href="./">See what it does</a>.</p>');
+}
+
+const codeOf = (typed) => typed.trim().replace(/^.*#1\./, "").toUpperCase().replace(/O/g, "0").replace(/[IL]/g, "1").replace(/[^0-9A-Z]/g, "");  // letters that look like a digit are none
+document.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const code = codeOf($("code").value);
+  /^[0-9A-HJKMNP-TV-Z]{8}$/.test(code) ? pair(code) : trouble("The code from your computer has 8 letters and numbers. Look there once more.");
+});
+
+// both show it, and the person says on the computer whether it is the same. This page may be left or closed meanwhile
+const asking = (c) => room('<h1>Does your computer show this number?</h1><p class="same"><button data-copy="' + esc(c.number) + '" title="Copy it">' + esc(c.number) + "</button></p><p>If it does, press <strong>Yes, it’s my phone</strong> there. You can leave this page meanwhile.</p>" +
+  '<p><button class="link" data-forget="' + computers.indexOf(c) + '">Start again</button></p>');
+
+function home() {
+  const open = computers.find((c) => c.number);
+  if (open) return asking(open);
+  const parts = computers.map((c, i) => {
+    let h = '<section class="computer"><h2>' + esc(c.name) + "</h2>";
+    if (c.state === "forgotten") return h + '<p>This computer no longer knows this phone. Pair it again from the review page there, if you like.</p><button class="quiet" data-forget="' + i + '">Take it off the list</button></section>';
+    h += (c.found || []).map((f) => '<button class="card" data-open="' + i + " " + esc(f.line) + '"><strong>' + esc(f.folder) + '</strong><span class="n' + (f.waiting ? "" : " none") + '">' +
+      (f.waiting ? many(f.waiting, "change waits", "changes wait") + " for you" : "Nothing waits") + "</span></button>").join("");
+    if (!(c.found || []).length) h += c.state === "looking" ? '<p class="muted">Looking for it.</p>' :
+      "<p>Nothing is open there right now. When Rehearse runs on it, and the computer is awake, its changes appear here by themselves.</p>";
+    return h + '<div class="row">' + alertsButton(c, i) + '<button class="link" data-forget="' + i + '">Forget this computer</button></div></section>';
+  });
+  room("<h1>" + (computers.some((c) => (c.found || []).some((f) => f.waiting)) ? "Waiting for you" : "All quiet") + "</h1>" + parts.join(""));
+}
+
+const canAlert = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const alertsButton = (c, i) => c.alerts ? '<span class="muted">Alerts are on</span>' : !(c.found || []).length ? "" : canAlert() ? '<button class="go" data-alerts="' + i + '">Tell me when something waits</button>' :
+  '<p class="muted">' + (elsewhere === "home" ? "To be told when something waits, put this page on your Home Screen and pair it there." : "This browser has no alerts.") +
+    ' <a href="https://github.com/dennisgbay22-rgb/rehearse#alerts">Or use the free ntfy app</a>.</p>';
+
+async function alerts(c) {
+  if (await Notification.requestPermission() !== "granted") return trouble("This phone doesn’t let Rehearse show alerts. You can change that in your browser’s settings for this site.");
+  const reg = await navigator.serviceWorker.register("phone-worker.js", {scope: "./phone/" + c.keys.room + "/"});
+  await new Promise((yes) => { const w = reg.active || reg.waiting || reg.installing, look = () => w.state === "activated" && yes(); w.addEventListener("statechange", look); look(); });
+  const key = unb64(c.found[0].push), had = await reg.pushManager.getSubscription();
+  if (had) await had.unsubscribe();
+  const to = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: key});
+  const {head, text} = await c.line.ask({ask: "push", to: c.found[0].line}, to.toJSON(), 15000);
+  if (head.status !== 200) throw new Error(JSON.parse(text).error);
+  c.alerts = true;
+  await keep(c);
+}
+
+const keep = (c) => book.put({room: c.keys.room, name: c.name, keys: c.keys, alerts: !!c.alerts, added: c.added, number: c.number || ""});
+
+async function forget(c) {
+  if (c.found && c.found.length) await c.line.ask({ask: "leave", to: c.found[0].line}, null, 4000).catch(() => {});
+  c.line.close();
+  await book.drop(c.keys.room);
+  const reg = await (navigator.serviceWorker && navigator.serviceWorker.getRegistration("./phone/" + c.keys.room + "/"));
+  if (reg && reg.scope.includes(c.keys.room)) await reg.unregister();
+  computers.splice(computers.indexOf(c), 1);
+  computers.length ? home() : welcome();
+}
+
+function trouble(text) {
+  const p = document.createElement("div");
+  p.className = "told bad"; p.textContent = text;
+  $("room").querySelectorAll(".told.bad").forEach((x) => x.remove());
+  $("room").prepend(p);
+}
+
+// the review page itself, in a frame that can only ask for what the computer allows a phone
+
+async function newest(version) {
+  const has = async (v) => (await fetch("phone/" + v + ".html", {method: "HEAD"}).catch(() => ({}))).ok;
+  if (/^[\w.]+$/.test(version) && await has(version)) return version;
+  return (await (await fetch("phone/versions.json")).json()).at(-1);
+}
+
+async function show(c, f) {
+  const frame = document.createElement("iframe");
+  frame.title = "The changes in " + f.folder;
+  frame.sandbox = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
+  shown = {c, line: f.line, folder: f.folder, session: f.session, kept: new Map(), frame};
+  frame.src = "phone/" + await newest(f.version) + ".html";
+  $("stage").querySelectorAll("iframe").forEach((x) => x.remove());
+  $("stage").append(frame);
+  $("room").hidden = true; $("stage").hidden = false; $("lost").hidden = true; $("back").hidden = false;
+  document.body.className = "open";
+  $("name").textContent = f.folder + ", " + c.name;
+}
+
+function lost(text) { $("lost").textContent = text || ""; $("lost").hidden = !text; }
+
+async function answer(s, {id, path, body}) {
+  const say = (status, text) => s.frame.contentWindow && s.frame.contentWindow.postMessage({id, status, text}, "*");
+  try {
+    const had = body ? null : s.kept.get(path);
+    const {head, text} = await s.c.line.ask({ask: body ? "POST" : "GET", to: s.line, path, have: had && had.mark}, body);
+    if (head.same) return say(200, had.text.replace(/"now": [0-9.]+/, '"now": ' + head.now));
+    if (!body && head.status === 200) s.kept.set(path, {mark: head.mark, text});
+    if (s === shown) lost();
+    say(head.status, text);
+  } catch (e) {
+    say(0, JSON.stringify({error: e.message}));
+    if (s === shown) { lost("Your computer can’t be reached right now. Nothing is lost: it all waits there."); s.c.line.nudge(); }
+  }
+}
+addEventListener("message", (e) => {
+  if (shown && e.source === shown.frame.contentWindow && e.data && typeof e.data.path === "string") answer(shown, e.data);
+});
+
+// one paired computer
+
+async function look(c) {
+  if (c.looking) { c.more = true; return; }
+  c.looking = true;
+  try {
+    const found = await c.line.who().catch(() => []);
+    if (c.state === "forgotten") return;  // that came while we were asking
+    c.found = found;
+    c.state = "";
+    if (c.number) { c.number = ""; await keep(c); }  // the relay knows this pair, so the computer has said yes
+    if (c.found.length) { const name = c.found[0].computer; if (name && name !== c.name) { c.name = name; keep(c); } }
+    if (shown && shown.c === c) {
+      const f = c.found.find((x) => x.line === shown.line) || c.found.find((x) => x.session === shown.session);
+      if (f) { shown.line = f.line; lost(); } else lost("Rehearse isn’t open there right now. Nothing is lost: it all waits on your computer.");
+      return;
+    }
+    if (shown) return;
+    const all = computers.flatMap((x) => (x.found || []).map((f) => [x, f])), mine = c.found.filter((f) => f.waiting);
+    if (wanted === c.keys.room && c.found.length) { wanted = ""; if (mine.length === 1 || c.found.length === 1) return show(c, mine[0] || c.found[0]); }
+    if (!c.alerts && canAlert()) return home();  // first things first: without alerts, nobody knows when to look
+    all.length === 1 && !computers.some((x) => x.state === "looking") ? show(...all[0]) : home();
+  } finally {
+    c.looking = false;
+    if (c.more) { c.more = false; look(c); }
+  }
+}
+
+function join(kept) {
+  const c = Object.assign({state: "looking"}, kept);
+  c.line = new Line(c.keys, (what) => {
+    if (what === "open" || what === "here" || what === "gone") look(c);
+    else if (what === "forgotten") { c.state = "forgotten"; c.found = []; c.line.close(); if (shown && shown.c === c) shown = null; if (!shown) home(); }
+    else if (what === "closed" && c.state === "looking" && !shown && !c.number) { c.state = ""; home(); }
+  });
+  computers.push(c);
+  return c;
+}
+
+// pairing
+
+const phoneName = () => {
+  const ua = UA, on = /iPhone/.test(ua) ? "an iPhone" : /iPad/.test(ua) ? "an iPad" : /Android/.test(ua) ? "Android" : "a computer";
+  return (/SamsungBrowser/.test(ua) ? "Samsung Internet" : /EdgA?\/|EdgiOS/.test(ua) ? "Edge" : /Firefox|FxiOS/.test(ua) ? "Firefox" : /CriOS|Chrome/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "A browser") + " on " + on;
+};
+
+async function pair(code) {
+  room("<h1>One moment</h1><p>Looking for your computer.</p>");
+  const keys = await Sealed.keys(await Sealed.fromCode(code)), me = await Sealed.mine(), id = newId();
+  let line, begun = false, ended = false, c = null;
+  const fail = (text) => { if (ended) return; ended = true; line.close(); welcome(text); };
+  const start = async () => {
+    if (begun || ended) return;
+    begun = true;
+    try {
+      let salt = null;
+      await line.say({ask: "pair", id, name: phoneName(), commit: b64(await Sealed.hash(me.public))}, null, async (head) => {
+        if (head.salt && !salt) {
+          salt = unb64(head.salt);
+          const secret = await Sealed.agreed(me, unb64(head.key), salt), kept = {name: "Your computer", keys: await Sealed.keys(secret), added: Date.now(), number: await Sealed.number(secret, salt)};
+          line.ws.send(await Sealed.close(keys.out, Sealed.pack({ask: "key", id, key: b64(me.public)})));
+          await keep(kept);  // from here on nothing depends on this page staying open: once the computer says yes, it can be found under the new key
+          c = join(kept);
+          asking(c);
+        } else if (head.paired === false) {
+          if (c) { c.line.close(); computers.splice(computers.indexOf(c), 1); await book.drop(c.keys.room); }
+          fail("Your computer said no. Try again with a new code.");
+        } else if (head.paired && c) {
+          ended = true;
+          line.close();
+          c.line.wait = 1000;
+          c.line.dial();
+        }
+      });
+      setTimeout(() => { if (!salt) fail("That code was used already, or its time is up. Show a new one on your computer."); }, 12000);
+    } catch (e) { fail("That didn’t work: " + esc(e.message) + "."); }
+  };
+  let tries = 0;
+  line = new Line(keys, (what) => {
+    if (what === "open") start();
+    else if (c && what !== "here") line.over = true;  // the rest goes the other way
+    else if (what === "forgotten") setTimeout(() => fail("That code was used already, or its time is up. Show a new one on your computer."), 800);
+    else if (what === "closed" && !begun && ++tries > 2) fail("Your computer isn’t showing that code any more. Show a new one there.");
+    else if (what === "closed" && begun && !ended) setTimeout(() => fail("The connection was lost on the way. Try again with a new code."), 800);
+  });
+}
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("button");
+  if (!t) return;
+  const d = t.dataset;
+  if (t.id === "back") { $("stage").querySelectorAll("iframe").forEach((x) => x.remove()); shown = null; home(); computers.forEach(look); return; }
+  if (d.open) { const [i, line] = d.open.split(" "), c = computers[+i]; show(c, c.found.find((f) => f.line === line)); return; }
+  if (d.here) { pair(d.here); return; }
+  if (d.copy) { navigator.clipboard.writeText(d.copy).then(() => { t.textContent = "Copied"; setTimeout(() => { t.textContent = d.copy; }, 1200); }, () => {}); return; }
+  if (d.forget) { t.disabled = true; forget(computers[+d.forget]); return; }
+  if (d.alerts) {
+    const c = computers[+d.alerts];
+    t.disabled = true;
+    alerts(c).then(() => home(), (x) => { t.disabled = false; trouble("Alerts couldn’t be switched on: " + x.message + "."); });
+  }
+});
+document.addEventListener("visibilitychange", () => {  // a phone puts pages to sleep, and their connections with them
+  if (document.visibilityState === "visible") for (const c of computers) { c.line.wait = 1000; c.line.open ? look(c) : c.line.nudge(); }
+});
+addEventListener("online", () => computers.forEach((c) => c.line.nudge()));
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => {
+  const c = e.data && computers.find((x) => x.keys.room === e.data.open);
+  if (c && !(shown && shown.c === c)) { shown = null; wanted = c.keys.room; look(c); }
+});
+
+(async () => {
+  if (top !== self) return;  // not inside another site
+  const [, kind, what] = location.hash.match(/^#(?:(1)\.([0-9A-Z]{8})|(open)\.([\w-]{22}))$/)?.filter(Boolean) || [];
+  if (kind) history.replaceState(null, "", location.pathname);  // the code isn't left lying about in the address
+  let kept;
+  try { kept = await book.all(); } catch { return welcome("This browser keeps nothing, which it has to for this. Is it a private window?"); }
+  if (kind === "open") wanted = what;
+  if (kind === "1") return elsewhere ? better(what) : pair(what);
+  if (!kept.length) return welcome();
+  kept = kept.filter((x) => !x.number || Date.now() - x.added < 3600000 || void book.drop(x.room));  // nobody said yes for an hour
+  if (!kept.length) return welcome();
+  kept.sort((a, b) => a.added - b.added).forEach(join);
+  home();
+})();

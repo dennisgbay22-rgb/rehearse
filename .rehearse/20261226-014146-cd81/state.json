@@ -51,7 +51,7 @@
    "n": 2,
    "kind": "web",
    "title": "POST http://127.0.0.1:8765/refunds",
-   "status": "applying",
+   "status": "applied",
    "payload": {
     "method": "POST",
     "url": "http://127.0.0.1:8765/refunds",
@@ -65,11 +65,20 @@
     "when": null
    },
    "token": "rh-rml7gzwd",
-   "result": null,
+   "result": {
+    "id": "re_7001",
+    "amount": 4000,
+    "currency": "usd",
+    "ticket": 101,
+    "status": "succeeded"
+   },
    "error": null,
    "created": 1798249306.161214,
    "updated": 1798249306.161214,
-   "conflict": null
+   "conflict": null,
+   "http_status": 201,
+   "reference": null,
+   "applied_at": 1798249873.896868
   },
   "u3": {
    "id": "u3",
@@ -244,5 +253,5 @@
  "run": "51878998692.1.demo",
  "requests": [],
  "sealed": "0801d9e238808e84ae3532475a16ea54",
- "round": 1798249872.8901975
+ "round": 1798249873.8969302
 }

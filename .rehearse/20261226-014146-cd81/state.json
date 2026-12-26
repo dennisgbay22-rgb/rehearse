@@ -211,7 +211,7 @@
    "n": 6,
    "kind": "email",
    "title": "Email to manager@example.com: Large refund needs a look",
-   "status": "staged",
+   "status": "skipped",
    "payload": {
     "to": [
      "manager@example.com"
@@ -224,9 +224,17 @@
    },
    "token": "rh-vpgioqvl",
    "result": null,
-   "error": null,
+   "error": "Skipped: its condition (rh-rml7gzwd.amount > 10000) did not hold. rh-rml7gzwd.amount was 4000",
    "created": 1798249306.177518,
-   "updated": 1798249306.177518
+   "updated": 1798249306.177518,
+   "conflict": null,
+   "condition": {
+    "when": "rh-rml7gzwd.amount > 10000",
+    "values": {
+     "rh-rml7gzwd.amount": 4000
+    },
+    "held": false
+   }
   }
  },
  "tokens": {
@@ -276,5 +284,5 @@
  "run": "51878998692.1.demo",
  "requests": [],
  "sealed": "0801d9e238808e84ae3532475a16ea54",
- "round": 1798249875.7475357
+ "round": 1798249876.7403297
 }

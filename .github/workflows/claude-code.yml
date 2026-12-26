@@ -20,8 +20,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15-intel]
-    runs-on: ${{ matrix.os }}
+        os: [ubuntu-latest, windows-latest, macOS]
+    # One kind of Mac and then the other, whichever GitHub has free: macos.yml says why.
+    runs-on: ${{ matrix.os != 'macOS' && matrix.os || (contains(fromJSON('["1", "3", "5", "7", "9"]'), github.run_attempt) && 'macos-latest' || 'macos-15-intel') }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5

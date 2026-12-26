@@ -1,7 +1,8 @@
 # macOS has its own workflow: GitHub is often short of macOS runners, and a job waiting for one
-# shouldn't hold back the main test results. A push asks for a Mac with an Intel chip, which GitHub usually has.
-# It hardly ever has one with Apple silicon free, and gives up on such a job after a while, which looks like a
-# mistake. So those are only asked for when somebody starts this by hand.
+# shouldn't hold back the main test results. At some hours only Macs with Apple silicon are free, at others only
+# those with an Intel chip, and GitHub gives up on a job that waits too long. So a push asks for one with Apple
+# silicon, and each time it has to ask again (retry-unstarted.yml), it asks for the other kind. Started by hand,
+# it asks for all three.
 name: tests on macOS
 on:
   push:
@@ -20,8 +21,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["macos-15-intel", "macos-15", "macos-26"]' || '["macos-15-intel"]') }}
-    runs-on: ${{ matrix.os }}
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["macos-15-intel", "macos-15", "macos-26"]' || '["macOS"]') }}
+    runs-on: ${{ matrix.os != 'macOS' && matrix.os || (contains(fromJSON('["1", "3", "5", "7", "9"]'), github.run_attempt) && 'macos-latest' || 'macos-15-intel') }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5

@@ -765,8 +765,8 @@ along there, so never post keys or customers' data.
 ## Tests
 
 **Rehearse runs on Linux, macOS and Windows.** It's tested on every push: on Linux with Python 3.9 to 3.14 and on Windows with Python 3.9 and
-3.13, each from the source and again from the installed package. A Mac with an Intel chip runs the same with Python 3.13. GitHub hardly
-ever has a free Mac with Apple silicon, so those are tested less often.
+3.13, each from the source and again from the installed package. A Mac runs the same with Python 3.13: one
+with Apple silicon or one with an Intel chip, whichever GitHub has free.
 
 Also on every push: the review page in Chrome's, Firefox's and Safari's engines, real encrypted web services, every test inside folders
 named like "Dennis Brown ü 名前 (José)", and a fresh install with the command above, used the way an agent app uses it, demo included. And

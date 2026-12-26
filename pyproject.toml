@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rehearse"
-version = "0.3.11"
+version = "0.3.13"
 description = "A dress rehearsal for everything your AI agent does: review one changeset, then it happens for real, exactly once."
 readme = "README.md"
 requires-python = ">=3.9"

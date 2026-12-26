@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rehearse, a plugin for Codex: approve everything Codex does before it’s real</title>
+<meta name="description" content="A plugin for Codex. Codex finishes the whole job, and every change it makes (files, database, web requests, email) waits on one page until you say yes. Free for personal use.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://dennisgbay22-rgb.github.io/rehearse/openai.html">
+<meta property="og:title" content="Let your AI finish the whole job. Then decide if it happened.">
+<meta property="og:description" content="A plugin for Codex. Files, database, web requests, email: every change waits on one page until you say yes.">
+<meta property="og:image" content="https://dennisgbay22-rgb.github.io/rehearse/assets/codex-social.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="robots" content="max-image-preview:large">
+<meta name="theme-color" content="#111C18">
+<link rel="canonical" href="https://dennisgbay22-rgb.github.io/rehearse/openai.html">
+<link rel="icon" type="image/svg+xml" href="assets/mark-on-light.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="preload" as="font" type="font/woff2" href="assets/fonts/schibsted-grotesk.woff2" crossorigin>
+<link rel="stylesheet" href="assets/plugin.css">
+<link rel="preload" as="image" href="assets/codex.jpg">
+</head>
+<body>
+<header class="first dark">
+  <nav class="in" aria-label="Main">
+    <a class="brand" href="./"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><mask id="cut"><rect width="64" height="64" fill="#fff"/><rect x="19" y="19" width="42" height="42" rx="12" fill="#000"/></mask></defs><rect x="5" y="5" width="36" height="36" rx="9" fill="none" stroke="#E3A23B" stroke-width="5" stroke-dasharray="8.2 5.6" stroke-linecap="round" mask="url(#cut)"/><rect x="23" y="23" width="36" height="36" rx="9" fill="#2FAE6E"/></svg> Rehearse</a>
+    <div class="links"><a href="./#features">Features</a><a href="plugins.html">Plugins</a><a href="demo.html">Live demo</a><a href="ai-made-up-the-reason.html">The story</a><a href="#plans">Pricing</a><a href="https://github.com/dennisgbay22-rgb/rehearse">Source</a></div>
+    <details><summary>Menu</summary><div class="links"><a href="./#features">Features</a><a href="plugins.html">Plugins</a><a href="demo.html">Live demo</a><a href="ai-made-up-the-reason.html">The story</a><a href="#plans">Pricing</a><a href="https://github.com/dennisgbay22-rgb/rehearse">Source</a></div></details>
+  </nav>
+  <div class="in top">
+    <div>
+      <h1><span>Let your AI finish the whole job.</span> <span>Then decide if it happened.</span></h1>
+      <p class="lead">Rehearse is a plugin for Codex. Codex works through everything you ask, and every change it makes waits on one page until you say yes.</p>
+      <div class="ctas"><a class="btn go" href="#install">Add it to Codex</a><a class="btn line" href="#plans">See the plans</a></div>
+      <p class="works">Free for personal use. All it needs is Codex and Python.</p>
+    </div>
+    <figure>
+      <div class="reel">
+        <video id="film" muted playsinline preload="none" poster="assets/codex.jpg" width="1400" height="1120" aria-label="A film of 32 seconds. A job for Codex, typed in Codex: rehearse task, three mugs should cost 10% less, fix it, test it, correct today’s orders, and tell the customers. Codex does all of it. A page opens with five changes: two files, the database and two emails. Nothing is real yet. One line of code is repaired, and the tests pass. A tick says that they must pass first. They run once more, and then all five changes happen and show green lights."><source src="assets/codex.mp4" type="video/mp4"></video>
+        <button type="button" id="pause" hidden></button>
+      </div>
+      <figcaption>Every step is one that Codex really took, and the page is the real one. Only the waits are shorter, and the shop is made up.</figcaption>
+    </figure>
+  </div>
+</header>
+
+<main>
+<section>
+  <div class="in">
+    <div class="head">
+      <h2>Read it all before any of it happens</h2>
+      <p class="lead">A file line by line, the database statement by statement, an email word for word. While you read, nothing has happened yet.</p>
+    </div>
+    <div class="window"><img src="assets/codex-page.webp" width="1600" height="1093" loading="lazy" alt="Rehearse’s review page: Codex wants to make 5 changes. The change to src/price.js is open and shows the one line that is different: quantity greater than 3 is now quantity of 3 or more."></div>
+    <div class="three">
+      <div><h3>Leave out what you don’t want</h3><p>Untick a change and it stays out. Whatever depends on it stays out too.</p></div>
+      <div><h3>Say yes once</h3><p>What you ticked happens in the right order, and each thing happens exactly once.</p></div>
+      <div><h3>No surprises in between</h3><p>First Rehearse checks that everything Codex worked from is still the same. If something has changed, it stops and shows you.</p></div>
+    </div>
+  </div>
+</section>
+
+<div class="safe dark">
+  <div class="in">
+    <div class="head">
+      <h2>Codex can’t say yes for you</h2>
+      <p class="lead">A rehearsal is only worth something if the actor can’t walk off the stage. So the plugin closes the doors.</p>
+    </div>
+    <ul class="points">
+      <li><h3>It has no other way to change things</h3><p>From the start of a rehearsal, the Codex app itself refuses what its AI wants to do with its own tools, except to look something up. Before every step it asks <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/plugins/guard.py">Rehearse’s lock</a>, one small file that you can read.</p></li>
+      <li><h3>It never learns where the page is</h3><p>The address goes straight to your browser, and it works once. Rehearse puts it in no answer to Codex, in no file and in no log.</p></li>
+      <li><h3>Only you can end it</h3><p>The lock stays on, message after message, until you type <code>$rehearse:end</code> or press the button on the review page.</p></li>
+      <li><h3>No lock, no job</h3><p>If Codex doesn’t ask the lock, because its hooks are switched off, Rehearse does nothing at all and says why.</p></li>
+      <li><h3>Keys stay out of sight</h3><p>Codex writes <code>${secret:STRIPE_KEY}</code> and never sees the key. Rehearse fills it in only for the service it belongs to.</p></li>
+      <li><h3>We try to break it ourselves</h3><p>Our tests start the real Codex, set to approve everything by itself, with a stand-in AI that tries to get around Rehearse. <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/tests/test_other_apps.py">Read them</a>.</p></li>
+    </ul>
+    <div class="setup" id="install">
+      <div><h3>Two lines, and it’s there</h3><p class="note">Type them in a terminal. Installing it changes nothing about how Codex works: Rehearse does something only when you ask for a rehearsal.</p><p class="note">The next time you open Codex, it says that 2 hooks need review. Choose “Trust all and continue”: they are Rehearse’s lock, and without them it does nothing. After that, Codex asks only before it reads something from the web, and before it asks for your approval in the middle of a job.</p><p class="note">It needs Codex 0.180 or newer, and Python 3.9 or newer as the command <code>python3</code>. To run programs and tests on Linux, it also needs <a href="https://github.com/dennisgbay22-rgb/rehearse#programs-and-tests">Bubblewrap</a>. A Mac has what it takes. On Windows, they run in WSL 2.</p></div>
+      <ul class="cmd">
+        <li><span>Add it</span><code>codex plugin marketplace add dennisgbay22-rgb/rehearse-for-codex</code><button type="button">Copy</button><code>codex plugin add rehearse@rehearse</code><button type="button">Copy</button></li>
+        <li><span>Give it a job, in your own words</span><code>$rehearse:task Rename notes.txt to ideas.txt, and correct every file that mentions the old name</code><button type="button">Copy</button></li>
+        <li><span>Open the page again</span><code>$rehearse:review</code><button type="button">Copy</button></li>
+        <li><span>End the rehearsal: Codex has its own tools again</span><code>$rehearse:end</code><button type="button">Copy</button></li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<section>
+  <div class="in">
+    <div class="head">
+      <h2>What waits for you, and what doesn’t</h2>
+      <p class="lead">Codex has to look around to do a good job, so reading is real. Everything that would change something waits.</p>
+    </div>
+    <table class="waits">
+      <thead><tr><th scope="col"></th><th scope="col">Real at once</th><th scope="col">Waits for your yes</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Files in your project</th><td data-in="Real at once">Reading</td><td data-in="Waits for your yes">Every new, changed, copied, moved or deleted file</td></tr>
+        <tr><th scope="row">Web and APIs, such as Stripe</th><td data-in="Real at once">Reading, after Codex’s usual question</td><td data-in="Waits for your yes">Every request that changes something</td></tr>
+        <tr><th scope="row">Email</th><td data-in="Real at once">Nothing</td><td data-in="Waits for your yes">Every email</td></tr>
+        <tr><th scope="row">Your database</th><td data-in="Real at once">Reading</td><td data-in="Waits for your yes">Every change, all together or not at all</td></tr>
+        <tr><th scope="row">Programs and tests</th><td data-in="Real at once">They run at once, but in a copy</td><td data-in="Waits for your yes">Every file that they change</td></tr>
+        <tr><th scope="row">Other tools you connect</th><td data-in="Real at once">Those that only read</td><td data-in="Waits for your yes">Everything else they would do</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="flush">
+  <div class="in">
+    <div class="head">
+      <h2>It tests its own work before you see it</h2>
+      <p class="lead">Codex runs your tests in a copy of the project that has its changes in it, and goes on until they pass. Whatever a program changes there waits on the same page as everything else. And if you’d rather not have programs run at all, switch them off.</p>
+    </div>
+    <div class="window whole"><img src="assets/claude-tests.webp" width="1600" height="950" loading="lazy" alt="The part of the review page about programs. npm test passed in 0.7 seconds, with 3 tests. A box beside it says Must pass first, and it is ticked. The button says: Test, then apply 5 changes."></div>
+    <div class="three">
+      <div><h3>Behind a wall</h3><p>A program there has no internet and none of your keys, and it can’t change anything outside its copy. Linux or macOS builds that wall. Without it, nothing runs.</p></div>
+      <div><h3>Must pass first</h3><p>Tick one box, and the tests run again when you say yes, on exactly the changes that you ticked. If one fails, nothing happens, and Codex hears why. With Pro and up.</p></div>
+      <div><h3>Only the websites you name</h3><p>If your tests have to download something, name the site, such as <code>registry.npmjs.org</code>. They reach that one, and no other. With Pro and up.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="phone" class="flush">
+  <div class="in beside">
+    <div class="reel">
+      <video muted playsinline preload="none" poster="assets/phone.jpg" width="1400" height="1120" aria-label="A film of 38 seconds. Leave your desk, your AI still asks first. A phone’s camera reads a code on the review page, and the phone and the computer show the same number. The AI goes on working by itself. The phone rings: 2 changes are waiting for your approval. One is the repair of invoice.py. The other is an email that tells Alan that his shipping charge has been refunded, though nobody refunded him. The email is unticked, the rest is approved, and on the computer the repair is done. Walk away. Nothing happens without you."><source src="assets/phone.mp4" type="video/mp4"></video>
+      <button type="button" hidden></button>
+    </div>
+    <div>
+      <h2>Leave your desk.<br>Your AI still asks first.</h2>
+      <p class="lead">When something waits for you, your phone rings. Read it wherever you are, untick what shouldn’t happen, and approve the rest. It happens on your computer.</p>
+      <p>You pair your phone once: its camera reads a code on the review page, and both show the same number. After that, just leave Codex open and go. Nobody on the way can read along, or say yes for you.</p>
+      <p>With Pro and up. With Team, more than one phone can ring, and the first answer counts.</p>
+    </div>
+  </div>
+</section>
+
+<section id="plans" class="flush">
+  <div class="in">
+    <div class="head">
+      <h2>Free for you. A plan for your company.</h2>
+      <p class="lead">One plan covers all of Rehearse: this plugin, your other AI apps and GitHub, with the same key. Start with a 7-day free trial, or subscribe right away.</p>
+    </div>
+    <div class="plans">
+      <div class="plan">
+        <h3>Free</h3>
+        <p class="who">Personal and noncommercial use</p>
+        <div class="price">$0</div>
+        <ul>
+          <li>Unlimited rehearsals, with the review page</li>
+          <li>Files, web requests, email and SQLite</li>
+          <li>Your other tools held back too, if they run as MCP servers</li>
+          <li>“What if”: see what happens when a request comes back with another answer</li>
+          <li>Programs and tests, 5 runs a day. The page shows how many are left</li>
+        </ul>
+        <a class="btn line" href="#install">Add it to Codex</a>
+      </div>
+      <div class="plan">
+        <h3>Pro</h3>
+        <p class="who">Up to 5 people</p>
+        <div class="price">$69 <small>a month</small></div>
+        <ul>
+          <li>Rehearse for your business</li>
+          <li>Approve from your phone, which rings when something waits</li>
+          <li>Postgres, your own server or a hosted one</li>
+          <li>Rules: small refunds go ahead, large ones wait, dropped tables are blocked</li>
+          <li>One budget for all your agents, such as 20 emails a day</li>
+          <li>Programs and tests without a limit, and nothing happens unless the tests pass</li>
+          <li>GitHub on private repositories</li>
+        </ul>
+        <div class="pair"><a class="btn go" href="https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4?theme=dark">Start a free trial</a>
+        <a class="btn line" href="https://buy.polar.sh/polar_cl_lDZEvvUvdjJVRA8fMeI5EhZWPk4hhvrdKu9Mj27qdwo?theme=dark">Begin your subscription</a></div>
+      </div>
+      <div class="plan pick">
+        <h3>Team</h3>
+        <p class="who">Your whole company, any number of people</p>
+        <div class="price">$399 <small>a month</small></div>
+        <ul>
+          <li>Everything in Pro</li>
+          <li>More than one phone: all of them ring, and the first answer counts</li>
+          <li>Undo: put files back, and take back what other services let you take back</li>
+          <li>Time to change your mind: an email or a refund waits 10 minutes after your yes, or as long as you set, and you can still stop it</li>
+          <li>A second opinion from an AI of your own, which only advises</li>
+          <li>Alerts in Slack, Microsoft Teams or any webhook</li>
+          <li>Approval rules with your GitHub teams</li>
+          <li>Priority support</li>
+        </ul>
+        <div class="pair"><a class="btn go" href="https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj?theme=dark">Start a free trial</a>
+        <a class="btn line" href="https://buy.polar.sh/polar_cl_h4IP1JD8yZYpdKqas4Z2XgQImoO3eCdqlRsfc37Nzdk?theme=dark">Begin your subscription</a></div>
+      </div>
+      <div class="plan">
+        <h3>Enterprise</h3>
+        <p class="who">Your whole company, inside your own network</p>
+        <div class="price"><sup>From</sup>$1,500 <small>a month</small></div>
+        <ul>
+          <li>Everything in Team</li>
+          <li>Rehearse on your own servers, with sign-in through your identity provider, on the phone too</li>
+          <li>Every yes, and who said it, in an audit trail for your SIEM</li>
+          <li>Licences that work offline</li>
+          <li><a href="./#enterprise">All that Enterprise adds</a></li>
+        </ul>
+        <div class="pair"><a class="btn go" href="https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE?theme=dark">Start a free trial</a>
+        <a class="btn line" href="https://buy.polar.sh/polar_cl_fjyl1Q0IdKOLl9i30uqKPiOAXHNUTpJz5Z2SZ1yHe2I?theme=dark">Begin your subscription</a></div>
+      </div>
+    </div>
+    <div class="fine">
+      <p>With a plan you get a key. Type <code>$rehearse:settings</code>, and enter it on the page that opens, under Licence key. It counts at once.</p>
+      <p>Prices in US dollars. A free trial needs a card. It costs nothing if you cancel within 7 days, and otherwise the plan’s price is charged when they end. Without a trial, the first month is charged at once. Either way, the plan goes on month by month until you cancel, which you can do any time in the customer portal.</p>
+      <p>Every paid plan comes with the <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/COMMERCIAL.md">commercial licence</a>, which lets you use Rehearse for your business. On Pro, the 5 people are everyone whose agent runs through Rehearse and everyone who approves changes. Someone who only looks doesn’t count.</p>
+    </div>
+  </div>
+</section>
+
+<section id="privacy" class="flush">
+  <div class="in">
+    <div class="head">
+      <h2>What it runs, keeps and sends</h2>
+      <p class="lead">We collect nothing. No names, no content, no statistics.</p>
+    </div>
+    <div class="three" style="margin-top:0">
+      <div><h3>Runs</h3><p>A small Python program on your computer, which Codex starts with each session, and the lock, which Codex asks before each step. Until you ask for a rehearsal, it only says which tools there are. Then it shows you the review page, at an address that only your own computer can reach, and opens it in your browser. The programs and tests that Codex asks for run in a copy of the project, which is deleted when the session ends.</p></div>
+      <div><h3>Keeps</h3><p>The changes that are waiting and a record of what was decided, in the folder <code>.rehearse</code> in your home folder. It stays there until you delete it, and you can do that whenever nothing is waiting.</p></div>
+      <div><h3>Sends</h3><p>Only what your job needs: what Codex reads from the web, and the web requests and emails that you approve. If you enter a licence key, it goes to <a href="https://polar.sh">Polar</a>, where the plans are sold, to be checked at most once a day. If you enter an address for alerts, it gets the titles of the changes that wait, and the names of the folder and the computer. If you pair a phone, what it shows goes there through our relay at <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare</a>, sealed so that only your two devices can read it. The relay keeps no message and writes no log. Alerts come through the service that your phone’s browser uses for all alerts, and it can’t read them either.</p></div>
+    </div>
+    <p class="policy">This is the privacy policy of Rehearse’s plugin for Codex, of 26 December 2026. Questions about it: <a href="mailto:dennisgbay22@gmail.com">dennisgbay22@gmail.com</a>. What Codex itself sends to OpenAI is in <a href="https://openai.com/policies/privacy-policy/">OpenAI’s privacy policy</a>.</p>
+  </div>
+</section>
+
+<section class="flush">
+  <div class="in asked">
+    <div><h2>Good to know</h2><p class="ask">Something else? <a href="https://github.com/dennisgbay22-rgb/rehearse/discussions">Ask us</a>.</p></div>
+    <div>
+      <details class="q"><summary>What if I close Codex before I decide?</summary><p>Nothing is lost. The changes are kept, and <code>$rehearse:review</code> in the same folder opens them again.</p></details>
+      <details class="q"><summary>Can it hold back my other tools too?</summary><p>Yes, tools that run on your computer as MCP servers. Name them in a file and enter that file in the plugin’s settings. What they would change then waits on the same page.</p></details>
+      <details class="q"><summary>Can Codex run programs or tests in a rehearsal?</summary><p>Yes, in a copy of the project that has its changes in it. The free plan has 5 runs a day. The review page shows how many are left, and when they’re used up, only programs wait until midnight. With Pro and up there’s no limit. The copy has no internet and no services beside it, so tests that need a database server or Docker don’t pass there. On Windows it works in WSL 2.</p></details>
+      <details class="q"><summary>Which Codex does it work in?</summary><p>It’s tested in the one for the terminal, Codex CLI. OpenAI’s desktop app takes plugins too, but Rehearse hasn’t been tried there yet.</p></details>
+      <details class="q"><summary>Why isn’t it in OpenAI’s plugin directory?</summary><p>OpenAI takes no plugins there that use hooks, and Rehearse’s lock is one. You add it with two commands instead, straight from GitHub.</p></details>
+      <details class="q"><summary>Is it made by OpenAI?</summary><p>No. Rehearse is made by Dennis Norman Brown. OpenAI makes Codex, and has no part in Rehearse.</p></details>
+    </div>
+  </div>
+</section>
+</main>
+
+<div class="end dark">
+  <div class="back" aria-hidden="true"></div>
+  <div class="in">
+    <h2>Give Codex a job you’d normally watch</h2>
+    <p class="lead">Then look at one page, and say yes to the parts you like.</p>
+    <div class="ctas"><a class="btn go" href="#install">Add it to Codex</a><a class="btn line" href="demo.html">Try it here first</a></div>
+    <footer>
+      <p>Rehearse is made by Dennis Norman Brown. <a href="https://github.com/dennisgbay22-rgb/rehearse">Source on GitHub</a>, licensed under the PolyForm Noncommercial License 1.0.0, with a <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/COMMERCIAL.md">commercial licence</a> for paid plans. Questions, licences and security reports: <a href="mailto:dennisgbay22@gmail.com">dennisgbay22@gmail.com</a>. Codex, ChatGPT and OpenAI are trademarks of OpenAI, which has no part in Rehearse.</p>
+      <div class="links"><a href="./">Home</a><a href="plugins.html">Plugins</a><a href="demo.html">Live demo</a><a href="#plans">Pricing</a><a href="https://github.com/dennisgbay22-rgb/rehearse/discussions">Ask a question</a></div>
+    </footer>
+  </div>
+</div>
+<script src="assets/plugin.js"></script>
+</body>
+</html>

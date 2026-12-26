@@ -7,35 +7,43 @@
 
 **Let AI agents do the work. Approve it before it's real.**
 
-<a href="https://dennisgbay22-rgb.github.io/rehearse/"><img src="docs/assets/button-website.png" alt="Visit the website" height="44"></a>
-<a href="https://dennisgbay22-rgb.github.io/rehearse/demo.html"><img src="docs/assets/button-demo.png" alt="Try the live demo" height="44" hspace="8"></a>
-<a href="https://github.com/dennisgbay22-rgb/rehearse/discussions"><img src="docs/assets/button-ask.png" alt="Ask a question" height="44"></a>
+<a href="https://dennisgbay22-rgb.github.io/rehearse/"><img src="docs/assets/card-website.png" alt="Visit the website" width="32%"></a>
+<a href="https://dennisgbay22-rgb.github.io/rehearse/demo.html"><img src="docs/assets/card-demo.png" alt="Try the live demo" width="32%"></a>
+<a href="https://github.com/dennisgbay22-rgb/rehearse/discussions"><img src="docs/assets/card-ask.png" alt="Ask us a question" width="32%"></a>
 
-[![tests](https://github.com/dennisgbay22-rgb/rehearse/actions/workflows/test.yml/badge.svg)](https://github.com/dennisgbay22-rgb/rehearse/actions/workflows/test.yml)
-[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-2C5A8F)](#try-it-in-two-minutes)
-[![Linux, macOS and Windows](https://img.shields.io/badge/runs%20on-Linux%20%7C%20macOS%20%7C%20Windows-137347)](#tests)
-[![No dependencies](https://img.shields.io/badge/dependencies-none-2C5A8F)](pyproject.toml#L22)<br>
-[![MCP server](https://img.shields.io/badge/MCP-server-137347)](#use-it-with-your-agent)
-[![GitHub Action](https://img.shields.io/badge/GitHub-Action-2C5A8F)](https://github.com/marketplace/actions/rehearse-approve-ai-agent-changes)
-[![Licence](https://img.shields.io/badge/licence-PolyForm%20Noncommercial-5B6864)](LICENCE.md)
+**Plugins for your AI**
 
-[**dennisgbay22-rgb.github.io/rehearse**](https://dennisgbay22-rgb.github.io/rehearse/) |
+<a href="https://dennisgbay22-rgb.github.io/rehearse/claude-code.html"><img src="docs/assets/card-claude-code.png" alt="The plugin for Claude Code" width="32%"></a>
+<a href="https://dennisgbay22-rgb.github.io/rehearse/grok.html"><img src="docs/assets/card-grok-build.png" alt="The plugin for Grok Build" width="32%"></a>
+<a href="https://dennisgbay22-rgb.github.io/rehearse/openai.html"><img src="docs/assets/card-codex.png" alt="The plugin for Codex" width="32%"></a>
+
+[![tests](https://img.shields.io/github/actions/workflow/status/dennisgbay22-rgb/rehearse/test.yml?branch=main&label=tests&labelColor=14231D&color=137347)](https://github.com/dennisgbay22-rgb/rehearse/actions/workflows/test.yml)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-137347?labelColor=14231D)](#try-it-in-two-minutes)
+[![Linux, macOS and Windows](https://img.shields.io/badge/runs%20on-Linux%20%7C%20macOS%20%7C%20Windows-137347?labelColor=14231D)](#tests)
+[![No dependencies](https://img.shields.io/badge/dependencies-none-137347?labelColor=14231D)](pyproject.toml#L22)<br>
+[![MCP server](https://img.shields.io/badge/MCP-server-137347?labelColor=14231D)](#use-it-with-your-agent)
+[![GitHub Action](https://img.shields.io/badge/GitHub-Action-137347?labelColor=14231D)](https://github.com/marketplace/actions/rehearse-approve-ai-agent-changes)
+[![Licence](https://img.shields.io/badge/licence-PolyForm%20Noncommercial-137347?labelColor=14231D)](LICENCE.md)
+[![Listed on mcpservers.org](https://img.shields.io/badge/listed%20on-mcpservers.org-137347?labelColor=14231D)](https://mcpservers.org/servers/dennisgbay22-rgb/rehearse)
+
+[All&nbsp;it&nbsp;does](#all-that-rehearse-does) |
+[On&nbsp;your&nbsp;phone](#approve-from-your-phone) |
 [Install](#try-it-in-two-minutes) |
-[On GitHub pull requests](#on-github-pull-requests) |
+[Pull&nbsp;requests](#on-github-pull-requests) |
 [Pricing](#pricing)
 
 </div>
 
 <div align="center">
 
-<a href="https://dennisgbay22-rgb.github.io/rehearse/demo.html"><picture><source type="video/mp4" srcset="docs/assets/live.gif"><source type="image/avif" srcset="docs/assets/live.avif"><img src="docs/assets/live.gif" width="760" alt="A recording of the live demo. The task: refund Alan $30 for his kettle and tell him why. A live AI looks in the shop's database, asks for the refund and writes the email, and Rehearse holds both. The email says that the kettle was delivered in a damaged condition, which nobody told the AI. The email is unticked, and only the refund is applied."></picture></a>
+<a href="https://dennisgbay22-rgb.github.io/rehearse/demo.html"><picture><source type="video/mp4" srcset="docs/assets/live.gif"><source type="image/avif" srcset="docs/assets/live.avif"><img src="docs/assets/live.gif" width="760" alt="A recording of the live demo. The task: Alan paid for shipping twice, repair invoice.py, run its tests, and write him a kind email. A real AI runs the tests, which fail, repairs one line of code, and runs them again until they pass. Then it writes to Alan that his shipping charge has been refunded, though nobody refunded anything. The email is unticked. The tests run once more on what is left, and only the repair is applied."></picture></a>
 
-<sub>**A real run of the [live demo](https://dennisgbay22-rgb.github.io/rehearse/demo.html), with only the waits shortened.** Nobody told the AI why Alan gets his money back, so it made up a reason.<br>
-The email never went out. The refund did.</sub>
+<sub>**The code was right. The email wasn't.** The AI repaired the invoices and tested them. Then it told Alan that he got his money back, and nobody gave it to him.<br>
+Its own work in the [live demo](https://dennisgbay22-rgb.github.io/rehearse/demo.html), with only the waits shortened. The email never went out. The repair went in.</sub>
 
 </div>
 
-Your agent edits files, updates the database, calls Stripe and drafts the customer's email. With Rehearse it all
+Your agent edits files, runs the tests, updates the database, calls Stripe and drafts the customer's email. With Rehearse it all
 happens in a **dress rehearsal** first: the agent sees its work as done, nothing real has changed, and you get **one
 changeset** to approve, on a local page or on the pull request. Tick what should happen. Rehearse checks that nothing
 moved underneath, then does exactly that, **once, in the right order**. Reject it, and nothing ever happened.
@@ -46,8 +54,22 @@ moved underneath, then does exactly that, **once, in the right order**. Reject i
 | You approve the whole job at once | ❌ one popup per call | nothing to approve | ✅ one changeset |
 | What you approved happens | ✅ | ❌ the work is thrown away | ✅ exactly once |
 | Results that don't exist yet (a new ticket's link) | the agent waits | ❌ faked | ✅ real, filled in at approval |
+| The agent tests its own work | ✅ on your real files | ✅ | ✅ in a copy that has its changes in it |
 | Checks nothing moved before applying | ❌ | ❌ | ✅ replays and compares |
 | Setup | per tool | containers or VMs | ✅ one command |
+
+## All that Rehearse does
+
+| | |
+|---|---|
+| **Where your AI works** | [Claude Code](#in-claude-code), [Grok Build](#in-grok-build) and [Codex](#in-codex) with a plugin, Cursor and Claude Desktop [with one command](#use-it-with-your-agent), any app that uses MCP tools, and [GitHub pull requests](#on-github-pull-requests) |
+| **What waits for your yes** | [Files](#files-and-email) of any kind, [web requests and APIs](#what-happens-to-each-kind-of-change), email, SQLite and [Postgres](#postgres), your other tools, and whatever [programs and tests](#programs-and-tests) change |
+| **How you decide** | On one page, [on your phone](#approve-from-your-phone) or on the pull request, with ["what if"](#how-it-works), [approval policies](#approval-policies), [a second opinion](#rules) from an AI of your own, and escalation when nobody answers |
+| **What you needn't look at** | What your [rules](#rules) let through or block, inside a [budget](#budgets) for all agents, or with a grant for a while. [Slack, Teams or a webhook](#alerts) tells you when something needs you |
+| **After your yes** | [One more look](#more-than-an-approval-button), then everything in the right order, once, and on record. Your tests can have to [pass first](#programs-and-tests), what can't be taken back can [wait a while](#time-to-change-your-mind), and the rest can be [undone](#undo) |
+| **For your company** | [Your own sign-in](#rehearse-enterprise), an audit trail for your SIEM, and all of it inside your network |
+
+[See it all light up](https://dennisgbay22-rgb.github.io/rehearse/#features), plan by plan, on the website. [Which plan has what](#pricing) is in a table below.
 
 ## More than an approval button
 
@@ -70,6 +92,9 @@ they run on every push.
 - **Every secret is bound to the hosts it may go to.** The agent never sees the value. It travels over HTTPS, it never follows a
   redirect to another site, and it's masked in whatever comes back.
   <sub>[`SecretsStayHome`, `OtherServersAndSecrets`](tests/test_security.py)</sub>
+- **Programs run behind a wall that the operating system builds.** They see a copy of the project and the tools they need, and no key, no other project and no
+  network. If the wall can't be built, nothing runs. And what a program leaves in the copy is never trusted: no link in it is followed.
+  <sub>[`Attacks`, `Tricks`](tests/test_running.py)</sub>
 - **The security tests attack it.** They try to get secrets out. And they try to get something applied that nobody approved, with an
   unticked box, a stranger's comment, a change made after you looked, a branch that was tampered with, and two approvals at the same
   moment. <sub>[`test_security.py`](tests/test_security.py)</sub>
@@ -85,7 +110,7 @@ rehearse demo
 
 A scripted agent works through a made-up support task against a pretend helpdesk on your own computer: refund a
 customer, email her the case link, update the notes and the shop database, and tell the manager only if the refund is
-over $100. Then the review page opens. Untick the ticket and watch everything that uses it untick too. Edit the
+over $100. It also repairs the program that writes the invoices, and tests it in the rehearsal. Then the review page opens. Untick the ticket and watch everything that uses it untick too. Edit the
 notes before you approve and watch Rehearse stop. Apply, and watch the placeholders turn into the real ticket link
 and refund number. Nothing leaves your computer.
 
@@ -95,17 +120,54 @@ review page and in the terminal. It never installs anything itself. `REHEARSE_NO
 off; it's off on CI, and with a signed Enterprise licence.
 
 No Python handy? [The live demo](https://dennisgbay22-rgb.github.io/rehearse/demo.html) runs Rehearse itself in
-your browser, in a made-up shop. Give a live AI agent a task there, and approve what it wants to do.
+your browser, in a made-up shop. Give a live AI agent a task there, let it run the tests, and approve what it wants to do.
+
+## Plugins
+
+<a href="https://dennisgbay22-rgb.github.io/rehearse/plugins.html"><img src="docs/assets/claude-social.jpg" alt="Let Claude finish the whole job. Then decide if it happened. Rehearse for Claude Code" width="760"></a>
+
+Type one command and a job, in your own words. The AI does all of it and runs your tests in a copy until they pass, and every change waits on the
+review page until you say yes. The AI can't say yes itself: until the rehearsal ends, it has only Rehearse's tools and those that look something up,
+and the page's address goes straight to your browser. Outside a rehearsal, everything works as it always does. All it needs is Python 3.9 or newer.
+
+### In Claude Code
+
+```
+/plugin marketplace add dennisgbay22-rgb/rehearse-plugin
+/plugin install rehearse@rehearse
+```
+
+Then type `/rehearse:task` and the job. [See it at work in Claude Code](https://dennisgbay22-rgb.github.io/rehearse/claude-code.html)
+
+### In Grok Build
+
+```
+grok plugin install dennisgbay22-rgb/rehearse-for-grok --trust
+```
+
+Then type `/rehearse:task` and the job. [See it at work in Grok Build](https://dennisgbay22-rgb.github.io/rehearse/grok.html)
+
+### In Codex
+
+```
+codex plugin marketplace add dennisgbay22-rgb/rehearse-for-codex
+codex plugin add rehearse@rehearse
+```
+
+Then type `$rehearse:task` and the job. [See it at work in Codex](https://dennisgbay22-rgb.github.io/rehearse/openai.html)
 
 ## Use it with your agent
+
+In other apps, and for a whole project in Claude Code, add Rehearse as a tool server. It needs the command from
+[above](#try-it-in-two-minutes).
 
 ```
 rehearse setup claude-code       # in your project: adds Rehearse, and turns off Claude Code's own file and shell tools
 rehearse setup claude-desktop    # adds Rehearse to Claude Desktop for the current folder
-rehearse setup cursor            # adds Rehearse to this project in Cursor
+rehearse setup cursor            # adds Rehearse to this project in Cursor, now called the Grok Build desktop app
 ```
 
-Add `--sqlite app.db`, `--secret STRIPE_KEY@api.stripe.com`, `--api stripe.json` or `--budget email=10` to any of them.
+Add `--sqlite app.db`, `--secret STRIPE_KEY@api.stripe.com`, `--api stripe.json`, `--budget email=10`, `--wait 10m` or `--tests "npm test"` to any of them.
 Then ask your agent to do something, and when it's done run `rehearse review`.
 
 Or by hand, for any app that uses MCP tools:
@@ -134,6 +196,33 @@ rehearse serve --workspace ~/project -- npx -y @modelcontextprotocol/server-gith
 > rehearsed work (`rehearse setup claude-code` does it for Claude Code). At review, Rehearse also lists any file in the
 > workspace that was changed outside it. It can't see anything else that other tools do.
 
+## Approve from your phone
+
+<a href="https://dennisgbay22-rgb.github.io/rehearse/#phone"><picture><source type="video/mp4" srcset="docs/assets/phone.gif"><source type="image/avif" srcset="docs/assets/phone.avif"><img src="docs/assets/phone.gif" width="760" alt="A film of 38 seconds. Leave your desk, your AI still asks first. A phone's camera reads a code on the computer's review page, and both show the same number, 009 735. The AI goes on working by itself. The phone rings: 2 changes are waiting for your approval. One is the repair of invoice.py. The other is an email that tells Alan his shipping charge has been refunded, and nobody refunded him. The email is unticked, the rest is approved, and on the computer the repair is done. Walk away. Nothing happens without you."></picture></a>
+
+Leave your desk while your agent works. When its changes are waiting, **your phone rings.** Read them wherever you are, untick what shouldn't happen, and
+approve the rest. It happens on your computer, once, after the same checks as always. With the [Pro plan](#pricing) and up.
+
+You pair your phone once, and it takes a minute:
+
+1. **On the computer,** press **On your phone** on the review page. Or run `rehearse phone` in a terminal. That works on a server without a screen, too.
+2. **On the phone,** point the camera at the code and open the page it finds. If you'd rather not use the camera, copy the code or the link over.
+3. **Both show the same number.** Press **Yes, it's my phone**, and choose on the phone whether it should ring.
+
+Then leave Rehearse open on the computer, and go.
+
+- **Nobody on the way can read it, or say yes for you.** The computer and the phone can't reach each other directly, so a relay passes their messages on. They're
+  sealed with a key that only those two have. The relay can't read them, change them or make one up, and it keeps none.
+  <sub>[The relay, all of it](tools/phone_relay)</sub>
+- **Nothing slips past you on a small screen.** If some changes haven't been on it yet, **Apply** takes you to them first.
+- **Your keys and settings stay on the computer.** From the phone you can look, decide, undo and stop, and nothing else.
+- **You lost your phone?** Press **Remove** beside its name on the computer, and it's shut out at once. `rehearse phone remove` does the same.
+- **On Android,** it rings through your browser. **On an iPhone,** add the page to your Home Screen first, and type the code there.
+
+With the [Team plan](#pricing) and up, several phones can be paired with one computer. All of them ring, and **the first answer counts. It isn't a vote:** one yes is
+enough, and the others then see what was decided. If nobody answers, your [escalation](#rules) reminds them all. Where several people have to say yes, use
+[approval policies](#approval-policies) on pull requests. A company can also [run the relay itself](tools/phone_relay).
+
 ## On GitHub pull requests
 
 Run your agent in GitHub Actions with Rehearse as its tool server, and its changeset lands on the pull request: a
@@ -146,6 +235,7 @@ Untick a box and what uses it unticks too. **Approve with a comment, from anywhe
 | `/rehearse apply 1 3` | Those changes, and whatever they use |
 | `/rehearse apply anyway` | Even though something changed since the rehearsal |
 | `/rehearse approve` | Adds your approval, where the repository's policy asks for more than one |
+| `/rehearse stop` | Stops what was approved and still waits, where there is [time to change your mind](#time-to-change-your-mind) |
 | `/rehearse discard 2` | Discards a change for good, and whatever uses it |
 | `/rehearse check` | Checks again whether anything has moved |
 | `/rehearse what if 1.total=50` | Shows what would happen with a pretend result; nothing is sent |
@@ -378,7 +468,20 @@ back, and you see which before you approve:
 
 An undo is a new, real action: it needs an approver, asks twice, runs once, and is in the receipt.
 
-**6. Mistakes are caught in the rehearsal.** Give Rehearse a service's own description (OpenAPI 3, which Stripe, GitHub,
+<a name="time-to-change-your-mind"></a>**6. Time to change your mind** ([Team plan](#pricing) and up, and free on public repositories). Some things have no way
+back: an email that has gone out, a refund, a committed database change. So they can wait a little after you said yes, and a button still stops them. That works for each of them,
+because until then nothing has been sent. What could be undone afterwards, such as a file, happens at once.
+
+- Tick *10 minutes to change my mind* beside the Apply button, or set it for good with `rehearse serve --wait 10m`. Any time up to a day will do, such as `30s` or `1h`. With `"wait": "10m"` in a company's
+  `rules.json`, nobody can skip it.
+- You can close the page meanwhile, and the agent's app too. When the time is up, everything is checked once more, and then it happens. `rehearse review` opens the page again.
+- If the agent changes something that you had approved, it needs your yes again. If the computer was asleep or switched off when the time was up, nothing happens, and it's back on
+  your list.
+- On pull requests, put `"wait": "10m"` in `.github/rehearse.json`. `/rehearse stop` stops it, and so does unticking a change. The approval's run lasts that much longer, an hour
+  at most, and on a private repository that uses your GitHub Actions minutes.
+- With [alerts](#alerts), your colleagues hear what waits and until when. Any of them who may approve can stop it too.
+
+**7. Mistakes are caught in the rehearsal.** Give Rehearse a service's own description (OpenAPI 3, which Stripe, GitHub,
 Twilio and most others publish) with `rehearse serve --api stripe.json`. An address that doesn't exist, a missing field, a
 wrong type, or JSON where a form is expected goes straight back to the agent, with what is close to it. So does a
 placeholder for a field that the answer isn't described as having. If the description is out of date, the agent can
@@ -453,12 +556,12 @@ last place, and what didn't happen after all (a condition that didn't hold, a re
 
 ### Alerts
 
-With the [Team plan](#pricing) and up; on a phone with Pro and up. Hear about it when a changeset needs you, when something changed since the rehearsal, when a
+With the [Team plan](#pricing) and up; [on your phone](#approve-from-your-phone) with Pro and up. Hear about it when a changeset needs you, when something changed since the rehearsal, when a
 change fails, or when the agent asks for a real result now. Set `REHEARSE_SLACK_WEBHOOK` (an incoming webhook),
 `REHEARSE_TEAMS_WEBHOOK` (a Workflows webhook) or `REHEARSE_ALERT_WEBHOOK` (any address that takes JSON) in the environment where
 Rehearse runs. `REHEARSE_ALERT_DETAIL=counts` leaves out what the changes are.
 
-On your phone: install the free [ntfy](https://ntfy.sh) app, subscribe to a topic with a name that nobody can guess, and set
+A paired phone rings by itself. You can also get the news without pairing one, and without approving from there: install the free [ntfy](https://ntfy.sh) app, subscribe to a topic with a name that nobody can guess, and set
 `REHEARSE_NTFY_TOPIC` to its address, such as `https://ntfy.sh/rehearse-7hq2xk9d`. Anyone who knows the name can read along, so treat it as a
 password, or run ntfy yourself.
 
@@ -473,6 +576,53 @@ workflow says when something was stopped or failed. On a private repository, the
         env:
           REHEARSE_SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
 ```
+
+### Programs and tests
+
+An extra, for agents that write code: they can run their tests inside a wall, and **anything that would touch the real world still waits for you in the same changeset**.
+`--no-run` switches it off.
+
+Programs, builds and tests run with `run_program`, in a copy of the workspace that has the staged changes in it. So the agent can repair the code until the tests pass, and
+your real files stay as they are. What a program changes there is staged like any other change. Caches, installed packages and whatever git ignores aren't kept.
+
+<div align="center">
+
+<img src="docs/assets/demo.gif" width="700" alt="The review page of the live demo. The agent wants to make 7 changes, and the first one repairs invoice.py. That one is unticked, and the tests have to pass first. They fail on the other six, so nothing is applied. With the repair ticked again, the tests pass, and all seven happen.">
+
+<sub>Leave the repair out, and the tests say no. Then nothing happens.</sub>
+
+</div>
+
+The copy is behind a wall. A program there can't change anything outside it, has no network, and sees nothing of your home folder but languages and tools. It
+gets none of your keys. Everything it has started ends with it. Without the wall, nothing runs:
+
+- **macOS** has what it takes. `/tmp` is closed there, so programs get a temporary folder of their own, `$TMPDIR`.
+- **Linux** (and WSL 2) needs Bubblewrap, a small free program: `sudo apt install bubblewrap`, or the same with dnf, pacman, zypper or apk.
+- **Ubuntu 24.04 and newer** also want to be told that Bubblewrap may build a wall:
+
+  ```
+  sudo tee /etc/apparmor.d/bwrap > /dev/null <<'EOF'
+  abi <abi/4.0>,
+  include <tunables/global>
+
+  profile bwrap /usr/bin/bwrap flags=(unconfined) {
+    userns,
+    include if exists <local/bwrap>
+  }
+  EOF
+  sudo systemctl reload apparmor
+  ```
+- **On Windows** itself it isn't there yet. In WSL 2 it is.
+- **In GitHub Actions**, the agent's job runs on Ubuntu. [The example](examples/github/agent.yml) has the line that it takes.
+
+Without a plan, programs can run 5 times a day, to see what it's like. The review page shows how many runs are left today, and your agent hears it with every run. When they're
+used up, only programs wait until midnight, and everything else goes on as always. With the [Pro plan](#pricing) and up there is no limit, and two more things:
+
+- **Nothing happens unless the tests pass.** Tick "Must pass first" beside a program on the review page, or start Rehearse with `--tests "npm test"`. When you say yes, the
+  tests run once more, on exactly the changes that you ticked. If one fails, nothing happens, and the agent hears what it has to repair. A company can put
+  `"tests": ["npm test"]` in its `rules.json`: then no approval on that computer gets around them, and no rule either. When only an email or a web request is ticked and no file, there is nothing to test.
+- **Websites that you name.** `--website registry.npmjs.org --website "*.pythonhosted.org"` lets programs reach these over https, and nothing else, for example to download
+  packages. What a program does there is real at once, so name only websites where it can't do harm.
 
 ### Files and email
 
@@ -493,6 +643,7 @@ more with `--max-file`. Moving a file deletes the old one only once the new one 
 | `rehearse review` | Open the review page; if the agent app is closed, Rehearse serves the waiting changeset itself |
 | `rehearse status` | List the changes waiting for review |
 | `rehearse budget` | Show or set the budget every agent on the computer shares, such as `email=20/day` |
+| `rehearse phone` | Pair your phone, so that you can approve from there; `rehearse phone remove` shuts it out |
 | `rehearse key` | Save your licence key on this computer, and show what your plan has |
 | `rehearse demo` | Try it with a made-up task |
 | `rehearse github init` | Add the approval workflow to a repository |
@@ -510,12 +661,12 @@ For companies that run agents against production: everything above, plus
   webhook.
 - **Runs entirely inside your network**: proxies, your own certificate authority, GitHub Enterprise Server, a
   Dockerfile for your own image, and signed licences that work with no internet access at all.
-- **Your own isolation, not another sandbox.** Run your agents in the container, virtual machine or runner that your
+- **Your own isolation stays.** Run your agents in the container, virtual machine or runner that your
   security team already trusts. That decides what they can reach. With Rehearse, your people decide what they may
   change, and there is a record of who said yes.
 
 It is a separate package that plugs into Rehearse, for customers only.
-[Start the 7-day free trial](https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE), [begin your subscription](https://buy.polar.sh/polar_cl_fjyl1Q0IdKOLl9i30uqKPiOAXHNUTpJz5Z2SZ1yHe2I), or
+[Start the 7-day free trial](https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE?theme=dark), [begin your subscription](https://buy.polar.sh/polar_cl_fjyl1Q0IdKOLl9i30uqKPiOAXHNUTpJz5Z2SZ1yHe2I?theme=dark), or
 [write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) for a call first or other terms.
 
 ## Pricing
@@ -536,16 +687,20 @@ the 7 days end unless you cancel first. Without a trial, the first month is char
 | Postgres: the agent's SQL is rehearsed, then applied in one checked transaction | | ✅ | ✅ | ✅ |
 | Budgets across agents, such as 20 emails a day | | ✅ | ✅ | ✅ |
 | Rules about amounts, recipients, tables and rows, your own checks, and one rules file for the whole company | | ✅ | ✅ | ✅ |
-| Alerts on your phone | | ✅ | ✅ | ✅ |
+| Programs and tests in a rehearsal | 5 runs a day | ✅ no limit | ✅ no limit | ✅ no limit |
+| Nothing happens unless the tests pass, and internet for the websites you name | | ✅ | ✅ | ✅ |
+| Approve from your phone, which rings when something waits | | ✅ | ✅ | ✅ |
+| More than one phone for a computer: the first answer counts | | | ✅ | ✅ |
 | Approval policies, with GitHub teams and code owners | | | ✅ | ✅ |
 | Undo: take back what has happened | | | ✅ | ✅ |
+| Time to change your mind: what can't be taken back waits 10 minutes after your yes, or as long as you set, and can still be stopped | | | ✅ | ✅ |
 | Alerts in Slack, Microsoft Teams or any webhook | | | ✅ | ✅ |
 | Escalation, grants for a while, and a second opinion from your own AI | | | ✅ | ✅ |
 | Sign-in with your identity provider (SSO), team review over HTTPS | | | | ✅ |
 | Audit trail for your SIEM (Splunk, Datadog, Elastic, syslog and CEF) | | | | ✅ |
 | Runs inside your network, with licences that work offline | | | | ✅ |
 | Support | | | Priority | Custom terms |
-| | [Install](#try-it-in-two-minutes) | [**Start a free trial**](https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4) or [begin your subscription](https://buy.polar.sh/polar_cl_lDZEvvUvdjJVRA8fMeI5EhZWPk4hhvrdKu9Mj27qdwo) | [**Start a free trial**](https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj) or [begin your subscription](https://buy.polar.sh/polar_cl_h4IP1JD8yZYpdKqas4Z2XgQImoO3eCdqlRsfc37Nzdk) | [**Start a free trial**](https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE), [begin your subscription](https://buy.polar.sh/polar_cl_fjyl1Q0IdKOLl9i30uqKPiOAXHNUTpJz5Z2SZ1yHe2I) or [write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) |
+| | [Install](#try-it-in-two-minutes) | [**Start a free trial**](https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4?theme=dark) or [begin your subscription](https://buy.polar.sh/polar_cl_lDZEvvUvdjJVRA8fMeI5EhZWPk4hhvrdKu9Mj27qdwo?theme=dark) | [**Start a free trial**](https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj?theme=dark) or [begin your subscription](https://buy.polar.sh/polar_cl_h4IP1JD8yZYpdKqas4Z2XgQImoO3eCdqlRsfc37Nzdk?theme=dark) | [**Start a free trial**](https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE?theme=dark), [begin your subscription](https://buy.polar.sh/polar_cl_fjyl1Q0IdKOLl9i30uqKPiOAXHNUTpJz5Z2SZ1yHe2I?theme=dark) or [write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) |
 
 Every paid plan comes with the [commercial licence](COMMERCIAL.md), which lets you use Rehearse for your business. On Pro, the
 5 people are everyone whose agent runs through Rehearse and everyone who approves changes. Someone who only looks doesn't count.
@@ -566,6 +721,10 @@ along there, so never post keys or customers' data.
 
 ## Limits of this version
 
+- **Your phone needs your computer.** Rehearse has to be open there. When the computer sleeps, the phone can't reach it, and the changes simply wait.
+- **Programs in a rehearsal have no services beside them.** Tests that need a database server or Docker don't pass there. What they start themselves, such as a web
+  server for the time of the test, works.
+- **A project is copied for its programs**, up to 4 GB. Folders that a build can make again, such as `target`, stay behind when they're large.
 - **Line-by-line comparison is for texts up to 5 MB.** For bigger and binary files you see what they are, pictures before
   and after, and the places an edit changed.
 - **SQLite and Postgres.** Other databases need a plugin.

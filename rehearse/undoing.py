@@ -16,7 +16,7 @@ import urllib.error
 
 from . import events, plans, services
 from .core import (APPLIED, MASK, SECRET_HEADERS, SecretError, fetch, file_hash, fill_request, fill_secrets, mask_secrets,
-                   visible, within)
+                   within)
 from .mcpclient import UpstreamError, result_text
 
 ONLY_A_SECRET = re.compile(r"(?:(?:bearer|basic|token)\s+)?\$\{secret:[A-Za-z_][A-Za-z0-9_]{0,63}\}", re.I)
@@ -191,10 +191,6 @@ class Undoing:
 
     def _undo_receipt(self, u, how, error):
         line = "%s  #%-3d %-9s %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), u["n"], "undo", how + ("  (it didn't work: %s)" % error if error else ""))
-        try:
-            with open(os.path.join(self.dir, "receipt.txt"), "a", encoding="utf-8") as f:
-                f.write(visible(" ".join(line.splitlines())) + "\n")
-        except OSError:
-            pass
+        self._receipt_line(line)
         events.emit("change.undo_failed" if error else "change.undone", session=self.state["session"],
                     change=self.notice_change(u), how=how, error=error)

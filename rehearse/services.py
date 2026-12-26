@@ -98,6 +98,30 @@ REPEAT = {"api.stripe.com": STRIPE, "api-m.paypal.com": PAYPAL, "api-m.sandbox.p
 REFERENCE = re.compile(r"(?:x-)?(?:[a-z0-9]+-)*?(?:request|req|correlation|trace)-?id", re.I)
 
 
+# A read is real at once, so it must be one. Some servers take the method from a header or from the address, and some services
+# also change things on a GET. Their last word says which of their calls only read.
+OVERRIDE = re.compile(r"x-(?:http-)?method(?:-override)?", re.I)
+READS = {"api.telegram.org": ("Telegram", re.compile(r"get\w*", re.I)),
+         "slack.com": ("Slack", re.compile(r"list|info|history|replies|members|get\w*|lookup\w*|search|all|messages|files|test|identity|"
+                                           r"teamInfo|integrationLogs|accessLogs|billableInfo|bookmarks", re.I))}
+
+
+def not_a_read(method, url, headers):
+    """Why this GET, HEAD or OPTIONS would change something, or None when nothing says so."""
+    asked = [str(v) for k, v in (headers or {}).items() if OVERRIDE.fullmatch(str(k).strip().replace("_", "-"))]
+    parts = urllib.parse.urlsplit(url)
+    asked += [v for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True) if k.lower() == "_method"]
+    for real in asked:
+        if real.strip().upper() not in ("", "GET", "HEAD", "OPTIONS"):
+            return "it asks the server to treat it as %s" % real.strip().upper()[:20]
+    host = (parts.hostname or "").lower().rstrip(".")
+    name, reads = READS.get(host[4:] if host == "www.slack.com" else host, (None, None))
+    call = urllib.parse.unquote(parts.path).rstrip("/").rsplit("/", 1)[-1]
+    if name and method == "GET" and call and not reads.fullmatch(call.rsplit(".", 1)[-1]):
+        return "%s's %s changes something" % (name, call[:60])
+    return None
+
+
 def repeat_header(url):
     return REPEAT.get((urllib.parse.urlsplit(url).hostname or "").lower(), ("Idempotency-Key",))[0]
 

@@ -54,6 +54,17 @@ table.changes td{vertical-align:top;padding:4px 8px 4px 0;border-top:1px solid #
 .s-undone .title{text-decoration:line-through;opacity:.7}
 .ask.partway{border-left-color:var(--stop);background:#F8ECEA}
 .ask ul{margin:0 0 12px;padding-left:20px}.ask li,.meta{overflow-wrap:anywhere}
+.runs{margin:26px 0 0}
+.runs h2{font:600 15px/1.4 var(--sans);margin:0 0 2px}
+.runs>p{margin:0 0 10px;color:var(--muted)}
+.row.run{grid-template-columns:14px minmax(0,1fr) auto auto auto}
+.run code{overflow-wrap:anywhere;font-size:13px}
+.run .how{color:var(--muted);font-size:13px;text-align:right}
+.must{display:flex;gap:7px;align-items:center;font-size:13px;white-space:nowrap}
+.runs .detail{padding:0 16px 16px 42px}
+.printed{max-height:420px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.runs>.offer{margin:12px 0 0}
+.light.none{background:none;box-shadow:inset 0 0 0 2px var(--muted)}
 .s-applied .light,.light.good{background:var(--go);box-shadow:0 0 0 3px rgba(19,115,71,.16)}
 .s-skipped .light{background:var(--rule);box-shadow:none}
 .asks{margin:0 0 18px}
@@ -61,6 +72,19 @@ table.changes td{vertical-align:top;padding:4px 8px 4px 0;border-top:1px solid #
 .ask p{margin:0 0 10px}
 .ask .why{font-style:italic}
 .ask .row2{display:flex;gap:10px;flex-wrap:wrap}
+.grace{border-left:3px solid var(--wait);background:#F7F0E1;padding:14px 18px 16px;border-radius:0 6px 6px 0;margin:0 0 18px}
+.grace p{margin:0 0 12px}
+.grace .sheet{margin-bottom:12px}
+.grace .row{grid-template-columns:14px 2.4em minmax(0,1fr) auto auto auto}
+.grace .detail{padding-left:calc(16px + 14px + 2.4em + 24px)}
+.grace .row2{display:flex;gap:10px;flex-wrap:wrap}
+.grace.not{border-left-color:var(--stop);background:#F8ECEA}
+.left{font-variant-numeric:tabular-nums;white-space:nowrap}
+.go.stop{background:var(--stop)}
+.wait{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointer}
+.wait input{width:17px;height:17px;margin:0;accent-color:var(--go)}
+.wait[hidden],.bar .offer[hidden]{display:none}
+.bar .offer{flex-basis:100%;margin:0;font-size:14px;color:var(--muted)}
 .outside{border-left:3px solid var(--wait);background:#F7F0E1;padding:12px 18px;border-radius:0 6px 6px 0;margin:0 0 18px}
 .outside p{margin:0}
 .find{display:flex;gap:10px 14px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
@@ -116,12 +140,14 @@ ol.sql .write .tag{color:var(--ink);font-weight:600}
 .empty{padding:28px 22px;color:var(--muted)}
 details.done{margin-top:22px}
 details.done summary{cursor:pointer;color:var(--muted);margin-bottom:10px}
-.bar{position:fixed;left:0;right:0;bottom:0;background:rgba(251,252,251,.97);border-top:1px solid var(--rule)}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--sheet);border-top:1px solid var(--rule)}
 .bar-in{display:flex;gap:10px 16px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding-top:12px;padding-bottom:14px}
 .note{margin:0;flex:1 1 320px;font-size:14px;color:var(--muted);min-height:1.5em}
+.note:empty{position:absolute}
 .note.good{color:var(--go)}
 .note.bad{color:var(--stop)}
-.actions{display:flex;gap:10px;flex-wrap:wrap}
+.note.look{color:#8A5A0B;font-weight:600}
+.actions{display:flex;gap:10px;flex-wrap:wrap;margin-left:auto}
 button{font:inherit}
 .go{background:var(--go);color:#fff;border:0;border-radius:6px;padding:11px 20px;font-weight:600;cursor:pointer}
 .go:disabled{opacity:.42;cursor:default}
@@ -129,6 +155,24 @@ button{font:inherit}
 .quiet.danger{color:var(--stop)}
 .sides{display:flex;flex-wrap:wrap;gap:12px 24px;margin:8px 0}.sides figure{margin:0;min-width:0;max-width:100%}.sides figcaption{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
 .sides img{display:block;max-width:min(100%,360px);max-height:300px;margin-bottom:4px;border:1px solid var(--rule);border-radius:4px;background:repeating-conic-gradient(#e6eae8 0 25%,#fff 0 50%) 0 0/16px 16px}.sides img:not([src]){display:none}
+.ways{display:flex;gap:18px}
+#settings,#phones{width:min(680px,calc(100vw - 24px));max-height:calc(100vh - 40px);padding:0;border:1px solid var(--rule);border-radius:8px;background:var(--sheet);color:var(--ink)}
+#phones{width:min(520px,calc(100vw - 24px))}
+#settings::backdrop,#phones::backdrop{background:rgba(20,28,24,.45)}
+#settings h2:focus,#phones h2:focus{outline:none}
+#settings h2,#phones h2{font:400 26px/1.2 var(--serif);margin:0 0 6px}
+.set{padding:22px 24px 4px}.set>p{margin:0 0 18px;color:var(--muted)}
+.set label{display:block;font-weight:600;margin-bottom:3px}.set .one{margin:0 0 18px}.set .one p{margin:0 0 6px;color:var(--muted);font-size:13.5px}
+.set input:not([type=checkbox]),.set select{font:14px/1.4 var(--mono);padding:9px 11px;border:1px solid var(--rule);border-radius:6px;background:#fff;color:var(--ink);width:100%}
+.set select{font-family:var(--sans)}.set .gone{display:inline-flex;gap:7px;align-items:center;font-weight:400;font-size:13.5px;margin-top:6px}
+.setbar{position:sticky;bottom:0;display:flex;gap:10px;align-items:center;justify-content:flex-end;flex-wrap:wrap;padding:12px 24px 14px;background:var(--sheet);border-top:1px solid var(--rule)}
+.setbar .note{flex:1 1 240px}
+.code{display:block;width:min(272px,74vw);margin:0 auto 14px;border:1px solid var(--rule);border-radius:8px;background:#fff}
+.same{font:600 44px/1.2 var(--sans);font-variant-numeric:tabular-nums;letter-spacing:.02em;text-align:center;margin:0 0 18px!important;color:var(--ink)!important}
+.other{overflow-wrap:anywhere}.codeline{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.typed{font:600 24px/1.2 var(--mono);letter-spacing:.04em;color:var(--ink);white-space:nowrap;margin-right:6px}
+.phone{display:flex;gap:4px 16px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-top:1px solid var(--rule);padding:12px 0}
+.phone p{margin:0;overflow-wrap:anywhere}.phone .meta{font-size:13.5px}.phone:last-of-type{margin-bottom:14px}
+@media (max-width:680px){.set{padding:18px 16px 2px}.setbar{padding:12px 16px}}
 .wi{padding:14px 16px}.wi>.meta{margin:0 0 12px}
 .wi fieldset{border:0;margin:0 0 14px;padding:0;min-width:0}.wi legend{font-weight:600;padding:0;margin-bottom:6px;overflow-wrap:anywhere}
 .wi label{display:grid;grid-template-columns:minmax(90px,180px) minmax(0,220px) minmax(0,1fr);gap:4px 12px;align-items:center;margin:6px 0;color:var(--muted);font-size:13px}
@@ -143,11 +187,21 @@ button{font:inherit}
 .link{background:none;border:0;padding:0;color:var(--ref);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 @media (max-width:680px){
   .top,main,.bar-in{padding-left:14px;padding-right:14px}
+  .actions{margin-left:0;gap:8px 10px}
+  .actions .quiet{padding:10px 12px;font-size:14px}
   .row{grid-template-columns:20px 14px minmax(0,1fr) auto;gap:6px 10px;padding:12px}
   .num{display:none}
   .kind,.uses{grid-column:3;justify-self:start}
   .more{grid-column:4;grid-row:1}
-  .detail{padding:0 12px 16px}
+  .detail,.runs .detail{padding:0 12px 16px}
+  .row.run{grid-template-columns:14px minmax(0,1fr) auto}
+  .grace{padding:14px 12px}
+  .grace .row{grid-template-columns:14px minmax(0,1fr) auto}
+  .grace .kind,.grace .uses{grid-column:2}
+  .grace .more{grid-column:3}
+  .grace .detail{padding-left:12px}
+  .run .how,.must{grid-column:2;justify-self:start;text-align:left}
+  .run .more{grid-column:3}
 }
 @media (prefers-reduced-motion:reduce){.s-applying .light,.item.here{animation:none}}
 </style>
@@ -156,11 +210,14 @@ button{font:inherit}
 <header class="top">
   <div class="brand"><svg viewBox="0 0 64 64" width="22" height="22" aria-hidden="true"><defs><mask id="rh-cut"><rect width="64" height="64" fill="#fff"/><rect x="19" y="19" width="42" height="42" rx="12" fill="#000"/></mask></defs><rect x="5" y="5" width="36" height="36" rx="9" fill="none" stroke="#CF8D1C" stroke-width="5" stroke-dasharray="8.2 5.6" stroke-linecap="round" mask="url(#rh-cut)"/><rect x="23" y="23" width="36" height="36" rx="9" fill="#22A262"/></svg>Rehearse</div>
   <div class="where" id="where"></div>
+  <span class="ways"><button class="link" id="phonesOpen" hidden>On your phone</button><button class="link" id="settingsOpen" hidden>Settings</button></span>
 </header>
 <main>
   <p class="update" id="update" hidden></p>
   <h1 id="headline">Loading the changeset</h1>
   <p class="sub" id="sub"></p>
+  <section id="held"></section>
+  <section id="graces"></section>
   <section class="asks" id="asks" aria-live="polite"></section>
   <section class="check" id="check" aria-live="polite"></section>
   <section id="outsidebox"></section>
@@ -171,13 +228,18 @@ button{font:inherit}
     <p class="shown" id="shown" aria-live="polite" hidden></p>
   </section>
   <div class="sheet" id="sheet"><ol class="list" id="list"></ol><p class="empty" id="nomatch" hidden>No change matches. <button class="link" id="showAll">Show them all</button></p></div>
+  <section class="runs" id="runs" aria-live="polite" hidden></section>
   <details class="done" id="whatif" hidden><summary>What if? Try pretend results and see what would happen</summary><div class="sheet wi"><p class="meta">Nothing is sent. Fill in what a change might answer; leave a box empty if you don't know.</p><div id="wiform"></div><ol class="list" id="wiout" aria-live="polite"></ol></div></details>
   <details class="done" id="donewrap" hidden><summary id="donesum"></summary><div class="sheet"><ol class="list" id="done"></ol></div></details>
 </main>
+<dialog id="settings" aria-label="Settings"></dialog>
+<dialog id="phones" aria-label="Approve from your phone"></dialog>
 <footer class="bar">
   <div class="bar-in">
     <p class="note" id="note" aria-live="polite"></p>
+    <p class="offer" id="waitOffer" hidden></p>
     <div class="actions">
+      <label class="wait" id="waitBox" hidden><input type="checkbox" id="wait"> <span id="waitText"></span></label>
       <button class="go" id="apply" disabled>Apply</button>
       <button class="quiet" id="discardRest" hidden>Discard unticked</button>
       <button class="quiet danger" id="discardAll" hidden>Discard everything</button>
@@ -186,7 +248,13 @@ button{font:inherit}
 </footer>
 <script>
 "use strict";
-const KEY = new URLSearchParams(location.search).get("key") || "";
+// the key is in the page's address, or in the page itself where an address works just once: then it's kept for a reload of this tab
+let KEY = new URLSearchParams(location.search).get("key") || window.REHEARSE_KEY || "";
+let toSettings = location.hash === "#settings";  // the person has asked for them in the app
+try {
+  if (window.REHEARSE_KEY) { history.replaceState(null, "", "/"); sessionStorage.setItem("rehearse-key", KEY); }
+  else if (!KEY) KEY = sessionStorage.getItem("rehearse-key") || "";
+} catch (e) { /* a browser that keeps nothing: only a reload is lost */ }
 const $ = (id) => document.getElementById(id);
 const PENDING = ["staged", "failed", "conflict", "unknown"];
 const KIND = {file: "File", db: "Database", web: "Web request", email: "Email", tool: "Tool"};
@@ -201,6 +269,9 @@ const ticked = new Set(), known = new Set(), opened = new Set(), forced = new Se
 let changedAt = 0, versions = {};  // when the agent last added or changed something while this page was open
 let acceptAll = false, q = "", only = "all", undoing = null;
 const pictures = {};  // fetched once, when a change is opened
+const printed = {}, shownRuns = new Set(), must = new Set();  // what programs printed; which of them are open; which must pass before anything happens
+let askedForPlan = false;
+let waitOn = null, askedToWait = false, toldAbout = 0, skew = 0;  // time to change one's mind: what the box says once somebody touched it; the server's clock
 const FIND_FROM = 6;  // with fewer changes than this, there is nothing to look for
 
 async function api(path, body) {
@@ -216,6 +287,7 @@ async function api(path, body) {
 const HIDDEN = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\xad\u180e\u200b\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]|\udb40[\udc00-\udc7f]/g;
 const visible = (s) => String(s).replace(HIDDEN, (c) => "[U+" + c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0") + "]");
 const esc = (s) => visible(s).replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const payAt = (u) => esc(u + (u.startsWith("https://buy.polar.sh/") ? "?theme=dark" : ""));  // the payment page, black for everybody, as on the website
 function refs(html) {
   return html.replace(TOKEN, (r) => {
     const info = data.refs[r.split(".")[0]];
@@ -226,7 +298,8 @@ function refs(html) {
 }
 const show = (v) => refs(esc(typeof v === "string" ? v : JSON.stringify(v, null, 2)));
 const byId = (id) => data.units.find((u) => u.id === id);
-const isPending = (u) => PENDING.includes(u.status);
+const graceOf = (id) => (data.graces || []).find((g) => g.ids.includes(id));  // approved, and there is still time to stop it
+const isPending = (u) => PENDING.includes(u.status) && !graceOf(u.id);
 const pending = () => data.units.filter(isPending);
 const nums = (ids) => [...ids].map((i) => "#" + byId(i).n);
 const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
@@ -280,7 +353,7 @@ function detailHTML(u) {
   const d = u.detail;
   let h = "";
   if (u.kind === "file") {
-    h += '<p class="meta">' + {create: "Creates", edit: "Edits", delete: "Deletes"}[d.action] + " <code>" + esc(d.path) + "</code>" + (d.from ? ", a copy of <code>" + esc(d.from) + "</code>" : "") + (d.to ? ", moved to <code>" + esc(d.to) + "</code>" : "") + "</p>";
+    h += '<p class="meta">' + {create: "Creates", edit: "Edits", delete: "Deletes"}[d.action] + " <code>" + esc(d.path) + "</code>" + (d.from ? ", a copy of <code>" + esc(d.from) + "</code>" : "") + (d.to ? ", moved to <code>" + esc(d.to) + "</code>" : "") + (d.by ? ". Made by <code>" + esc(d.by) + "</code>" : "") + "</p>";
     if (d.was || d.now) h += '<div class="sides">' + [["before", "Before", d.was], ["after", "Now", d.now]].filter((x) => x[2]).map(([side, name, what]) => "<figure>" + (/ picture, /.test(what) ? '<img data-picture="' + u.id + "|" + side + "|" + esc(what) + '" alt="' + esc(name + ": " + what) + '"' + (pictures[u.id + "|" + side + "|" + what] ? ' src="' + pictures[u.id + "|" + side + "|" + what] + '"' : "") + ">" : "") + "<figcaption>" + name + ": " + esc(what) + "</figcaption></figure>").join("") + "</div>";
     if (d.diff) h += '<pre class="diff">' + diffLines(d.diff) + "</pre>";
   } else if (u.kind === "db") {
@@ -334,7 +407,7 @@ function problemFor(u) {
 function problemHTML(u) {
   const p = problemFor(u);
   if (!p) return "";
-  let h = '<div class="problem"><p>' + esc(p.message) + "</p>";
+  let h = '<div class="problem"><p>' + esc(p.message).replace("in the settings on the review page", toTheSettings) + "</p>";
   if (p.diff) h += '<pre class="diff">' + diffLines(p.diff) + "</pre>";
   const was = (i) => i.before !== undefined ? '<div class="was">In the rehearsal: <code>' + esc(i.before) + '</code></div><div class="now">Now: <code>' + esc(i.now) + "</code></div>" : "";
   if (p.issues && p.issues.length === 1) h += was(p.issues[0]);
@@ -350,6 +423,155 @@ function remarkable(u) {
   return (u.doubts || []).length || said && said.say !== "fine" || (u.rules || []).some((x) => !x.includes('" would allow this'));
 }
 
+// time to change one's mind
+const waits = () => { const w = data.wait || {}; return w.fixed || (waitOn === null ? !!w.on : waitOn); };
+const long = (s) => s % 3600 === 0 ? plural(s / 3600, "hour", "hours") : s % 60 === 0 ? plural(s / 60, "minute", "minutes") : plural(s, "second", "seconds");
+const clock = (t) => new Date(t * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+function left(until) {
+  const s = Math.max(0, Math.ceil(until - skew - Date.now() / 1000)), two = (n) => String(n).padStart(2, "0");
+  return (s >= 3600 ? Math.floor(s / 3600) + ":" + two(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ":" + two(s % 60);
+}
+function forGood() {  // of what is ticked: what can't be taken back, and whatever uses its result
+  const out = new Set();
+  for (const u of pending()) if (ticked.has(u.id) && (!(u.undo && u.undo.can) || u.deps.some((d) => out.has(d)))) out.add(u.id);
+  return [...out];
+}
+const goAhead = (ids) => andList(nums(ids)) + (ids.length > 1 ? " go ahead" : " goes ahead");
+function graceHTML(g) {
+  const units = g.ids.map(byId).filter(Boolean), many = units.length > 1, off = busy || data.may_act === false ? " disabled" : "";
+  const by = data.viewer && g.by ? " Approved by " + esc(g.by) + "." : "";
+  return '<div class="grace"><p>' + (g.now ? "<strong>" + goAhead(g.ids) + " now.</strong>" + by :
+    "<strong>" + goAhead(g.ids) + ' in <span class="left" data-until="' + g.until + '">' + left(g.until) + "</span>.</strong> " + (many ? "They" : "It") +
+    " can't be taken back afterwards, so there is still time to change your mind. Everything is checked once more first." + by) + "</p>" +
+    '<div class="sheet"><ol class="list">' + units.map((u) => heldHTML(u, many && !g.now, off)).join("") + "</ol></div>" +
+    (g.now ? "" : '<div class="row2"><button class="go stop" data-stop="' + esc(g.id) + '"' + off + ">Stop" + (many ? " them" : " it") + "</button>" +
+      (g.fixed ? "" : '<button class="quiet" id="hurry"' + off + ">Don't wait any longer</button>") + "</div>") + "</div>";
+}
+function heldHTML(u, alone, off) {
+  const open = opened.has(u.id);
+  return '<li class="item s-staged" data-id="' + u.id + '"><div class="row"><span class="light" title="Approved, and waiting" role="img" aria-label="Approved, and waiting"></span><span class="num">' + u.n +
+    '</span><span class="title">' + esc(u.title) + '</span><span class="kind">' + esc(KIND[u.kind] || u.kind) + '</span><span>' +
+    (alone ? '<button class="quiet small" data-stopone="' + u.id + '"' + off + ' aria-label="Stop change ' + u.n + '">Stop</button>' : "") + '</span><button class="more" data-more="' + u.id +
+    '" aria-expanded="' + open + '">' + (open ? "Hide" : "Details") + '</button></div><div class="detail"' + (open ? ">" + detailHTML(u) : " hidden>") + "</div></li>";
+}
+function outcomeHTML() {  // what came of it, for as long as somebody has to decide again
+  const g = data.graced, still = g ? data.units.filter((u) => g.changes.includes(u.n) && isPending(u)) : [];
+  if (!still.length) return "";
+  const these = andList(still.map((u) => "#" + u.n)), r = g.report || {}, many = still.length > 1;
+  const why = g.why === "late" ? "At " + clock(g.until) + " the time was up, but this computer was asleep or Rehearse was closed. Approve " + (many ? "them" : "it") + " again if " + (many ? "they" : "it") + " should still happen." :
+    g.why === "edited" ? "The agent changed something after you had approved it. Look at " + (many ? "them" : "it") + " again." :
+    r.stopped ? "It stopped at #" + r.stopped.n + ": " + r.stopped.error : ((r.problems || {}).rules || (r.problems || {}).budget || "Something changed since the rehearsal, so nothing was applied.");
+  return '<div class="grace not"><p style="margin:0"><strong>' + these + (many ? " didn't happen, and are" : " didn't happen, and is") + " back on your list.</strong> " + esc(why) + "</p></div>";
+}
+function renderGraces() {
+  $("graces").innerHTML = (data.graces || []).map(graceHTML).join("") + outcomeHTML();
+  const w = data.wait, good = w ? forGood() : [];
+  $("waitBox").hidden = !good.length;
+  if (!good.length) { $("waitOffer").hidden = true; return; }
+  $("wait").checked = waits();
+  $("wait").disabled = busy || w.fixed || data.may_act === false;
+  $("waitText").textContent = long(w.seconds) + " to change my mind";
+  $("waitBox").title = andList(nums(good)) + " can't be taken back afterwards. " + (good.length > 1 ? "They wait" : "It waits") + " that long, and can still be stopped. The rest happens at once." + (w.fixed ? " Your rules ask for this." : "");
+  $("waitOffer").hidden = !(askedToWait && w.offer);
+  if (askedToWait && w.offer) $("waitOffer").innerHTML = "<strong>Time to change your mind</strong> comes with the " + esc(w.offer.plan) + " plan: " + andList(nums(good)) + " would wait " + long(w.seconds) +
+    " first, with a button that still stops " + (good.length > 1 ? "them" : "it") + '. <a href="' + payAt(w.offer.url) + '" target="_blank" rel="noreferrer">Start its 7-day free trial</a>, then ' + keyHow() + ".";
+}
+
+const onPhone = !!window.REHEARSE_PHONE;  // this page is open on a paired phone, which decides about changes and nothing else
+if (onPhone) document.querySelector(".brand").remove();  // the page around this one has it
+const toTheSettings = onPhone ? "in the settings on your computer" : 'in the <button class="link" data-settings>settings</button>';
+const keyHow = () => data.held ? "enter the key you get " + toTheSettings : data.key_how ? esc(data.key_how) : "run <code>rehearse key</code> with the key you get";
+function renderHeld() {  // where the app refuses its AI everything else, until the person ends the rehearsal
+  const h = data.held;
+  $("settingsOpen").hidden = !h || onPhone;
+  $("phonesOpen").hidden = !data.phones || onPhone;
+  $("held").innerHTML = h && h.on && data.units.length && !pending().length && !(data.graces || []).length ?
+    '<div class="ask"><p>The rehearsal is still on: what ' + esc(h.ai) + ' changes next waits here too.</p>' + (onPhone ? "" : '<div class="row2"><button class="quiet" id="endHeld">End the rehearsal</button></div>') + "</div>" : "";
+}
+async function endHeld() {
+  try {
+    await api("/api/end", {});
+    note("The rehearsal has ended. " + data.held.ai + " works as usual again.", "good");
+  } catch (e) { note("Could not end it: " + e.message, "bad"); }
+  await refresh(true);
+}
+// phones that may open this page: each is paired once, with a code for its camera and a number that both show
+let phoneTimer = null, phonesWere = "", pairing = false;
+function codeSVG(rows) {
+  const n = rows.length + 8;
+  const d = rows.map((r, y) => [...r].map((x, i) => x === "1" ? "M" + (i + 4) + " " + (y + 4) + "h1v1h-1z" : "").join("")).join("");
+  return '<svg class="code" viewBox="0 0 ' + n + " " + n + '" shape-rendering="crispEdges" role="img" aria-label="A code for the camera of your phone"><path d="' + d + '"/></svg>';
+}
+function phonesHTML(p) {
+  const q = p.pairing || {}, trial = (o, what) => '<p class="offer">' + what + " with the " + esc(o.plan) + ' plan. <a href="' + payAt(o.url) + '" target="_blank" rel="noreferrer">Start its 7-day free trial</a>, then ' + keyHow() + ".</p>";
+  let h = '<h2 tabindex="-1" autofocus>Approve from your phone</h2>', buttons = '<button class="quiet" id="phonesClose">Close</button>';
+  const trouble = q.why ? '<p class="warn">' + esc(q.why) + "</p>" : "";
+  if (q.state === "waiting") {
+    h += "<p>Point your phone’s camera at this, and open the page that it finds.</p>" + codeSVG(q.code) + trouble + '<p class="other">No camera? Open ' + esc(q.page) + " on your phone, and give it this code:</p>" +
+      '<p class="codeline"><b class="typed">' + esc(q.typed) + '</b><button class="quiet" data-copy="' + esc(q.typed) + '">Copy the code</button><button class="quiet" data-copy="' + esc(q.address) + '">Copy it as a link</button></p>' +
+      '<p>It works once, and for <span id="codeLeft"></span> more. You can make a new one at any time.</p>';
+    buttons = '<button class="quiet" id="phonesClose">Cancel</button>';
+  } else if (q.state === "number") {
+    h += "<p>" + esc(q.name) + " has read the code. Does it show this number too?</p><p class=\"same\">" + esc(q.number) + "</p>";
+    buttons = '<button class="quiet" data-phone="no">No</button><button class="go" data-phone="yes">Yes, it’s my phone</button>';
+  } else {
+    h += "<p>Leave your desk while your AI works. Your phone tells you when something waits, shows you this page, and you decide there. Rehearse stays open on this computer meanwhile.</p>" +
+      (q.state === "over" ? trouble : "") + p.phones.map((x) => '<div class="phone"><div><p><strong>' + esc(x.name) + '</strong></p><p class="meta">' + (x.here ? "Ready" : "Can’t reach Rehearse’s relay right now") +
+        (x.alerts ? ", and gets alerts" : ", but its alerts are off. Switch them on there.") + '</p></div><button class="quiet small" data-unpair="' + esc(x.id) + '">Remove</button></div>').join("") +
+      (p.missing ? trial(p.missing, "This comes") : p.one ? trial(p.one, "More than one phone comes") : "") +
+      (p.phones.length && !p.one ? "<p>With more than one phone, the first answer counts. It isn’t a vote: one yes is enough.</p>" : "") +
+      "<p>Everything between the two is sealed. Only this computer and your phone can read it.</p>";
+    if (!p.missing && !p.one) buttons += '<button class="go" data-phone="pair">' + (p.phones.length ? "Pair another phone" : "Pair my phone") + "</button>";
+  }
+  return '<div class="set">' + h + '</div><div class="setbar">' + buttons + "</div>";
+}
+async function openPhones(ask) {
+  clearTimeout(phoneTimer);
+  try {
+    const p = await api("/api/phone", ask), h = phonesHTML(p);
+    if (ask === undefined && phonesWere && !$("phones").open) return;  // closed meanwhile
+    pairing = !!p.pairing && ["waiting", "number"].includes(p.pairing.state);
+    if (h !== phonesWere || !$("phones").open) $("phones").innerHTML = phonesWere = h;
+    if ($("codeLeft")) $("codeLeft").textContent = left(Date.now() / 1000 + skew + p.pairing.left);
+    if (!$("phones").open) $("phones").showModal();
+    phoneTimer = setTimeout(openPhones, 1000);
+  } catch (e) { note("Could not do that: " + e.message, "bad"); }
+}
+$("phones").addEventListener("close", () => {
+  clearTimeout(phoneTimer);
+  phonesWere = "";
+  if (pairing) api("/api/phone", {do: "cancel"}).catch(() => {});
+  pairing = false;
+});
+function settingHTML(f) {
+  const id = "set-" + esc(f.name);
+  const box = f.options ? '<select id="' + id + '" data-setting="' + esc(f.name) + '" data-was="' + esc(f.value) + '">' + f.options.map((o) => "<option" + (o === f.value ? " selected" : "") + ">" + esc(o) + "</option>").join("") + "</select>" :
+    '<input id="' + id + '" data-setting="' + esc(f.name) + '" data-was="' + esc(f.value || "") + '" value="' + esc(f.value || "") + '" type="' + (f.sensitive ? "password" : "text") + '" autocomplete="off" spellcheck="false"' + (f.set ? ' placeholder="Saved. Type a new one to change it."' : "") + ">" +
+    (f.set ? '<label class="gone"><input type="checkbox" data-gone="' + esc(f.name) + '"> Take it out</label>' : "");
+  return '<div class="one"><label for="' + id + '">' + esc(f.title) + "</label><p>" + esc(f.description) + "</p>" + box + "</div>";
+}
+async function openSettings(told) {
+  try {
+    const f = await api("/api/settings");
+    $("settings").innerHTML = '<div class="set"><h2 tabindex="-1" autofocus>Settings</h2><p>Only you see this page. Everything stays on this computer, which has the ' + esc(f.plan === "unverified" ? "plan of your key" : f.plan[0].toUpperCase() + f.plan.slice(1) + " plan") + ".</p>" +
+      f.fields.map(settingHTML).join("") + '</div><div class="setbar"><p class="note" id="setNote" aria-live="polite"></p><button class="quiet" id="settingsClose">Close</button><button class="go" id="settingsSave">Save</button></div>';
+    if (told) { $("setNote").textContent = told; $("setNote").className = "note good"; }
+    if (!$("settings").open) $("settings").showModal();
+  } catch (e) { note("Could not open the settings: " + e.message, "bad"); }
+}
+async function saveSettings() {
+  const given = {};
+  for (const i of document.querySelectorAll("#settings [data-setting]")) if (i.value !== i.dataset.was) given[i.dataset.setting] = i.value;
+  for (const i of document.querySelectorAll("#settings [data-gone]")) if (i.checked) given[i.dataset.gone] = null;
+  $("settingsSave").disabled = true;
+  try {
+    const r = await api("/api/settings", given);
+    await openSettings(r.said);
+    fresh = false; checkedSig = "";
+    await refresh(true);
+    runCheck();  // what was missing may be there now
+  } catch (e) { $("setNote").textContent = e.message; $("setNote").className = "note bad"; $("settingsSave").disabled = false; }
+}
 function itemHTML(u, done) {
   const p = !done && problemFor(u);
   const open = opened.has(u.id) || !!p;
@@ -432,7 +654,7 @@ function blocked() {
 }
 
 function upsell() {
-  return "Undoing it for you comes with the " + esc(data.undo_needs.plan) + ' plan. <a href="' + esc(data.undo_needs.url) + '" target="_blank" rel="noreferrer">Start its 7-day free trial</a>, then run <code>rehearse key</code> with the key you get.';
+  return "Undoing it for you comes with the " + esc(data.undo_needs.plan) + ' plan. <a href="' + payAt(data.undo_needs.url) + '" target="_blank" rel="noreferrer">Start its 7-day free trial</a>, then ' + keyHow() + ".";
 }
 function backable() { return ((data.partway || {}).ids || []).filter((i) => byId(i) && (byId(i).undo || {}).can); }
 function partwayHTML() {
@@ -504,17 +726,22 @@ function render(forceRender) {
     "). Upgrade with <code>" + esc(up.how) + "</code>" + (up.url && /^https:\/\/github\.com\//.test(up.url) ?
     '. <a href="' + esc(up.url) + '" target="_blank" rel="noopener noreferrer">What\'s new</a>' : "") + ".";
   if (pend.length) {
-    $("headline").textContent = "The agent wants to make " + plural(pend.length, "change", "changes") + ".";
+    $("headline").textContent = (data.held ? data.held.ai : "The agent") + " wants to make " + plural(pend.length, "change", "changes") + ".";
     const some = data.units.some((u) => u.status === "applied");
     let sub = counts(pend) + (some ? ". " + (pend.length > 1 ? "These haven't" : "This hasn't") + " happened yet: tick what should happen, then apply it." : ". Nothing has happened for real yet: tick what should happen, then apply it.");
     const b = Object.entries(data.budget || {}).map(([k, v]) => v.used + " of " + v.limit + " " + k);
     if (b.length) sub += " Budget used: " + b.join(", ") + ".";
     if (data.across) sub += " " + data.across;
     $("sub").textContent = sub;
+  } else if ((data.graces || []).length) {
+    $("headline").textContent = "Approved. You can still change your mind.";
+    $("sub").textContent = "You can close this page, and your agent's app too: what waits goes ahead by itself. New changes appear here as the agent makes them.";
   } else {
     $("headline").textContent = done.length ? "Done. Nothing else is waiting." : "Nothing is waiting yet.";
     $("sub").textContent = done.length ? "New changes appear here as the agent makes them." : "Changes appear here as your agent makes them, and nothing happens for real until you apply it.";
   }
+  renderHeld();
+  renderGraces();
   renderAsks();
   renderCheck();
   renderOutside();
@@ -526,9 +753,10 @@ function render(forceRender) {
   $("donesum").textContent = "Done (" + done.length + ")";
   $("done").innerHTML = done.slice().reverse().map((u) => itemHTML(u, true)).join("");
   loadPictures();
+  renderRuns();
   const n = pend.filter((u) => ticked.has(u.id)).length, rest = pend.length - n, why = blocked();
   const anyway = fresh && (problems.drift || []).length && acceptAll;
-  $("apply").textContent = n ? (anyway ? "Apply anyway: " : "Apply ") + plural(n, "change", "changes") : "Apply";
+  $("apply").textContent = n ? (anyway ? "Apply anyway: " : testsFirst() ? "Test, then apply " : "Apply ") + plural(n, "change", "changes") : "Apply";
   $("apply").disabled = busy || !n || !!why || data.may_act === false;
   $("apply").hidden = !pend.length;
   $("apply").title = why;
@@ -539,6 +767,60 @@ function render(forceRender) {
   $("discardAll").disabled = busy;
   $("discardAll").textContent = armed ? "Click again to discard all " + pend.length : "Discard everything";
   if (why && !busy && !$("note").textContent) note(why);
+}
+
+// the programs that the agent ran in a copy of the folder, each one's last run
+const runKey = (r) => r.folder + "\n" + r.command;
+function lastRuns() {
+  const last = new Map();
+  for (const r of data.runs || []) { last.delete(runKey(r)); last.set(runKey(r), r); }
+  return [...last.values()].reverse();
+}
+const lasted = (s) => s < 10 ? s + " s" : s < 120 ? Math.round(s) + " s" : Math.floor(s / 60) + " min " + Math.round(s % 60) + " s";
+function gates() {
+  const mine = lastRuns().filter((r) => must.has(runKey(r)));
+  return {runs: mine.map((r) => r.n), names: [...new Set((data.tests || {needed: []}).needed.concat(mine.map((r) => r.command)))]};
+}
+const testsFirst = () => gates().names.length > 0 && pending().some((u) => u.kind === "file" && ticked.has(u.id));
+function runHTML(r) {
+  const good = r.code === 0, open = shownRuns.has(r.n), always = data.tests.needed.includes(r.command) && r.folder === ".";
+  const how = (r.ended === "late" ? "took too long" : r.ended === "stopped" ? "was stopped" : good ? "passed" : "failed (exit code " + r.code + ")") +
+    (r.before ? " on " + andList(r.before.map((n) => "#" + n)) + ", before " + (r.before.length > 1 ? "they were" : "it was") + " applied" : r.now ? "" : ", but the files have changed since") + ", " + lasted(r.seconds);
+  return '<li class="item"><div class="row run"><span class="light' + (good ? r.now || r.before ? " good" : " none" : "") + '"' + (good ? "" : ' style="background:var(--stop);box-shadow:none"') + ' role="img" aria-label="' + (good ? "Passed" : "Failed") + '"></span><code>' + esc(r.command) + (r.folder !== "." ? " (in " + esc(r.folder) + ")" : "") + '</code><span class="how">' + esc(how[0].toUpperCase() + how.slice(1)) + "</span>" +
+    (pending().length ? '<label class="must"><input type="checkbox" data-must="' + r.n + '"' + (always || must.has(runKey(r)) ? " checked" : "") + (always || busy ? " disabled" : "") + "> Must pass first</label>" : "<span></span>") +
+    '<button class="more" data-run="' + r.n + '" aria-expanded="' + open + '">' + (open ? "Hide" : "Output") + '</button></div><div class="detail"' + (open ? '><pre class="printed">' + esc(printed[r.n] === undefined ? "…" : printed[r.n] || "(It printed nothing.)") + "</pre>" : " hidden>") + "</div></li>";
+}
+function renderRuns() {
+  const runs = lastRuns(), t = data.tests || {needed: []}, never = t.needed.filter((c) => !runs.some((r) => r.command === c && r.folder === "."));
+  const free = data.free_runs;  // so that nobody is surprised when they end
+  $("runs").hidden = !runs.length && !(never.length && pending().length) && !(free && free.wanted);
+  if ($("runs").hidden) return;
+  const listed = runs.length || never.length && pending().length;
+  $("runs").innerHTML = "<h2>Programs</h2>" + (listed ? "<p>They ran in a copy of your folder that has these changes in it. Nothing outside that copy was changed.</p>" : "<p>Your agent wanted to run one, and none was run.</p>") +
+    (listed ? '<div class="sheet"><ol class="list">' : '<div hidden><ol>') + never.map((c) => '<li class="item"><div class="row run"><span class="light none"></span><code>' + esc(c) + '</code><span class="how">Runs before anything is applied</span><label class="must"><input type="checkbox" checked disabled> Must pass first</label><span></span></div></li>').join("") +
+    runs.map(runHTML).join("") + "</ol></div>" +
+    (free ? '<p class="offer">' + (free.left ? "Without a plan, programs run " + free.of + " times a day. " + (free.left === 1 ? "One run is" : free.left + " runs are") + " left today."
+      : "Today’s " + free.of + " free runs are used up. Programs run again from midnight on, and everything else goes on as always.") +
+      " With the " + esc(free.plan) + ' plan there is no limit. <a href="' + payAt(free.url) + '" target="_blank" rel="noreferrer">Start its 7-day free trial</a>, then ' + keyHow() + ".</p>" : "") +
+    (askedForPlan && t.offer ? '<p class="offer">Applying only what passes the tests comes with the ' + esc(t.offer.plan) + ' plan. <a href="' + payAt(t.offer.url) + '" target="_blank" rel="noreferrer">Start its 7-day free trial</a>, then ' + keyHow() + ".</p>" :
+      testsFirst() ? '<p class="offer">When you apply, ' + andList(gates().names.map((c) => "<code>" + esc(c) + "</code>")) + (gates().names.length > 1 ? " run" : " runs") + " once more, on exactly the changes that you have ticked. If " + (gates().names.length > 1 ? "one of them" : "it") + " fails, nothing happens.</p>" : "");
+}
+async function openRun(n) {
+  shownRuns.has(n) ? shownRuns.delete(n) : shownRuns.add(n);
+  render(true);
+  if (!shownRuns.has(n) || printed[n] !== undefined) return;
+  try { printed[n] = (await api("/api/run?n=" + n)).output || ""; } catch (e) { printed[n] = "Could not get it: " + e.message; }
+  render(true);
+}
+// tests can take minutes, longer than a browser waits for one answer
+async function patiently(body) {
+  let r = body.path ? await api(body.path, {}) : await api("/api/apply", Object.assign({patient: true, tests: gates().runs}, waitOn === null ? {} : {wait: waitOn}, body));
+  while (r.working) {
+    if (r.testing) note("Running " + r.testing.command + " on exactly " + (r.testing.changes > 1 ? "these " + r.testing.changes + " changes" : "this change") + " first: " + lasted(Math.max(1, Math.round(Date.now() / 1000 - r.testing.since))) + ".");
+    r = await api("/api/working?id=" + encodeURIComponent(r.working));
+  }
+  if (r.run) { shownRuns.add(r.run); try { printed[r.run] = (await api("/api/run?n=" + r.run)).output || ""; } catch (e) { /* it is still in the list */ } }
+  return r;
 }
 
 function signature() {
@@ -572,9 +854,17 @@ async function refresh(forceRender) {
   try {
     data = await api("/api/changes");
   } catch (e) {
-    note("Rehearse is not answering. Is it still running? (" + e.message + ")", "bad");
+    note(/needs its key/.test(e.message) ? e.message : "Rehearse is not answering. Is " + (data && data.app ? data.app + " still open" : "it still running") + "? (" + e.message + ")", "bad");
     return;
   }
+  if (/^Rehearse is not answering/.test($("note").textContent)) note("");  // it is again
+  skew = (data.now || 0) - Date.now() / 1000;
+  if (data.graced && data.graced.at !== toldAbout) {
+    const g = data.graced, r = g.report || {};
+    if (toldAbout && r.problems) { problems = r.problems; fresh = true; checkedSig = ""; }
+    else if (toldAbout && g.why === "done" && !r.stopped && (r.applied || []).length) note("Done: " + andList(g.changes.map((n) => "#" + n)) + (g.changes.length > 1 ? " have" : " has") + " happened.", "good");
+  }
+  toldAbout = data.graced ? data.graced.at : 1;
   for (const u of pending()) if (sig && versions[u.id] !== u.version) changedAt = Date.now();
   versions = seenNow();
   for (const u of data.units) {
@@ -588,6 +878,7 @@ async function refresh(forceRender) {
     if (s !== checkedSig) { fresh = false; acceptAll = false; scheduleCheck(); }
   }
   render(forceRender);
+  if (toSettings && data.held) { toSettings = false; openSettings(); }
 }
 
 // what this page shows right now: the server applies exactly this, or says what the agent has changed since
@@ -603,21 +894,44 @@ function edited(p) {
   return which.length ? "Nothing was applied: the agent changed " + andList(which.map((i) => "#" + byId(i).n)) + " after you last looked. " + (which.length > 1 ? "They are" : "It is") + " shown as " + (which.length > 1 ? "they are" : "it is") + " now." : "";
 }
 
+// on a small screen, a change can stand further down without anybody having seen it. Apply goes there first, and only the next press approves
+const smallScreen = () => onPhone || matchMedia("(max-width:640px)").matches;
+const onScreen = new Set(), pointedAt = new Set(), asItIs = (u) => u.id + " " + u.version;
+function lookAround() {
+  if (document.visibilityState !== "visible" || !data) return;
+  const end = innerHeight - document.querySelector(".bar").offsetHeight;
+  for (const li of document.querySelectorAll("#list .item")) {
+    const r = li.querySelector(".title").getBoundingClientRect(), u = byId(li.dataset.id);
+    if (u && r.top >= 0 && r.bottom <= end) onScreen.add(asItIs(u));
+  }
+}
+function goLook(ids) {
+  lookAround();
+  const missed = ids.map(byId).filter((u) => !onScreen.has(asItIs(u)) && !pointedAt.has(asItIs(u)));
+  if (!missed.length) return false;
+  missed.forEach((u) => pointedAt.add(asItIs(u)));
+  const el = document.querySelector('#list [data-id="' + missed[0].id + '"]');
+  if (el) { el.scrollIntoView({block: "center"}); el.classList.add("here"); }
+  note((missed.length > 1 ? missed.length + " changes haven’t" : "This change hasn’t") + " been on your screen yet. Have a look, then press Apply again.", "look");
+  return true;
+}
+
 async function doApply() {
   const ids = pending().filter((u) => ticked.has(u.id)).map((u) => u.id), seen = seenNow();
-  if (!ids.length || justChanged()) return;
+  if (!ids.length || justChanged() || (smallScreen() && goLook(ids))) return;
   busy = true;
-  note("Applying " + plural(ids.length, "change", "changes") + ". The checks run once more first.");
+  note(testsFirst() ? "The tests run first, on exactly what you ticked." : "Applying " + plural(ids.length, "change", "changes") + ". The checks run once more first.");
   render(true);
   const accept = acceptAll ? (problems.drift || []).map((d) => d.key) : [];
   try {
-    const r = await api("/api/apply", {ids, accept, seen, force: [...forced].filter((i) => ids.includes(i))});
+    const r = await patiently({ids, accept, seen, force: [...forced].filter((i) => ids.includes(i))});
     let msg = "", tone = "good";
     if (r.problems) {
       problems = r.problems; fresh = true; checkedSig = ""; tone = "bad";
       msg = r.problems.rules || r.problems.budget || edited(r.problems) || "Nothing was applied: something changed since the rehearsal. It is shown above and in the changes marked in red.";
     } else {
       if (r.applied.length) msg = "Applied " + plural(r.applied.length, "change", "changes") + ".";
+      if (r.later) msg += " " + andList(nums(r.later.ids)) + (r.later.ids.length > 1 ? " wait" : " waits") + " until " + clock(r.later.until) + ", and can still be stopped above.";
       if (r.stopped) {
         tone = "bad";
         msg += " Stopped at #" + r.stopped.n + ": " + r.stopped.error + (/[.!?}]\s*$/.test(r.stopped.error) ? "" : ".");
@@ -642,9 +956,10 @@ async function doAsk(rid) {
   note("Applying what the agent asked for. The checks run first.");
   render(true);
   try {
-    const rep = await api("/api/apply", {ids: r.units, request: rid, seen, accept: acceptAll ? (problems.drift || []).map((d) => d.key) : [], force: []});
+    const rep = await patiently({ids: r.units, request: rid, seen, accept: acceptAll ? (problems.drift || []).map((d) => d.key) : [], force: []});
     if (rep.problems) { problems = rep.problems; fresh = true; checkedSig = ""; note(rep.problems.rules || rep.problems.budget || edited(rep.problems) || "Nothing was applied: something changed since the rehearsal. See below.", "bad"); }
     else if (rep.stopped) note("Stopped at #" + rep.stopped.n + ": " + rep.stopped.error, "bad");
+    else if (rep.later) note(andList(nums(rep.later.ids)) + (rep.later.ids.length > 1 ? " wait" : " waits") + " until " + clock(rep.later.until) + ", and can still be stopped above. The agent gets the real result then.", "good");
     else note("Done. The agent now has the real result" + (r.units.length > 1 ? "s." : "."), "good");
   } catch (e) { note("Could not apply: " + e.message, "bad"); }
   busy = false;
@@ -709,6 +1024,29 @@ async function doUndo(id) {
   await refresh(true);
 }
 
+async function doStop(ids) {  // they changed their mind
+  busy = true; render(true);
+  try {
+    const r = await api("/api/stop", {ids});
+    r.stopped.forEach((i) => ticked.delete(i));
+    note(r.stopped.length ? "Stopped. " + andList(nums(r.stopped)) + (r.stopped.length > 1 ? " didn't happen, and are" : " didn't happen, and is") + " back on your list, unticked." :
+      "That was too late: it has already happened, or is happening now.", r.stopped.length ? "good" : "bad");
+  } catch (e) { note("Could not stop it: " + e.message, "bad"); }
+  busy = false;
+  await refresh(true);
+}
+async function doHurry() {
+  busy = true; note("Going ahead. The checks run once more first."); render(true);
+  try {
+    const r = await patiently({path: "/api/hurry"});
+    if (r.problems) { problems = r.problems; fresh = true; checkedSig = ""; }
+    note(r.problems ? r.problems.rules || r.problems.budget || edited(r.problems) || "Nothing was applied: something changed since the rehearsal. See below." : r.stopped ? "Stopped at #" + r.stopped.n + ": " + r.stopped.error : "Done.", r.problems || r.stopped ? "bad" : "good");
+  } catch (e) { note("Could not go ahead: " + e.message, "bad"); }
+  busy = false;
+  await refresh(true);
+  toldAbout = data.graced ? data.graced.at : 1;
+}
+
 async function doDecline(rid) {
   try { await api("/api/decline", {request: rid}); note("Told the agent: not now.", "good"); }
   catch (e) { note("Could not answer: " + e.message, "bad"); }
@@ -736,7 +1074,16 @@ document.addEventListener("change", (e) => {
   const t = e.target;
   if (t.dataset.tick) setTick(t.dataset.tick, t.checked);
   else if (t.dataset.force) { t.checked ? forced.add(t.dataset.force) : forced.delete(t.dataset.force); note(""); render(true); }
+  else if (t.dataset.must) {
+    const r = data.runs.find((x) => x.n === +t.dataset.must), k = runKey(r);
+    if (data.tests.offer) { askedForPlan = true; t.checked = false; } else t.checked ? must.add(k) : must.delete(k);
+    note(""); render(true);
+  }
   else if (t.id === "acceptAll") { acceptAll = t.checked; note(""); render(true); }
+  else if (t.id === "wait") {
+    if (data.wait.offer) { askedToWait = t.checked; t.checked = false; } else waitOn = t.checked;
+    note(""); render(true);
+  }
 });
 document.addEventListener("input", (e) => {
   if (e.target.id === "q") { q = e.target.value.trim().toLowerCase(); render(true); }
@@ -746,9 +1093,26 @@ document.addEventListener("click", (e) => {
   const t = e.target.closest("button");
   if (!t) return;
   if (t.dataset.undo) { doUndo(t.dataset.undo); return; }
+  if (t.dataset.stop) { doStop((data.graces.find((g) => g.id === t.dataset.stop) || {ids: []}).ids); return; }
+  if (t.dataset.stopone) { doStop([t.dataset.stopone]); return; }
+  if (t.id === "hurry") { doHurry(); return; }
+  if (t.id === "endHeld") { endHeld(); return; }
+  if (t.id === "settingsOpen" || t.dataset.settings !== undefined) { openSettings(); return; }
+  if (t.id === "phonesOpen") { openPhones(); return; }
+  if (t.id === "phonesClose") { $("phones").close(); return; }
+  if (t.dataset.phone) { openPhones({do: t.dataset.phone}); return; }
+  if (t.dataset.copy) {
+    const was = t.textContent, said = (x) => { t.textContent = x; setTimeout(() => { t.textContent = was; }, 2000); };
+    navigator.clipboard.writeText(t.dataset.copy).then(() => said("Copied"), () => said("Press long on the link instead"));
+    return;
+  }
+  if (t.dataset.unpair) { openPhones({do: "remove", id: t.dataset.unpair}); return; }
+  if (t.id === "settingsClose") { $("settings").close(); return; }
+  if (t.id === "settingsSave") { saveSettings(); return; }
   if (t.id === "advise") { doAdvise(); return; }
   if (t.id === "undoRound") { doUndo("round"); return; }
   if (t.id === "keepRound") { api("/api/undo", {keep: true}).then(() => { note(""); refresh(true); }, (e) => note("Could not save that: " + e.message, "bad")); return; }
+  if (t.dataset.run) { openRun(+t.dataset.run); return; }
   if (t.dataset.jump) { e.preventDefault(); jumpTo(t.dataset.jump); return; }
   if (t.dataset.only) { only = t.dataset.only; render(true); const c = document.querySelector('[data-only="' + only + '"]'); if (c) c.focus(); return; }
   if (t.id === "showAll") { q = ""; only = "all"; $("q").value = ""; render(true); $("q").focus(); return; }
@@ -766,9 +1130,15 @@ document.addEventListener("click", (e) => {
   }
 });
 
+if (onPhone) { addEventListener("scroll", lookAround, {passive: true}); setInterval(lookAround, 700); }
 $("whatif").addEventListener("toggle", () => { if ($("whatif").open) askWhatIf(); });
 refresh(true);
 setInterval(() => { if (!busy && document.visibilityState === "visible") refresh(false); }, 2500);
+setInterval(() => {
+  const all = document.querySelectorAll("[data-until]");
+  all.forEach((e) => { e.textContent = left(+e.dataset.until); });
+  if (!busy && [...all].some((e) => +e.dataset.until - skew <= Date.now() / 1000)) refresh(false);
+}, 1000);
 </script>
 </body>
 </html>

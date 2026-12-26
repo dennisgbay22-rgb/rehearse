@@ -97,6 +97,16 @@ input[type=checkbox]:checked{border:0;background-color:var(--go-lit);background-
 .said p:first-child{font-size:clamp(20px,1.9vw,26px);font-weight:600;letter-spacing:-.02em;line-height:1.3}
 .said p:last-child{color:#A9B6AE;max-width:44ch}
 
+/* Where it works */
+.where{background:#182822;color:#F1F4F0}
+.where .in{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px clamp(22px,3.3vw,50px);padding-top:25px;padding-bottom:27px}
+.where p{color:#A9B6AE}
+.where a{font-size:clamp(17px,1.5vw,21px);font-weight:600;letter-spacing:-.015em;text-decoration:none}
+.where a:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:.28em}
+.inside{display:grid;grid-template-columns:minmax(280px,1fr) minmax(0,1.42fr);gap:clamp(30px,4.6vw,80px);align-items:center}
+.inside .lead{margin:22px 0 28px;color:#2C3A33;max-width:36ch}
+.inside img{width:100%;height:auto;border-radius:10px;box-shadow:0 40px 80px -46px rgba(21,32,27,.7)}
+
 /* The story */
 .story{display:block;position:relative;background:var(--teal);color:#fff;text-decoration:none;overflow:hidden}
 .story picture img{width:100%;height:clamp(460px,48vw,1180px);object-fit:cover;object-position:72% 50%}
@@ -124,6 +134,8 @@ section+section.flush{padding-top:0}
 .beats button:focus-visible{outline:3px solid var(--tape);outline-offset:2px}
 .beats [aria-current=true] button{color:var(--ink);border-color:var(--go)}
 .film h2{font-size:clamp(35px,3.5vw,50px);letter-spacing:-.034em}
+.film.turn{grid-template-columns:minmax(280px,1fr) minmax(0,1.62fr)}
+.film.turn .reel{order:1}
 
 /* The comparison */
 table{border-collapse:collapse;width:100%}
@@ -222,6 +234,34 @@ details summary{cursor:pointer}
 .q p{max-width:66ch;color:#2C3A33;padding-bottom:20px}
 .q p+p{margin-top:-6px}
 
+/* All that Rehearse does: a lighting desk */
+.all{padding:var(--gap) 0}
+.all .head{margin-bottom:clamp(30px,3.4vw,50px)}
+.all .head .lead{color:#CBD5CE}
+.desk{display:flex;flex-wrap:wrap;align-items:center;gap:14px 28px;margin-bottom:clamp(34px,4vw,60px)}
+.desk fieldset{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px}
+.desk legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.desk label{position:relative;cursor:pointer}
+.desk input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.desk label span{display:block;padding:11px 18px 12px;border-radius:8px;box-shadow:inset 0 0 0 1.5px rgba(241,244,240,.34);font-weight:550;line-height:1.2}
+.desk label:hover span{box-shadow:inset 0 0 0 1.5px #F1F4F0}
+.desk input:checked+span{background:var(--go-lit);color:#08130D;box-shadow:none}
+.desk input:focus-visible+span{outline:3px solid var(--tape);outline-offset:3px}
+.desk p{color:#CBD5CE}
+.acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(44px,4.6vw,76px) clamp(28px,3.6vw,60px)}
+.act h3{color:#fff;margin-bottom:12px}
+.act ul{list-style:none;padding:0;margin:0}
+.act li{position:relative;display:flex;align-items:baseline;gap:12px;border-top:1px solid rgba(255,255,255,.12)}
+.act a{flex:1;display:block;padding:12px 0 13px 28px;color:inherit;text-decoration:none;line-height:1.35}
+.act a::before{content:"";position:absolute;left:2px;top:18px;width:11px;height:11px;border-radius:50%;background:#3FCB85;box-shadow:0 0 0 4px rgba(63,203,133,.16),0 0 16px rgba(63,203,133,.75);transition:background .3s,box-shadow .3s}
+.act b{display:block;font-weight:600;color:#fff;transition:color .3s}
+.act span{display:block;font-size:15px;color:#A9B8B0;transition:color .3s}
+.act a:hover b{text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.24em}
+.act em{font-style:normal;font-size:14.5px;color:#F0B449}
+.act li.out a::before{background:none;box-shadow:inset 0 0 0 1.5px #8D6A2B}
+.act li.out b{color:#93A29A}.act li.out span{color:#6F7E76}
+.all .public{margin-top:clamp(40px,4.4vw,64px);color:#CBD5CE}
+
 /* The end */
 .end{position:relative;overflow:hidden}
 .end .back{position:absolute;inset:0;background:url(assets/stage-wide-tape.webp) 50% 60%/cover no-repeat;opacity:.62}
@@ -237,9 +277,11 @@ footer .links{flex-wrap:wrap;gap:8px 26px;font-size:15.5px}
   .plan,.plan:first-child,.plan:last-child{border:0;border-top:1px solid var(--line);padding:30px 26px 40px}
   .plan.pick{border-top:1px solid transparent}
   .points{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .film,.pr{grid-template-columns:1fr}
+  .film,.film.turn,.pr,.inside{grid-template-columns:1fr}
+  .film.turn .reel{order:0}
   .film>div:last-child{max-width:640px}
   .fine{grid-template-columns:1fr}
+  .acts{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (max-width:760px){
   nav>.links{display:none}
@@ -271,6 +313,12 @@ footer .links{flex-wrap:wrap;gap:8px 26px;font-size:15.5px}
   .versus tbody td::before{content:attr(data-in)}
   .versus tbody .us,.versus tbody tr:last-child .us{width:auto;padding:9px 12px;margin:7px -12px 0;border-radius:8px;background-image:none}
   .show{min-height:0}
+  .desk{display:block}.desk p{margin-top:14px;min-height:1.6em}.desk label span{padding:10px 13px 11px}
+  .acts{grid-template-columns:1fr;gap:36px}
+  .act ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px}
+  .act li{display:block;padding-bottom:10px}
+  .act a{padding:10px 0 0 24px;font-size:16px}.act a::before{top:16px;left:3px}
+  .act span{display:none}.act em{display:block;padding-left:24px;font-size:14px;line-height:1.3}
   .plans{grid-template-columns:1fr;margin:0 calc(var(--side)*-1)}
   .plan,.plan:first-child,.plan:last-child{padding:30px var(--side) 40px}
   .plan.pick{border-radius:0}
@@ -285,17 +333,19 @@ footer .links{flex-wrap:wrap;gap:8px 26px;font-size:15.5px}
   <nav class="in" aria-label="Main">
     <a class="brand" href="./"><svg viewBox="0 0 64 64" aria-hidden="true"><defs><mask id="cut"><rect width="64" height="64" fill="#fff"/><rect x="19" y="19" width="42" height="42" rx="12" fill="#000"/></mask></defs><rect x="5" y="5" width="36" height="36" rx="9" fill="none" stroke="#E3A23B" stroke-width="5" stroke-dasharray="8.2 5.6" stroke-linecap="round" mask="url(#cut)"/><rect x="23" y="23" width="36" height="36" rx="9" fill="#2FAE6E"/></svg>Rehearse</a>
     <div class="links">
+      <a href="#features">Features</a>
+      <a href="plugins.html">Plugins</a>
       <a href="demo.html">Live demo</a>
       <a href="ai-made-up-the-reason.html">The story</a>
-      <a href="#github">On GitHub</a>
       <a href="#pricing">Pricing</a>
       <a href="https://github.com/dennisgbay22-rgb/rehearse">Source</a>
     </div>
     <details><summary>Menu</summary>
       <div class="links">
+        <a href="#features">Features</a>
+        <a href="plugins.html">Plugins</a>
         <a href="demo.html">Live demo</a>
         <a href="ai-made-up-the-reason.html">The story</a>
-        <a href="#github">On GitHub</a>
         <a href="#pricing">Pricing</a>
         <a href="https://github.com/dennisgbay22-rgb/rehearse">Source</a>
       </div>
@@ -322,6 +372,7 @@ footer .links{flex-wrap:wrap;gap:8px 26px;font-size:15.5px}
 </header>
 
 <main>
+<div class="where"><div class="in"><p>Works with</p><a href="claude-code.html">Claude Code</a><a href="grok.html">Grok Build</a><a href="openai.html">Codex</a><a href="#install">Claude Desktop</a><a href="#install">Cursor</a><a href="#github">GitHub</a><a href="plugins.html">Any MCP app</a></div></div>
 <a class="story" href="ai-made-up-the-reason.html">
   <picture><source media="(max-width:760px)" srcset="assets/kettle-tall.webp"><img src="assets/kettle-wide.webp" width="2400" height="1200" alt="A shiny red kettle on a deep green backdrop. Tied to it is a tag, stamped DAMAGED."></picture>
   <div class="in">
@@ -331,27 +382,126 @@ footer .links{flex-wrap:wrap;gap:8px 26px;font-size:15.5px}
   </div>
 </a>
 
+<section style="padding-bottom:0">
+  <div class="in inside">
+    <div>
+      <h2>Now inside Claude Code, Grok Build and Codex</h2>
+      <p class="lead">Type one command and your job. Your AI finishes all of it, and one page shows you every change before it’s real.</p>
+      <div class="ctas"><a class="btn go" href="plugins.html">See the plugins</a><a class="btn line" href="claude-code.html">Watch it in Claude Code</a></div>
+    </div>
+    <a href="claude-code.html" tabindex="-1" aria-hidden="true"><img src="assets/claude.jpg" width="1400" height="1120" loading="lazy" alt=""></a>
+  </div>
+</section>
+
 <section>
   <div class="in film">
     <div class="reel">
-      <video id="film" muted playsinline preload="none" poster="assets/live.jpg" width="1400" height="1120" aria-label="A recording of the live demo. The task: refund Alan $30 for his kettle and tell him why. A live AI looks in the shop's database, asks for the refund and writes the email, and Rehearse holds both. The email says that the kettle was delivered in a damaged condition, which nobody told the AI. The email is unticked, and only the refund is applied."><source src="assets/live.mp4" type="video/mp4"></video>
-      <button type="button" id="pause" hidden></button>
+      <video muted playsinline preload="none" poster="assets/live.jpg" width="1400" height="1120" aria-label="A recording of the live demo. The task: Alan paid for shipping twice, repair invoice.py, run its tests, and write him a kind email. A real AI runs the tests, which fail, repairs one line of code, and runs them again until they pass. Then it writes to Alan that his shipping charge has been refunded, though nobody refunded anything. The email is unticked. The tests run once more on what is left, and only the repair is applied."><source src="assets/live.mp4" type="video/mp4"></video>
+      <button type="button" hidden></button>
     </div>
     <div>
-      <h2>One unticked box</h2>
-      <ol class="beats" id="beats">
-        <li><button type="button" data-t="0">A live AI gets a task: refund Alan $30 for his kettle and tell him why.</button></li>
-        <li><button type="button" data-t="3.6">It looks him up, asks for the refund and writes him an email. Rehearse holds both.</button></li>
-        <li><button type="button" data-t="18.4">Nobody told the AI why. One sentence of the email is made up.</button></li>
-        <li><button type="button" data-t="26.1">The email stays out. The refund goes through.</button></li>
+      <h2>The code was right.<br>The email wasn’t.</h2>
+      <ol class="beats">
+        <li><button type="button" data-t="0">A real AI gets a job: repair the invoices, run the tests, and write to Alan.</button></li>
+        <li><button type="button" data-t="4.1">It finds the mistake, and runs the tests in a copy until they pass.</button></li>
+        <li><button type="button" data-t="23.9">Then it tells Alan that he got his money back. Nobody gave it to him.</button></li>
+        <li><button type="button" data-t="31.5">You leave the email out and say yes to the rest. Only that happens.</button></li>
       </ol>
-      <p style="color:var(--soft);max-width:44ch;margin-bottom:26px">A real run of the live demo, with only the waits shortened.</p>
+      <p style="color:var(--soft);max-width:44ch;margin-bottom:26px">The AI’s own work in the live demo. Only the waits are shorter, and the shop is made up.</p>
       <a class="btn go" href="demo.html">Give it a task yourself</a>
     </div>
   </div>
 </section>
 
-<section class="flush">
+<section id="phone" class="flush">
+  <div class="in film turn">
+    <div class="reel">
+      <video muted playsinline preload="none" poster="assets/phone.jpg" width="1400" height="1120" aria-label="A film of 38 seconds. Leave your desk, your AI still asks first. A phone’s camera reads a code on the review page, and the phone and the computer show the same number. The AI goes on working by itself. The phone rings: 2 changes are waiting for your approval. One is the repair of invoice.py. The other is an email that tells Alan that his shipping charge has been refunded, though nobody refunded him. The email is unticked, the rest is approved, and on the computer the repair is done. Walk away. Nothing happens without you."><source src="assets/phone.mp4" type="video/mp4"></video>
+      <button type="button" hidden></button>
+    </div>
+    <div>
+      <h2>Leave your desk.<br>Your AI still asks first.</h2>
+      <ol class="beats">
+        <li><button type="button" data-t="3">Pair your phone once. Its camera reads a code, and both show the same number.</button></li>
+        <li><button type="button" data-t="11.2">Then go. Your AI works on, and your phone rings when something waits.</button></li>
+        <li><button type="button" data-t="19.7">Read what it wants to do. It tells Alan about a refund that nobody gave him.</button></li>
+        <li><button type="button" data-t="26.8">Leave that out, and approve the rest. It happens on your computer.</button></li>
+      </ol>
+      <p style="color:var(--soft);max-width:44ch;margin-bottom:26px">Nobody on the way can read along, or say yes for you. With Pro and up, for everything that Rehearse holds back on your computer.</p>
+      <a class="btn line" href="https://github.com/dennisgbay22-rgb/rehearse#approve-from-your-phone">How to pair your phone</a>
+    </div>
+  </div>
+</section>
+
+<div class="all dark" id="features">
+  <div class="in">
+    <div class="head">
+      <h2>One yes covers all of this</h2>
+      <p class="lead">Your AI works where you already work, and you decide in one place. Choose a plan, and see what lights up.</p>
+    </div>
+    <form class="desk" id="desk" hidden>
+      <fieldset><legend>Light up</legend>
+        <label><input type="radio" name="plan" value="all" checked><span>Everything</span></label><label><input type="radio" name="plan" value="free"><span>Free</span></label><label><input type="radio" name="plan" value="pro"><span>Pro, $69</span></label><label><input type="radio" name="plan" value="team"><span>Team, $399</span></label><label><input type="radio" name="plan" value="enterprise"><span>Enterprise</span></label>
+      </fieldset>
+      <p role="status" id="lit"></p>
+    </form>
+    <div class="acts" id="acts">
+      <div class="act"><h3>Where your AI works</h3><ul>
+        <li data-from="free"><a href="claude-code.html"><b>Claude Code</b><span>A plugin. Two lines, and it’s there</span></a></li>
+        <li data-from="free"><a href="grok.html"><b>Grok Build</b><span>A plugin, with one command</span></a></li>
+        <li data-from="free"><a href="openai.html"><b>Codex</b><span>A plugin, with two commands</span></a></li>
+        <li data-from="free"><a href="#install"><b>Cursor, Claude Desktop</b><span>One command adds Rehearse’s tools</span></a></li>
+        <li data-from="free"><a href="https://github.com/dennisgbay22-rgb/rehearse#use-it-with-your-agent"><b>Any app with MCP tools</b><span>Rehearse is an MCP server itself</span></a></li>
+        <li data-from="free"><a href="#github"><b>Public repositories</b><span>Its changes land on the pull request</span></a></li>
+        <li data-from="pro"><a href="#github"><b>Private repositories</b><span>The same, with a check you can require</span></a><em>Pro</em></li>
+      </ul></div>
+      <div class="act"><h3>What waits for your yes</h3><ul>
+        <li data-from="free"><a href="https://github.com/dennisgbay22-rgb/rehearse#files-and-email"><b>Files</b><span>Line by line, and pictures before and after</span></a></li>
+        <li data-from="free"><a href="https://github.com/dennisgbay22-rgb/rehearse#what-happens-to-each-kind-of-change"><b>Web requests and APIs</b><span>Stripe, your helpdesk, anything with an address</span></a></li>
+        <li data-from="free"><a href="https://github.com/dennisgbay22-rgb/rehearse#files-and-email"><b>Email</b><span>Word for word, before anybody gets it</span></a></li>
+        <li data-from="free"><a href="https://github.com/dennisgbay22-rgb/rehearse#what-happens-to-each-kind-of-change"><b>SQLite</b><span>Every statement, and the rows it changes</span></a></li>
+        <li data-from="pro" data-feature="postgres"><a href="https://github.com/dennisgbay22-rgb/rehearse#postgres"><b>Postgres</b><span>All changes in one transaction, or none</span></a><em>Pro</em></li>
+        <li data-from="free"><a href="https://github.com/dennisgbay22-rgb/rehearse#use-it-with-your-agent"><b>Your other tools</b><span>Whatever their MCP servers would change</span></a></li>
+        <li data-from="free"><a href="https://github.com/dennisgbay22-rgb/rehearse#programs-and-tests"><b>What programs change</b><span>Tests run in a copy, 5 times a day</span></a></li>
+        <li data-from="pro" data-feature="programs"><a href="https://github.com/dennisgbay22-rgb/rehearse#programs-and-tests"><b>Programs without a limit</b><span>And with the websites that you name</span></a><em>Pro</em></li>
+      </ul></div>
+      <div class="act"><h3>How you decide</h3><ul>
+        <li data-from="free"><a href="demo.html"><b>One page, the whole job</b><span>Tick what should happen, once</span></a></li>
+        <li data-from="free"><a href="https://github.com/dennisgbay22-rgb/rehearse#how-it-works"><b>“What if”</b><span>Try pretend answers, and see what would follow</span></a></li>
+        <li data-from="pro" data-feature="phone"><a href="#phone"><b>On your phone</b><span>It rings when something waits</span></a><em>Pro</em></li>
+        <li data-from="team" data-feature="phones"><a href="#phone"><b>On several phones</b><span>All ring, and the first answer counts</span></a><em>Team</em></li>
+        <li data-from="team" data-feature="policies"><a href="https://github.com/dennisgbay22-rgb/rehearse#approval-policies"><b>Approval policies</b><span>How many must say yes, and who</span></a><em>Team</em></li>
+        <li data-from="team" data-feature="advice"><a href="https://github.com/dennisgbay22-rgb/rehearse#rules"><b>A second opinion</b><span>From an AI of your own, which only advises</span></a><em>Team</em></li>
+        <li data-from="team" data-feature="escalation"><a href="https://github.com/dennisgbay22-rgb/rehearse#rules"><b>Escalation</b><span>Others hear of it when nobody answers</span></a><em>Team</em></li>
+      </ul></div>
+      <div class="act"><h3>What you needn’t look at</h3><ul>
+        <li data-from="pro" data-feature="rules"><a href="https://github.com/dennisgbay22-rgb/rehearse#rules"><b>Rules</b><span>Small refunds go ahead, large ones ask</span></a><em>Pro</em></li>
+        <li data-from="pro" data-feature="rules"><a href="https://github.com/dennisgbay22-rgb/rehearse#rules"><b>Blocks</b><span>A dropped table never gets through</span></a><em>Pro</em></li>
+        <li data-from="pro" data-feature="budgets"><a href="https://github.com/dennisgbay22-rgb/rehearse#budgets"><b>Budgets</b><span>20 emails a day, for all agents together</span></a><em>Pro</em></li>
+        <li data-from="pro" data-feature="rules"><a href="https://github.com/dennisgbay22-rgb/rehearse#rules"><b>Checks of your own</b><span>Before a change happens, and after it</span></a><em>Pro</em></li>
+        <li data-from="team" data-feature="grants"><a href="https://github.com/dennisgbay22-rgb/rehearse#rules"><b>Grants for a while</b><span>Two hours, twenty emails, then it ends</span></a><em>Team</em></li>
+        <li data-from="team" data-feature="alerts"><a href="https://github.com/dennisgbay22-rgb/rehearse#alerts"><b>Slack, Teams, webhooks</b><span>You hear about it when something needs you</span></a><em>Team</em></li>
+      </ul></div>
+      <div class="act"><h3>After your yes</h3><ul>
+        <li data-from="free"><a href="https://github.com/dennisgbay22-rgb/rehearse#more-than-an-approval-button"><b>One more look</b><span>If anything moved meanwhile, nothing happens</span></a></li>
+        <li data-from="free"><a href="https://github.com/dennisgbay22-rgb/rehearse#how-it-works"><b>In the right order, once</b><span>With the real numbers filled in</span></a></li>
+        <li data-from="free"><a href="https://github.com/dennisgbay22-rgb/rehearse#more-than-an-approval-button"><b>On record</b><span>Every step, before it happens and after</span></a></li>
+        <li data-from="pro" data-feature="tests"><a href="https://github.com/dennisgbay22-rgb/rehearse#programs-and-tests"><b>Must pass first</b><span>Your tests run again, on what you ticked</span></a><em>Pro</em></li>
+        <li data-from="team" data-feature="wait"><a href="https://github.com/dennisgbay22-rgb/rehearse#time-to-change-your-mind"><b>Time to change your mind</b><span>Emails and refunds wait as long as you set</span></a><em>Team</em></li>
+        <li data-from="team" data-feature="undo"><a href="https://github.com/dennisgbay22-rgb/rehearse#undo"><b>Undo</b><span>Takes back what can be taken back</span></a><em>Team</em></li>
+      </ul></div>
+      <div class="act"><h3>For your company</h3><ul>
+        <li data-from="enterprise"><a href="#enterprise"><b>Your own sign-in</b><span>Okta, Microsoft Entra ID, Google and others</span></a><em>Enterprise</em></li>
+        <li data-from="enterprise"><a href="#enterprise"><b>Audit trail</b><span>Splunk, Datadog, Elastic, syslog and CEF</span></a><em>Enterprise</em></li>
+        <li data-from="enterprise"><a href="#enterprise"><b>Inside your network</b><span>Your servers, your proxy, your certificates</span></a><em>Enterprise</em></li>
+        <li data-from="enterprise"><a href="#enterprise"><b>Licences that work offline</b><span>Nothing is checked over the internet</span></a><em>Enterprise</em></li>
+      </ul></div>
+    </div>
+    <p class="public">On public GitHub repositories, the Pro and Team features are free, for companies too. <a href="#pricing">Compare the plans</a></p>
+  </div>
+</div>
+
+<section>
   <div class="in">
     <div class="head">
       <h2>Approval popups make agents wait. Sandboxes throw the work away.</h2>
@@ -364,6 +514,7 @@ footer .links{flex-wrap:wrap;gap:8px 26px;font-size:15.5px}
       <tr><th scope="row">You approve the job at once</th><td data-in="Popups">One popup per call</td><td data-in="Sandboxes">Nothing to approve</td><td class="us" data-in="Rehearse">One changeset</td></tr>
       <tr><th scope="row">What you approved happens</th><td data-in="Popups">Yes</td><td data-in="Sandboxes">Work is thrown away</td><td class="us" data-in="Rehearse">Yes, exactly once</td></tr>
       <tr><th scope="row">Results that don’t exist yet, like a new ticket’s link</th><td data-in="Popups">Agent waits for them</td><td data-in="Sandboxes">Faked</td><td class="us" data-in="Rehearse">Real, filled in at approval</td></tr>
+      <tr><th scope="row">The agent tests its own work</th><td data-in="Popups">On your real files</td><td data-in="Sandboxes">Yes</td><td class="us" data-in="Rehearse">In a copy that has its changes in it</td></tr>
       <tr><th scope="row">Checks that nothing moved before applying</th><td data-in="Popups">No</td><td data-in="Sandboxes">No</td><td class="us" data-in="Rehearse">Replays and compares</td></tr>
       <tr><th scope="row">Setup</th><td data-in="Popups">Per tool</td><td data-in="Sandboxes">Containers or VMs</td><td class="us" data-in="Rehearse">One command</td></tr>
       </tbody>
@@ -375,7 +526,7 @@ footer .links{flex-wrap:wrap;gap:8px 26px;font-size:15.5px}
   <div class="in">
     <div class="head">
       <h2>Four ideas, no magic</h2>
-      <p class="lead">Every piece is plain engineering you can read: pure Python with nothing else to install, about twelve thousand lines, and an end-to-end test suite.</p>
+      <p class="lead">Every piece is plain engineering you can read: pure Python with nothing else to install, about sixteen thousand lines, and an end-to-end test suite.</p>
     </div>
     <div class="ideas">
       <div class="idea">
@@ -413,7 +564,7 @@ footer .links{flex-wrap:wrap;gap:8px 26px;font-size:15.5px}
       <li><h3>“It failed” and “it may have happened” are different answers</h3><p>If a connection breaks after a request went out, you’re told so. A retry carries the same <code>Idempotency-Key</code>, and Postgres is asked whether the commit went through.</p></li>
       <li><h3>Crashes leave a record</h3><p>Each change is marked underway before it happens, web requests carry an <code>Idempotency-Key</code> and emails a fixed <code>Message-ID</code>. Nothing is done twice silently.</p></li>
       <li><h3>Files changed around it show up</h3><p>Rehearse notes every file in the workspace when a session starts. Any that was changed outside it is shown at review.</p></li>
-      <li><h3>Typed tools still work</h3><p>Placeholders fit integer, enum and pattern fields. The real values are checked against the tool’s own schema before the call.</p></li>
+      <li><h3>Programs can’t get out</h3><p>The agent can run your tests in a copy of the project that has its changes in it. That copy has no internet and none of your keys, and nothing outside it can be changed. If the wall around it can’t be built, nothing runs.</p></li>
       <li><h3>The security tests attack it</h3><p>On every push they try to get secrets out, and to get something applied that nobody approved. <a href="https://github.com/dennisgbay22-rgb/rehearse/blob/main/tests/test_security.py">Read them</a>.</p></li>
     </ul>
     <div class="setup" id="install">
@@ -434,7 +585,7 @@ footer .links{flex-wrap:wrap;gap:8px 26px;font-size:15.5px}
       <h2>On GitHub, the pull request is the review</h2>
       <p>Run your agent in GitHub Actions with Rehearse as its tool server, and its changeset lands on the pull request: a diagram of what depends on what, a box for every change, every diff, SQL statement, request and email.</p>
       <p>Approve with a comment, <code>/rehearse apply</code>, from anywhere, including the GitHub mobile app. It runs inside your own GitHub Actions with your own secrets, so there’s no server, and your keys never leave your account. The receipt stays in the pull request’s history.</p>
-      <p>On the Team plan, approval policies set how many people must approve each kind of change, and who may: people, GitHub teams, and the code owners of the files it touches. Policies are read from the base branch, so a pull request can’t loosen its own rules. <code>/rehearse undo 2</code> takes back what has happened, where that’s possible.</p>
+      <p>On the Team plan, approval policies set how many people must approve each kind of change, and who may: people, GitHub teams, and the code owners of the files it touches. Policies are read from the base branch, so a pull request can’t loosen its own rules. <code>/rehearse undo 2</code> takes back what has happened, where that’s possible. What can’t be taken back can wait a few minutes first, and <code>/rehearse stop</code> stops it.</p>
       <details class="file"><summary>The workflow file</summary>
 <pre><span class="c"># .github/workflows/rehearse.yml</span>
 <span class="c"># (or run: rehearse github init)</span>
@@ -489,6 +640,7 @@ jobs:
           <li>Files of any kind, conditions, and “what if”</li>
           <li>Requests checked against an API’s own description</li>
           <li>GitHub on public repositories, with every GitHub feature, for companies too</li>
+          <li>Programs and tests in a rehearsal, 5 runs a day. The page shows how many are left</li>
         </ul>
         <a class="btn line" href="https://github.com/dennisgbay22-rgb/rehearse#try-it-in-two-minutes">Install</a>
       </div>
@@ -497,17 +649,19 @@ jobs:
         <p class="who">Up to 5 people</p>
         <div class="price">$69 <small>a month</small></div>
         <ul>
+          <li>Approve from your phone, which rings when something waits</li>
           <li>GitHub on private repositories</li>
           <li>Approvals from the GitHub mobile app, and receipts in every pull request</li>
           <li>A check you can require before merging, and apply on merge</li>
           <li>Postgres, your own server or a hosted one</li>
           <li>Rules: small refunds go ahead, large ones ask, dropped tables are blocked</li>
-          <li>Your own checks before and after, and alerts on your phone</li>
+          <li>Your own checks before and after</li>
           <li>Budgets across agents, such as 20 emails a day</li>
+          <li>Programs and tests without a limit, and nothing happens unless the tests pass</li>
           <li>Commercial use of the local tool</li>
         </ul>
-        <div class="pair"><a class="btn go" href="https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4">Start a free trial</a>
-        <a class="btn line" href="https://buy.polar.sh/polar_cl_lDZEvvUvdjJVRA8fMeI5EhZWPk4hhvrdKu9Mj27qdwo">Begin your subscription</a></div>
+        <div class="pair"><a class="btn go" href="https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4?theme=dark">Start a free trial</a>
+        <a class="btn line" href="https://buy.polar.sh/polar_cl_lDZEvvUvdjJVRA8fMeI5EhZWPk4hhvrdKu9Mj27qdwo?theme=dark">Begin your subscription</a></div>
       </div>
       <div class="plan pick">
         <h3>Team</h3>
@@ -515,15 +669,17 @@ jobs:
         <div class="price">$399 <small>a month</small></div>
         <ul>
           <li>Everything in Pro</li>
+          <li>More than one phone: all of them ring, and the first answer counts</li>
           <li>Approval policies: how many approvers for each kind of change, with your GitHub teams and code owners</li>
           <li>Grants that end by themselves, and escalation when nobody answers*</li>
           <li>A second opinion from an AI of your own, which only advises</li>
           <li>Undo: take back what has happened</li>
+          <li>Time to change your mind: what can’t be taken back waits 10 minutes after your yes, or as long as you set, and you can still stop it</li>
           <li>Alerts in Slack, Microsoft Teams or any webhook</li>
           <li>Priority support</li>
         </ul>
-        <div class="pair"><a class="btn go" href="https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj">Start a free trial</a>
-        <a class="btn line" href="https://buy.polar.sh/polar_cl_h4IP1JD8yZYpdKqas4Z2XgQImoO3eCdqlRsfc37Nzdk">Begin your subscription</a></div>
+        <div class="pair"><a class="btn go" href="https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj?theme=dark">Start a free trial</a>
+        <a class="btn line" href="https://buy.polar.sh/polar_cl_h4IP1JD8yZYpdKqas4Z2XgQImoO3eCdqlRsfc37Nzdk?theme=dark">Begin your subscription</a></div>
       </div>
       <div class="plan" id="enterprise">
         <h3>Enterprise</h3>
@@ -531,14 +687,14 @@ jobs:
         <div class="price"><sup>From</sup>$1,500 <small>a month</small></div>
         <ul>
           <li>Everything in Team</li>
-          <li>Sign-in with your identity provider (SSO), team review over HTTPS</li>
-          <li>Audit trail for your SIEM: Splunk, Datadog, Elastic, syslog and CEF</li>
+          <li>Sign-in with your identity provider (SSO), team review over HTTPS, on the phone too</li>
+          <li>Every yes, and who said it, in an audit trail for your SIEM: Splunk, Datadog, Elastic, syslog and CEF</li>
           <li>Runs inside your network, with licences that work offline</li>
           <li>Support terms that fit your company</li>
           <li>For a call first, or other terms, <a href="mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise">write to us</a></li>
         </ul>
-        <div class="pair"><a class="btn go" href="https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE">Start a free trial</a>
-        <a class="btn line" href="https://buy.polar.sh/polar_cl_fjyl1Q0IdKOLl9i30uqKPiOAXHNUTpJz5Z2SZ1yHe2I">Begin your subscription</a></div>
+        <div class="pair"><a class="btn go" href="https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE?theme=dark">Start a free trial</a>
+        <a class="btn line" href="https://buy.polar.sh/polar_cl_fjyl1Q0IdKOLl9i30uqKPiOAXHNUTpJz5Z2SZ1yHe2I?theme=dark">Begin your subscription</a></div>
       </div>
     </div>
     <div class="fine">
@@ -555,15 +711,16 @@ jobs:
     <div>
     <details class="q"><summary>Does the agent know it’s in a rehearsal?</summary><p>Yes, and that’s the point. Its tools say what is staged, and it gets honest placeholders instead of invented answers. Nothing depends on fooling it, which is why the whole thing is small and predictable.</p></details>
     <details class="q"><summary>What can Rehearse stage?</summary><p>Files of any kind in a workspace, SQLite and Postgres databases, web requests that change something (POST, PUT, PATCH, DELETE), email, and the write tools of any MCP server you put it in front of. Reads always happen for real.</p></details>
+    <details class="q"><summary>Can the agent run programs and tests?</summary><p>Yes. They run in a copy of your project that has the agent’s changes in it, so it can repair its work until the tests pass. What a program changes there waits for you like any other change. Without a plan, that’s 5 runs a day. With Pro and up there’s no limit, and you can say which tests must pass: when you approve, they run once more on exactly what you ticked, and if one fails, nothing happens.</p><p>It works on macOS, on Linux with the small free program Bubblewrap, and in WSL 2 on Windows. <a href="https://github.com/dennisgbay22-rgb/rehearse#programs-and-tests">How it works</a></p></details>
     <details class="q"><summary>What if something changes while I’m reviewing?</summary><p>At approval, Rehearse checks every file, replays every database statement and reads again everything the agent read. If anything really changed, nothing happens and you see exactly what moved. You can still apply anyway.</p></details>
     <details class="q"><summary>What if the agent needs a real result to decide what to do?</summary><p>It can attach a condition to a change, such as “only if the refund is over $100”, which is checked with real values at approval. If it truly needs the value now, it asks you to apply one change early, and continues with the real result.</p></details>
-    <details class="q"><summary>Can I take something back after I approved it?</summary><p>Often, with the Team plan. Rehearse knows how to undo the usual actions on Stripe, Slack, GitHub, Notion, HubSpot, Asana, Trello, Google Calendar, Jira, Zendesk and Twilio, and the agent can say how for other services. You see before you approve what can be undone. A sent email can’t be.</p></details>
+    <details class="q"><summary>Can I take something back after I approved it?</summary><p>Often, with the Team plan. Rehearse knows how to undo the usual actions on Stripe, Slack, GitHub, Notion, HubSpot, Asana, Trello, Google Calendar, Jira, Zendesk and Twilio, and the agent can say how for other services. You see before you approve what can be undone. A sent email can’t be.</p><p>For such things there is time to change your mind, with the Team plan too: they wait after your yes, 10 minutes for example, and a button still stops them. You can close the page and your agent’s app meanwhile. <a href="https://github.com/dennisgbay22-rgb/rehearse#time-to-change-your-mind">How it works</a></p></details>
     <details class="q"><summary>Can the agent go around Rehearse?</summary><p>Only through tools Rehearse doesn’t control. <code>rehearse setup claude-code</code> switches off Claude Code’s own file and shell tools for the project, and Rehearse shows any file in the workspace that was changed outside it. It can’t see what other tools do elsewhere, so give the agent no others.</p></details>
-    <details class="q"><summary>Is Rehearse a sandbox?</summary><p>No, and it works with the one you have. Your container, virtual machine or CI runner decides what an agent can reach. With Rehearse, your people decide what it may change, each change happens once, and there is a record of who said yes. With Enterprise, that record goes to your SIEM.</p></details>
-    <details class="q"><summary>Where do my keys and data go?</summary><p>Nowhere new. Locally, everything stays on your computer. On GitHub, everything runs in your own Actions with your own secrets. Licence keys are checked with Polar, the payment provider, and if Polar can’t be reached your work isn’t blocked.</p></details>
+    <details class="q"><summary>Is Rehearse a sandbox?</summary><p>No. A sandbox keeps the work away from the real world, and then it’s up to you to bring it there. Rehearse shows you the whole job, and what you approve happens for real, once, with a record of who said yes. When your agent runs tests, they do run behind a wall, but that is an extra you can switch off, and whatever would touch the real world still waits for your yes.</p><p>If your agents already run in a container or a virtual machine, keep it. The two go well together.</p></details>
+    <details class="q"><summary>Where do my keys and data go?</summary><p>Nowhere new. Locally, everything stays on your computer. If you pair your phone, what it shows goes there sealed, through a relay that can’t read it and keeps nothing. On GitHub, everything runs in your own Actions with your own secrets. Licence keys are checked with Polar, the payment provider, and if Polar can’t be reached your work isn’t blocked.</p></details>
     <details class="q"><summary>What does it cost to run?</summary><p>Next to nothing on top of your plan. Rehearse has no AI in it, so there are no tokens to pay for: the only AI at work is your own agent. On a computer, it doesn’t need GitHub at all. On pull requests, it runs in your own GitHub Actions. That is free on public repositories. On private ones it uses the running time that comes with your GitHub account, and an approval usually takes well under a minute.</p><p>One thing can add up: escalation needs Rehearse to look by the clock. Hourly checks on a private repository use about 720 GitHub Actions minutes a month, or about 260 on workdays only. It is off until you turn it on, and public repositories and self-hosted runners use none of those minutes. <a href="https://github.com/dennisgbay22-rgb/rehearse#rules">How often to look</a></p></details>
     <details class="q"><summary>Does it work with Postgres?</summary><p>Yes, with every paid plan, and free on public repositories: your own server or a hosted one, with nothing else to install. The agent’s writes are rehearsed in transactions that are always rolled back, new ids stay placeholders until they are real, and everything you approve is applied in one checked transaction. SQLite is free.</p></details>
-    <details class="q"><summary>Can it run inside our own network?</summary><p>Yes. Rehearse runs where your agents run, with no Rehearse cloud service. Rehearse Enterprise adds sign-in with your identity provider, an audit trail for your SIEM, and signed licences that work with no internet access at all.</p></details>
+    <details class="q"><summary>Can it run inside our own network?</summary><p>Yes. Rehearse runs where your agents run, and needs no cloud service of ours. Only a paired phone uses our relay, and you can run that yourself too. Rehearse Enterprise adds sign-in with your identity provider, an audit trail for your SIEM, and signed licences that work with no internet access at all.</p></details>
     <p class="ask">Another question? <a href="https://github.com/dennisgbay22-rgb/rehearse/discussions">Ask it on GitHub</a>.</p>
     </div>
   </div>
@@ -611,21 +768,39 @@ jobs:
   });
   show("");
 
-  // The film plays while it's on the screen
-  const film = document.getElementById("film"), pause = document.getElementById("pause"), beats = [...document.querySelectorAll("#beats li")], at = beats.map((b) => Number(b.firstElementChild.dataset.t));
-  let stopped = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const label = () => { pause.classList.toggle("off", film.paused); pause.setAttribute("aria-label", film.paused ? "Play the recording" : "Pause the recording"); };
-  pause.hidden = false;
-  label();
-  film.addEventListener("play", label);
-  film.addEventListener("pause", label);
-  film.addEventListener("ended", () => { film.currentTime = 0; if (!stopped) film.play().catch(() => {}); });
-  for (const it of [pause, film]) it.addEventListener("click", () => { stopped = !film.paused; stopped ? film.pause() : film.play(); });
-  new IntersectionObserver(([e]) => { if (e.isIntersecting && !stopped) film.play().catch(() => {}); else film.pause(); }, { threshold: .35 }).observe(film);
-  const mark = () => { const now = at.filter((t) => film.currentTime >= t - .05).length - 1; beats.forEach((b, i) => b.setAttribute("aria-current", i === now)); };
-  film.addEventListener("timeupdate", mark);
-  film.addEventListener("seeking", mark);
-  beats.forEach((b, i) => b.firstElementChild.addEventListener("click", () => { stopped = false; const go = () => { film.currentTime = at[i] + .05; mark(); film.play().catch(() => {}); }; film.readyState ? go() : (film.addEventListener("loadedmetadata", go, { once: true }), film.load()); }));
+  // A film plays while it's on the screen, and the lines beside it follow. Of two films, the one that shows more of itself plays
+  const reels = [...document.querySelectorAll(".film")].map((box) => {
+    const film = box.querySelector("video"), pause = box.querySelector(".reel button"), beats = [...box.querySelectorAll(".beats li")], at = beats.map((b) => Number(b.firstElementChild.dataset.t));
+    const me = { film, shows: 0, stopped: matchMedia("(prefers-reduced-motion: reduce)").matches };
+    const label = () => { pause.classList.toggle("off", film.paused); pause.setAttribute("aria-label", film.paused ? "Play the film" : "Pause the film"); };
+    const mark = () => { const now = at.filter((t) => film.currentTime >= t - .05).length - 1; beats.forEach((b, i) => b.setAttribute("aria-current", i === now)); };
+    pause.hidden = false;
+    label();
+    film.addEventListener("play", label);
+    film.addEventListener("pause", label);
+    film.addEventListener("ended", () => { film.currentTime = 0; if (!me.stopped) film.play().catch(() => {}); });
+    film.addEventListener("timeupdate", mark);
+    film.addEventListener("seeking", mark);
+    for (const it of [pause, film]) it.addEventListener("click", () => { me.stopped = !film.paused; me.stopped ? film.pause() : film.play(); });
+    beats.forEach((b, i) => b.firstElementChild.addEventListener("click", () => { me.stopped = false; const go = () => { film.currentTime = at[i] + .05; mark(); film.play().catch(() => {}); }; film.readyState ? go() : (film.addEventListener("loadedmetadata", go, { once: true }), film.load()); }));
+    return me;
+  });
+  const watch = new IntersectionObserver((seen) => {
+    for (const e of seen) reels.find((r) => r.film === e.target).shows = e.intersectionRatio;
+    const best = reels.reduce((a, b) => (b.shows > a.shows ? b : a));
+    for (const r of reels) if (r === best && r.shows >= .35) { if (!r.stopped) r.film.play().catch(() => {}); } else r.film.pause();
+  }, { threshold: [0, .2, .35, .5, .65, .8, 1] });
+  for (const r of reels) watch.observe(r.film);
+
+  // The lighting desk: a plan lights up what comes with it
+  const desk = document.getElementById("desk"), lamps = [...document.querySelectorAll("#acts li")], order = ["free", "pro", "team", "enterprise", "all"], lit = document.getElementById("lit");
+  const light = () => {
+    const plan = new FormData(desk).get("plan"), on = lamps.filter((l) => { const out = order.indexOf(l.dataset.from) > order.indexOf(plan); l.classList.toggle("out", out); return !out; }).length;
+    lit.textContent = on === lamps.length ? "All " + on + " are on." : on + " of " + lamps.length + " are on.";
+  };
+  desk.hidden = false;
+  desk.addEventListener("change", light);
+  light();
 
   for (const b of document.querySelectorAll(".cmd button")) b.addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = "Copied"; } catch (x) { getSelection().selectAllChildren(b.previousElementSibling); b.textContent = "Selected"; }

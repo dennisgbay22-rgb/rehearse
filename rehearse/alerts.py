@@ -6,8 +6,8 @@ its address in REHEARSE_NTFY_TOPIC, such as https://ntfy.sh/rehearse-7hq2xk9d. A
 never shown or stored.
 
 An alert is sent when changes have been waiting for a minute with nothing new, when the agent asks for a result now, when
-an approval was stopped (something moved, or the budget is used up), and when a change failed or may have happened. It
-says what the review page's list says, never the contents. REHEARSE_ALERT_DETAIL=counts leaves out the titles too.
+an approval was stopped (something moved, or the budget is used up), when something approved waits because it can't be taken back
+(grace.py), and when a change failed or may have happened. It says what the review page's list says, never the contents. REHEARSE_ALERT_DETAIL=counts leaves out the titles too.
 
 Sending happens in the background and never holds up or breaks the work.
 """
@@ -122,6 +122,18 @@ class Alerts:
             self._later()
         elif name == "apply.requested":
             self.say("asked", "The agent is waiting for you", [n.get("reason") or ""] + self._numbers(n))
+        elif name == "apply.waiting":  # whoever hears it can still stop it
+            many, by = len(n["changes"]), (n.get("actor") or {}).get("name")
+            self.say("approved", "%s, and can't be taken back. %s until %s" % (
+                ("%s has approved %s" % (by, plural(many, "change"))) if by else ("1 change is approved" if many == 1 else "%d changes are approved" % many),
+                "It can be stopped" if many == 1 else "They can be stopped", time.strftime("%H:%M", time.localtime(n["until"]))),
+                ["#%s %s" % x for x in zip(n["changes"], n.get("titles") or [])] if self.titles else self._numbers(n))
+        elif name == "apply.called_off":
+            by = (n.get("actor") or {}).get("name")
+            self.say("called_off", "%s didn't happen: %s changed their mind" % ("1 change" if len(n["changes"]) == 1 else "%d changes" % len(n["changes"]), by or "somebody"),
+                     self._numbers(n))
+        elif name == "apply.stopped" and n.get("late"):
+            self.say("stopped", "Nothing was applied: this computer was asleep or Rehearse was closed when the time was up", self._numbers(n))
         elif name == "apply.stopped":
             said = [n["budget"]] if n.get("budget") else (n.get("drift") or []) + [
                 "#%s: %s" % kv for kv in sorted((n.get("problems") or {}).items())]
@@ -207,7 +219,7 @@ class Alerts:
         while True:
             a = self._queue.get()
             try:
-                if a and self.plan:
+                if a and self.plan and any(k != "paired" for k, _ in self.to):
                     has = self.plan()
                     for feature, kinds in (("phone", ("phone",)), ("alerts", ("slack", "teams", "json"))):
                         if any(k in kinds for k, _ in self.to) and not plans.includes(has, feature):
@@ -217,6 +229,9 @@ class Alerts:
                                          plans.missing(feature, bool(self.link)) + self.or_else)
                     self.plan = None
                 for kind, url in self.to if a else ():
+                    if kind == "paired":  # phones that can open the review page itself: see phone.py
+                        url.tell(a)
+                        continue
                     body = SHAPES[kind](a)
                     if kind == "phone":
                         url, body["topic"] = url.rsplit("/", 1)
@@ -253,7 +268,7 @@ class Alerts:
             time.sleep(0.02)
 
 
-def start(**kw):
-    """Alerts for this run, or None when no webhook is set."""
-    to = places()
+def start(phones=None, **kw):
+    """Alerts for this run, or None when there is nobody to tell."""
+    to = places() + ([("paired", phones)] if phones else [])
     return Alerts(to, **kw) if to else None

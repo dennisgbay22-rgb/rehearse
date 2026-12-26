@@ -41,6 +41,11 @@ SECRET_RE = re.compile(r"\$\{secret:([A-Za-z_][A-Za-z0-9_]{0,63})\}")
 KINDS = {"file": "files", "db": "sql", "web": "web", "email": "email", "tool": "tools"}
 SECRET_HEADERS = ("authorization", "proxy-authorization", "x-api-key", "api-key", "cookie", "x-auth-token")
 MASK = "••••••"
+# how a person does these things here: an agent app that brings Rehearse along has words of its own for them
+WORDS = {"review": "run `rehearse review`", "key": "run `rehearse key` with the key you get",
+         "mail": "Give Rehearse REHEARSE_SMTP_HOST, REHEARSE_SMTP_USER, REHEARSE_SMTP_PASSWORD and REHEARSE_SMTP_FROM (or "
+                 "REHEARSE_EMAIL_DIR to save emails as files instead), then apply again",
+         "sender": "set REHEARSE_SMTP_FROM"}
 
 MB = 1024 * 1024
 MAX_BODY = MB
@@ -752,7 +757,9 @@ def fetch(method, url, headers=None, body=None, timeout=30, stay=False):
     if not any(k.lower() == "user-agent" for k in headers):
         headers["User-Agent"] = "rehearse/" + __version__
     data = None
-    if body is not None:
+    if isinstance(body, bytes):
+        data = body
+    elif body is not None:
         if isinstance(body, (dict, list)):
             data = json.dumps(body).encode("utf-8")
             if not any(k.lower() == "content-type" for k in headers):

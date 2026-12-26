@@ -345,35 +345,14 @@ class Persistence(RehearseCase):
         self.assertEqual(self.apply()["applied"], ["u1", "u2"])
 
     def test_review_works_after_the_agent_app_is_closed(self):
-        import subprocess
         self.ok("write_file", path="later.txt", content="written after the app closed\n")
         self.ok("send_email", to="b@example.com", subject="later", body="still sent")
         self.stop()
-        proc = subprocess.Popen([sys.executable, "-m", "rehearse", "review", "--no-open"], env=self.env,
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-        try:
-            import queue
-            import threading
-            lines = queue.Queue()
-            threading.Thread(target=lambda: [lines.put(x) for x in proc.stdout], daemon=True).start()
-            deadline = time.time() + 30
-            while True:
-                try:
-                    line = lines.get(timeout=max(0.1, deadline - time.time()))
-                except queue.Empty:
-                    self.fail("rehearse review showed no address within 30 seconds")
-                if line.startswith("http://"):
-                    break
-            with open(os.path.join(self.home, "current.json"), encoding="utf-8") as f:
-                self.info = json.load(f)
-            self.assertEqual(self.info["pid"], proc.pid)
-            self.assertEqual(self.apply()["applied"], ["u1", "u2"])
-            with open(os.path.join(self.ws, "later.txt"), encoding="utf-8") as f:
-                self.assertEqual(f.read(), "written after the app closed\n")
-            self.assertEqual(self.smtp.messages[0]["to"], ["b@example.com"])
-        finally:
-            proc.terminate()
-            proc.wait(timeout=10)
+        self.review_later()
+        self.assertEqual(self.apply()["applied"], ["u1", "u2"])
+        with open(os.path.join(self.ws, "later.txt"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "written after the app closed\n")
+        self.assertEqual(self.smtp.messages[0]["to"], ["b@example.com"])
 
     def test_credentials_are_not_kept_once_done(self):
         self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={},

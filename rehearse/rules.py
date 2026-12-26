@@ -426,6 +426,18 @@ def duration(text):
     return seconds
 
 
+def waiting(text, where):
+    """Time to change one's mind (grace.py): 30s, 10m or 1h, at most a day."""
+    m = re.fullmatch(r"\s*(\d{1,5})\s*(s|sec|seconds?)\s*", str(text), re.I)
+    try:
+        seconds = int(m.group(1)) if m else duration(text)
+    except RuleError:
+        seconds = 0
+    if not 0 < seconds <= 86400:
+        raise RuleError("%s is a time such as 30s, 10m or 1h, and at most a day" % where)
+    return seconds
+
+
 def moment(text):
     """Seconds since 1970 from 2026-12-24T15:00Z. It says which time zone it means, or it isn't taken."""
     m = re.fullmatch(r"(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d)(?::\d\d)?(Z|[+-]\d\d:?\d\d)", str(text).strip())
@@ -644,21 +656,21 @@ def reached(escalate, since, now=None):
 # where they are kept
 
 RULES, GRANTS = "rules.json", "grants.json"
-SETTINGS = ("rules", "escalate", "hooks", "judge", "calls")
+SETTINGS = ("rules", "escalate", "hooks", "judge", "calls", "tests", "wait")
 
 
 class Governance:
     """Everything that decides here: this computer's rules, or a pull request's policy."""
 
-    def __init__(self, rules=(), grants=(), escalate=(), hooks=None, judge=None, calls=None):
+    def __init__(self, rules=(), grants=(), escalate=(), hooks=None, judge=None, calls=None, tests=(), wait=0):
         self.rules, self.grants, self.escalate = list(rules), list(grants), list(escalate)
-        self.hooks, self.judge, self.calls = hooks or {}, judge, calls
+        self.hooks, self.judge, self.calls, self.tests, self.wait = hooks or {}, judge, calls, list(tests), wait
 
     def all(self):
         return self.rules + self.grants
 
     def __bool__(self):
-        return bool(self.rules or self.grants or self.escalate or self.hooks or self.judge or self.calls)
+        return bool(self.rules or self.grants or self.escalate or self.hooks or self.judge or self.calls or self.tests or self.wait)
 
 
 def _load(path):
@@ -688,8 +700,11 @@ def settings(found, where):
             hooks, judge_ = checks.checked(found.get("hooks", {})), checks.one(found["judge"], "judge") if "judge" in found else None
         except ValueError as e:
             raise RuleError(str(e))
+        tests = found.get("tests", [])
+        if not isinstance(tests, list) or not all(isinstance(t, str) and t.strip() for t in tests):
+            raise RuleError("`tests` is a list of commands, such as [\"npm test\"]")
         return {"rules": read(found.get("rules", [])), "escalate": steps(found.get("escalate", [])), "hooks": hooks,
-                "judge": judge_, "calls": calls}
+                "judge": judge_, "calls": calls, "tests": tests, "wait": waiting(found["wait"], "`wait`") if "wait" in found else 0}
     except RuleError as e:
         raise RuleError("%s: %s" % (where, e))
 
@@ -712,4 +727,6 @@ def for_computer(home, environ=None):
         raise RuleError("%s: %s" % (whole, e))
     theirs = settings(given, whole)
     theirs["rules"] += [r for r in own.get("rules", []) if r.do != "allow"]
+    theirs["tests"] += [t for t in own.get("tests", []) if t not in theirs["tests"]]
+    theirs["wait"] = max(theirs["wait"], own.get("wait", 0))
     return Governance(grants=grants, **theirs)

@@ -18,7 +18,7 @@
    "n": 1,
    "kind": "web",
    "title": "POST http://127.0.0.1:8765/tickets",
-   "status": "staged",
+   "status": "applying",
    "payload": {
     "method": "POST",
     "url": "http://127.0.0.1:8765/tickets",
@@ -33,7 +33,8 @@
    "result": null,
    "error": null,
    "created": 1798249306.159599,
-   "updated": 1798249306.159599
+   "updated": 1798249306.159599,
+   "conflict": null
   },
   "u2": {
    "id": "u2",
@@ -231,5 +232,6 @@
  },
  "run": "51878998692.1.demo",
  "requests": [],
- "sealed": "0801d9e238808e84ae3532475a16ea54"
+ "sealed": "0801d9e238808e84ae3532475a16ea54",
+ "round": 1798249870.8928254
 }

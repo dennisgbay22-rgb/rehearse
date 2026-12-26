@@ -18,7 +18,7 @@
    "n": 1,
    "kind": "web",
    "title": "POST http://127.0.0.1:8765/tickets",
-   "status": "applying",
+   "status": "applied",
    "payload": {
     "method": "POST",
     "url": "http://127.0.0.1:8765/tickets",
@@ -30,11 +30,21 @@
     "when": null
    },
    "token": "rh-7w7ohyuo",
-   "result": null,
+   "result": {
+    "id": 101,
+    "url": "http://127.0.0.1:8765/tickets/101",
+    "title": "Refund for damaged order 1042",
+    "customer": "ada@example.com",
+    "status": "open",
+    "location": "http://127.0.0.1:8765/tickets/101"
+   },
    "error": null,
    "created": 1798249306.159599,
    "updated": 1798249306.159599,
-   "conflict": null
+   "conflict": null,
+   "http_status": 201,
+   "reference": null,
+   "applied_at": 1798249871.949933
   },
   "u2": {
    "id": "u2",
@@ -233,5 +243,5 @@
  "run": "51878998692.1.demo",
  "requests": [],
  "sealed": "0801d9e238808e84ae3532475a16ea54",
- "round": 1798249870.8928254
+ "round": 1798249871.9500203
 }

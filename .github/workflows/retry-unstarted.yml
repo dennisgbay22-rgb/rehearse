@@ -1,6 +1,7 @@
 # GitHub sometimes cancels a Mac job after about 15 minutes in its queue without ever starting it ("The job was
-# not acquired by Runner of type hosted"). When that is the only reason a run didn't pass, ask again, up to nine
-# more times. A job that started and failed is never retried, and neither is one a person cancelled.
+# not acquired by Runner of type hosted"). When that is the only reason a run didn't pass, ask again, for about ten
+# hours: up to 40 tries, and GitHub allows 50. On a busy day no Mac is free for hours, and at night there are some.
+# A job that started and failed is never retried, and neither is one a person cancelled.
 name: retry jobs GitHub never started
 on:
   workflow_run:
@@ -11,7 +12,7 @@ permissions:
   checks: read
 jobs:
   retry:
-    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 10
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 40
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

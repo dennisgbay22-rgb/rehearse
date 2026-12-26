@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["macos-15-intel", "macos-15", "macos-26"]' || '["macOS"]') }}
-    runs-on: ${{ matrix.os != 'macOS' && matrix.os || (contains(fromJSON('["1", "3", "5", "7", "9"]'), github.run_attempt) && 'macos-latest' || 'macos-15-intel') }}
+    runs-on: ${{ matrix.os != 'macOS' && matrix.os || ((endsWith(github.run_attempt, '1') || endsWith(github.run_attempt, '3') || endsWith(github.run_attempt, '5') || endsWith(github.run_attempt, '7') || endsWith(github.run_attempt, '9')) && 'macos-latest' || 'macos-15-intel') }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5

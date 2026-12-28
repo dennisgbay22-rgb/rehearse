@@ -12,3 +12,5 @@ ticket and the refund, the placeholders become the real ticket link and refund n
 its condition doesn't hold.
 
 Nothing here touches anything real: the helpdesk runs inside the workflow, and emails are saved as files.
+
+This pull request runs the live demo: the changeset below was posted by the Rehearse Action.

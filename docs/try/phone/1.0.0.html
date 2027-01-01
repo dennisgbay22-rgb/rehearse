@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-bMT/NkEJe9Xb1YH5gKWYDg81IPBjxtNbzy0WBs4G/VU=' 'sha256-4tUJLBbzhn6dH0o9XUiemUkCyJx6N47VSjYuz+6PoPI='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-bMT/NkEJe9Xb1YH5gKWYDg81IPBjxtNbzy0WBs4G/VU=' 'sha256-hmGticZOuM86EyCCl3szUDqkBVIpWrwZHMHVUg+9gjs='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <title>Rehearse: review the changes</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3Cmask id='c'%3E%3Crect width='64' height='64' fill='%23fff'/%3E%3Crect x='19' y='19' width='42' height='42' rx='12' fill='%23000'/%3E%3C/mask%3E%3C/defs%3E%3Crect x='5' y='5' width='36' height='36' rx='9' fill='none' stroke='%23CF8D1C' stroke-width='5' stroke-dasharray='8.2 5.6' stroke-linecap='round' mask='url(%23c)'/%3E%3Crect x='23' y='23' width='36' height='36' rx='9' fill='%2322A262'/%3E%3C/svg%3E">
@@ -587,14 +587,14 @@ const un64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")
 const to64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const device = window.REHEARSE_DEVICE || (async (what, o) => {  // on a phone, the page around this one asks (docs/assets/phone.js)
   if (!window.PublicKeyCredential) throw new Error("This browser has no passkeys. Chrome, Edge, Safari and Firefox have them.");
-  const same = {challenge: un64(o.challenge), timeout: o.seconds * 1000}, those = o.passkeys.map((id) => ({type: "public-key", id: un64(id)}));
+  const same = {challenge: un64(o.challenge), timeout: o.seconds * 1000}, those = o.passkeys.map((p) => Object.assign({type: "public-key", id: un64(p.id)}, p.ways.length ? {transports: p.ways} : {}));
   if (what === "sign") {
     const c = await navigator.credentials.get({publicKey: Object.assign(same, {rpId: o.site, allowCredentials: those, userVerification: "required"})}), r = c.response;
     return {id: to64(c.rawId), client: to64(r.clientDataJSON), device: to64(r.authenticatorData), signature: to64(r.signature)};
   }
   const c = await navigator.credentials.create({publicKey: Object.assign(same, {rp: {id: o.site, name: "Rehearse"}, user: {id: un64(o.user), name: o.person, displayName: o.person},
     pubKeyCredParams: o.algorithms.map((alg) => ({type: "public-key", alg})), excludeCredentials: those, attestation: "none", authenticatorSelection: {userVerification: "required", residentKey: "discouraged"}})}), r = c.response;
-  return {id: to64(c.rawId), client: to64(r.clientDataJSON), device: to64(r.getAuthenticatorData()), alg: r.getPublicKeyAlgorithm(), key: to64(r.getPublicKey())};
+  return {id: to64(c.rawId), client: to64(r.clientDataJSON), device: to64(r.getAuthenticatorData()), alg: r.getPublicKeyAlgorithm(), key: to64(r.getPublicKey()), ways: r.getTransports ? r.getTransports() : []};
 });
 const press = () => new Promise((yes, no) => {  // an older Safari only asks right after a press, and this one is too long ago: one more does it
   const d = document.createElement("dialog");

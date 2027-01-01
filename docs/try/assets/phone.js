@@ -242,14 +242,16 @@ async function answer(s, {id, path, body}) {
 const to64 = (b) => b64(new Uint8Array(b));
 async function device(what, o) {
   if (!window.PublicKeyCredential) throw new Error("This browser has no passkeys. Chrome, Safari, Edge and Firefox have them.");
-  const same = {challenge: unb64(o.challenge), timeout: o.seconds * 1000}, those = o.passkeys.map((id) => ({type: "public-key", id: unb64(id)}));
+  // It is this phone itself that is meant. An Android phone that doesn't hear that asks for a separate key, held to its back
+  const same = {challenge: unb64(o.challenge), timeout: o.seconds * 1000, hints: ["client-device"]}, those = o.passkeys.map((p) => ({type: "public-key", id: unb64(p.id), transports: ["internal"]}));
   if (what === "sign") {
     const c = await navigator.credentials.get({publicKey: Object.assign(same, {rpId: o.site, allowCredentials: those, userVerification: "required"})}), r = c.response;
     return {id: to64(c.rawId), client: to64(r.clientDataJSON), device: to64(r.authenticatorData), signature: to64(r.signature)};
   }
   const c = await navigator.credentials.create({publicKey: Object.assign(same, {rp: {id: o.site, name: "Rehearse"}, user: {id: unb64(o.user), name: o.person, displayName: o.person},
-    pubKeyCredParams: o.algorithms.map((alg) => ({type: "public-key", alg})), excludeCredentials: those, attestation: "none", authenticatorSelection: {userVerification: "required", residentKey: "discouraged"}})}), r = c.response;
-  return {id: to64(c.rawId), client: to64(r.clientDataJSON), device: to64(r.getAuthenticatorData()), alg: r.getPublicKeyAlgorithm(), key: to64(r.getPublicKey())};
+    pubKeyCredParams: o.algorithms.map((alg) => ({type: "public-key", alg})), excludeCredentials: those, attestation: "none",
+    authenticatorSelection: {authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged"}})}), r = c.response;
+  return {id: to64(c.rawId), client: to64(r.clientDataJSON), device: to64(r.getAuthenticatorData()), alg: r.getPublicKeyAlgorithm(), key: to64(r.getPublicKey()), ways: ["internal"]};
 }
 // Older iPhones and iPads only ask for the finger right after a press on the page that asks, and this press was in the frame. One more press does it
 const press = () => new Promise((yes, no) => {

@@ -94,8 +94,8 @@ class Phone:
     def whole(self, n):
         return n in self.answers and len(self.answers[n]) >= self.answers[n][0][0].get("parts", 1)
 
-    def who(self):
-        head, body = self.ask({"ask": "who"})
+    def who(self, seconds=15):
+        head, body = self.ask({"ask": "who"}, seconds=seconds)
         return dict(json.loads(body), line=head["from"])
 
     def call(self, path, body=None, to=None, **more):
@@ -345,14 +345,21 @@ class FromThePhone(InOneProcess):
         self.assertEqual(len(p.answers[n]), 1)
         self.relay.hang_up()  # a new connection has a new name, so the old message is for nobody
         until(lambda: p.over)
-        until(lambda: self.phones()["phones"][0]["here"], 30)
         until(lambda: self._dials(p), 20)
-        was, p.at = p.at, p.who()["line"]
+        was, p.at = p.at, until(lambda: self._who(p), 60)["line"]
         self.assertNotEqual(was, p.at)
         p.line.send(sealed)
         p.send({"ask": "GET", "to": was, "path": "/api/changes", "id": "old"})
         self.assertEqual(p.call("/api/changes")[0]["status"], 200)
         self.assertEqual((len(p.answers[n]), "old" in p.answers), (1, False))
+
+    @staticmethod
+    def _who(p):
+        """What the phone asks for reaches nobody while the computer is still on its way back."""
+        try:
+            return p.who(3)
+        except AssertionError:
+            return None
 
     @staticmethod
     def _dials(p):

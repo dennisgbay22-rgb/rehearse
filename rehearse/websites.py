@@ -12,37 +12,15 @@ import os
 import re
 import shutil
 import socket
-import sys
 import tempfile
 import threading
 import urllib.parse
 import urllib.request
 
+from . import doors
+
 PORT, MOST = 3128, 64  # where the proxy is behind the wall; connections at once
 HOST = re.compile(r"(\*\.)?([a-z0-9_]([a-z0-9_-]*[a-z0-9_])?\.)+[a-z][a-z0-9-]*[a-z0-9]", re.I)
-
-# Runs behind the wall on Linux, where 127.0.0.1 is another one than outside: it leads from there to a socket in a folder
-INSIDE = """import os, socket, sys, threading
-s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(("127.0.0.1", int(sys.argv[2]))); s.listen(64)
-if os.fork(): os._exit(0)
-os.setsid(); null = os.open(os.devnull, os.O_RDWR)
-for n in (0, 1, 2): os.dup2(null, n)
-def pour(a, b):
-    try:
-        while True:
-            data = a.recv(65536)
-            if not data: break
-            b.sendall(data)
-    except OSError: pass
-    for x in (a, b):
-        try: x.shutdown(socket.SHUT_RDWR)
-        except OSError: pass
-while True:
-    a = s.accept()[0]
-    try: b = socket.socket(socket.AF_UNIX); b.connect(sys.argv[1])
-    except OSError: a.close(); continue
-    for x, y in ((a, b), (b, a)): threading.Thread(target=pour, args=(x, y), daemon=True).start()
-"""
 
 
 def read(given):
@@ -113,15 +91,15 @@ class Way:
         self.sites, self.reached, self.refused, self._lock, self._many = dict(sites), {}, {}, threading.Lock(), threading.Semaphore(MOST)
         self.folder = tempfile.mkdtemp(prefix="rh-") if unix else None
         if unix:
+            self.at = os.path.join(self.folder, "out")
             self._s = socket.socket(socket.AF_UNIX)
-            self._s.bind(os.path.join(self.folder, "out"))
-            with open(os.path.join(self.folder, "in.py"), "w", encoding="utf-8") as f:
-                f.write(INSIDE)
+            self._s.bind(self.at)
             self.port = PORT
         else:
             self._s = socket.socket()
             self._s.bind(("127.0.0.1", 0))
             self.port = self._s.getsockname()[1]
+            self.at = "127.0.0.1:%d" % self.port
         self._s.listen(MOST)
         self._open = set()
         threading.Thread(target=self._serve, daemon=True, name="rehearse-way-out").start()
@@ -136,17 +114,24 @@ class Way:
         if self.folder:
             shutil.rmtree(self.folder, ignore_errors=True)
 
-    def behind_the_wall(self, command):
-        """(the command, what it has to see to find the way, its environment)"""
+    def environment(self):
+        """How a program hears where the way out is."""
         env = {k: "http://127.0.0.1:%d" % self.port for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy")}
         env.update(NO_PROXY="localhost,127.0.0.1,::1", no_proxy="localhost,127.0.0.1,::1")
         java = "-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=%d" % self.port
         env.update(MAVEN_OPTS=java, GRADLE_OPTS=java)
+        return env
+
+    def door(self):
+        """For a wall that isn't Rehearse's own: which port behind it leads where (walls.py)."""
+        return {"port": self.port, "socket" if self.folder else "address": self.at}
+
+    def behind_the_wall(self, command):
+        """(the command, what it has to see to find the way, its environment)"""
         if not self.folder:
-            return command, [], env
-        python = os.path.realpath(sys.executable)
-        shown = [(self.folder, "/run/rehearse")] + [(p, p) for p in {os.path.realpath(sys.base_prefix)} if p not in ("/usr", "/")]
-        return "'%s' -I -S /run/rehearse/in.py /run/rehearse/out %d && {\n%s\n}" % (python.replace("'", "'\\''"), self.port, command), shown, env
+            return command, [], self.environment()
+        command, shown = doors.leads([self], command)
+        return command, shown, self.environment()
 
     def _serve(self):
         while True:
@@ -254,25 +239,7 @@ def _connect(host, port):
     """A connection to this host, through the proxy that this computer is set to use, if there is one."""
     proxy = urllib.request.getproxies().get("https")
     if proxy and not urllib.request.proxy_bypass(host):
-        p = urllib.parse.urlsplit(proxy if "://" in proxy else "http://" + proxy)
-        if p.scheme != "http":
-            raise ValueError("this computer's proxy (%s) isn't one that programs can go through" % p.scheme)
-        s = socket.create_connection((p.hostname, p.port or 80), 30)
-        try:
-            key = base64.b64encode(urllib.parse.unquote("%s:%s" % (p.username, p.password or "")).encode()).decode() if p.username else ""
-            s.sendall(("CONNECT %s:%d HTTP/1.1\r\nHost: %s:%d\r\n%s\r\n" % (host, port, host, port, "Proxy-Authorization: Basic %s\r\n" % key if key else "")).encode("ascii"))
-            answer = b""
-            while b"\r\n\r\n" not in answer:
-                data = s.recv(1)  # not one byte of what comes after it
-                if not data or len(answer) > 65536:
-                    raise OSError("this computer's proxy hung up")
-                answer += data
-            if not re.match(rb"HTTP/1\.[01] 200\b", answer):
-                raise OSError("this computer's proxy said: %s" % answer.split(b"\r\n")[0].decode("ascii", "replace"))
-            return s
-        except BaseException:
-            s.close()
-            raise
+        return _through(proxy, host, port)
     for family, kind, proto, _, address in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM):
         if not _public(address[0]):
             raise ValueError("%s leads to this computer itself" % host)
@@ -285,3 +252,26 @@ def _connect(host, port):
             s.close()
             last = e
     raise last
+
+
+def _through(proxy, host, port):
+    """A connection to this host that this computer's proxy has opened."""
+    p = urllib.parse.urlsplit(proxy if "://" in proxy else "http://" + proxy)
+    if p.scheme != "http":
+        raise ValueError("this computer's proxy (%s) isn't one that programs can go through" % p.scheme)
+    s = socket.create_connection((p.hostname, p.port or 80), 30)
+    try:
+        key = base64.b64encode(urllib.parse.unquote("%s:%s" % (p.username, p.password or "")).encode()).decode() if p.username else ""
+        s.sendall(("CONNECT %s:%d HTTP/1.1\r\nHost: %s:%d\r\n%s\r\n" % (host, port, host, port, "Proxy-Authorization: Basic %s\r\n" % key if key else "")).encode("ascii"))
+        answer = b""
+        while b"\r\n\r\n" not in answer:
+            data = s.recv(1)  # not one byte of what comes after it
+            if not data or len(answer) > 65536:
+                raise OSError("this computer's proxy hung up")
+            answer += data
+        if not re.match(rb"HTTP/1\.[01] 200\b", answer):
+            raise OSError("this computer's proxy said: %s" % answer.split(b"\r\n")[0].decode("ascii", "replace"))
+        return s
+    except BaseException:
+        s.close()
+        raise

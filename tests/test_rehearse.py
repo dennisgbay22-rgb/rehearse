@@ -100,6 +100,30 @@ class ReferencesAndOrder(RehearseCase):
         self.assertIn("not a reference", self.tool("send_email", to="a@b.c", subject="x",
                                                    body="rh-zzzzzzzz")[0])
 
+    def test_names_in_a_file_that_only_look_like_references(self):
+        """Red Hat has rh-python36 and <rh-accordion>: a project with such names has to work as any other."""
+        old = "RUN yum install rh-python36 rh-postgresql96\n<rh-accordion>one</rh-accordion>\n"
+        os.makedirs(os.path.join(self.ws, "rh-python36"))
+        for path, text in (("Dockerfile", old), ("rh-python36/rh-varnish6.txt", "as it is\n")):
+            with open(os.path.join(self.ws, path), "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        real = lambda path: open(os.path.join(self.ws, path), encoding="utf-8").read()
+        t = self.token(self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={}))
+        said = self.ok("edit_file", path="Dockerfile", old_text="one", new_text="two %s.id" % t)
+        self.assertNotIn("not a reference", said)  # those names stood there before
+        said = self.ok("write_file", path="new.txt", content="rh-varnish6, rh-mongodb36-server and %s.id\n" % t)
+        self.assertIn("rh-varnish6 in it is not a reference from this rehearsal, so it stays there as it is", said)
+        self.assertNotIn("rh-mongodb", said)  # a piece of a longer name
+        self.ok("edit_file", path="rh-python36/rh-varnish6.txt", old_text="as it is", new_text="changed")
+        self.assertIn("cannot contain a reference", self.tool("write_file", path="%s.txt" % t, content="x")[0])
+        units = {u["title"]: u for u in self.changes()["units"]}
+        self.assertEqual([units[n]["doubts"] for n in ("Edit Dockerfile", "Create new.txt")], [
+            [], ["rh-varnish6 looks like a placeholder, but nothing here fills it in, so it stays in the file as it is"]])
+        self.assertEqual({o["would"] for o in self.api_call("/api/whatif", {"assume": {"1": {"id": 5}}})["outcome"]}, {"happen"})
+        self.assertEqual(len(self.apply()["applied"]), 4)
+        self.assertEqual(real("Dockerfile"), old.replace("one", "two 500"))
+        self.assertEqual((real("new.txt"), real("rh-python36/rh-varnish6.txt")), ("rh-varnish6, rh-mongodb36-server and 500\n", "changed\n"))
+
     def test_a_field_that_does_not_exist_stops_with_a_clear_message(self):
         t = self.token(self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={}))
         self.ok("send_email", to="a@example.com", subject="x", body="see %s.permalink_v2" % t)
@@ -407,8 +431,8 @@ class ReviewPageSecurity(RehearseCase):
         url = "http://127.0.0.1:%d/api/apply" % self.info["port"]
         self.assertIn("review page", self.tool("http_request", method="POST", url=url, body={})[0])
         self.assertIn("outside the workspace", self.tool("read_file", path="../../etc/passwd")[0])
-        self.assertIn("cannot contain a reference", self.tool("write_file", path="rh-abcdefgh.txt",
-                                                              content="x")[0])
+        t = self.token(self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={}))
+        self.assertIn("cannot contain a reference", self.tool("write_file", path="%s.txt" % t, content="x")[0])
         self.assertIn("line break", self.tool("http_request", url=self.api.url + "/status",
                                               headers={"X": "a\r\nb: c"})[0])
 

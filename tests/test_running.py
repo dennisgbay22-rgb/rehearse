@@ -558,8 +558,10 @@ class Tricks(Rehearsed):
         self.nothing_leaked(text)
 
     def test_names(self):
-        text = self.ok("run_program", command="touch \"$(printf 'a\\nb')\" \"$(printf '\\377')\"; echo x > 'rh-abcdefgh.txt'; echo ok > \"it's \\\"fine\\\" \\$HOME.txt\"; mkdir -p .rehearse; echo x > .rehearse/x")
-        self.assertEqual([u["title"] for u in self.changes()["units"]], ["Create it's \"fine\" $HOME.txt"], text)
+        t = self.token(self.ok("http_request", method="POST", url=self.api.url + "/tickets", body={}))
+        text = self.ok("run_program", command="touch \"$(printf 'a\\nb')\" \"$(printf '\\377')\"; echo x > '%s.txt'; echo ok > \"it's \\\"fine\\\" \\$HOME.txt\"; echo ok > rh-abcdefgh.txt; mkdir -p .rehearse; echo x > .rehearse/x" % t)
+        self.assertEqual({u["title"] for u in self.changes()["units"] if u["kind"] == "file"}, {"Create it's \"fine\" $HOME.txt", "Create rh-abcdefgh.txt"}, text)
+        self.assertIn("a file path cannot contain a reference", text)
         self.assertIn("no file can be staged under that name", text)
 
     def test_gits_own_folder(self):

@@ -63,6 +63,14 @@ class ReviewServer:
         """Whether somebody has the page in front of them (on="phone": on a phone): it asks for news every few seconds then."""
         return any(time.time() - at < 10 for where, at in self._looked.items() if on in (None, where))
 
+    def last_look(self, seconds=4):
+        """Before Rehearse ends: whoever has the page open still gets to see how it ended, and isn't left with a page that nobody answers."""
+        if self.watched():
+            self.session.over, since = True, time.time()
+            while time.time() < since + seconds and not any(at > since for at in self._looked.values()):
+                time.sleep(0.05)
+            time.sleep(1.5 if self.watched("phone") else 0.3)  # for the answer to get there
+
     def address(self, seconds=120):
         """Where a browser opens the page. With once it is a new address each time, which works one time and for a while."""
         if not self.once:

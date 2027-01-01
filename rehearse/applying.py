@@ -347,7 +347,7 @@ class Applying:
         except Exception as e:  # noqa: BLE001 - any failure to look again is itself worth showing
             what = r.get("path") or r.get("url") or r.get("sql") or r.get("tool")
             return {"key": r["key"], "source": src, "what": what, "message": "This can't be read again now: %s" % e,
-                    "diffs": []}
+                    "diffs": [], "unread": True}
         return None
 
     def _ask_again(self, r):
@@ -776,7 +776,7 @@ class Applying:
         path = os.path.join(self.root, p["path"])
         final = None
         if p["final_blob"] and not p.get("raw"):
-            final, missing = substitute(self.store.blob(p["final_blob"]), resolve)
+            final, missing = substitute(self.store.blob(p["final_blob"]), self.in_files(resolve))
             if missing:
                 raise Unresolved(missing)
         if not within(path, self.root):

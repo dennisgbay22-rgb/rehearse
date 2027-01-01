@@ -64,6 +64,7 @@ class Ran:
 
     def __init__(self, code, output, seconds, late=False, stopped=False):
         self.code, self.output, self.seconds, self.late, self.stopped = code, output, seconds, late, stopped
+        self.said, self.refused_why, self.drawn = [], None, None  # what another wall says about it (walls.py), why nothing of it may be kept, which fork counts
 
 
 # where there is a wall
@@ -213,6 +214,18 @@ def run(command, copy, own_home, seen_as, folder=".", seconds=120, shown=(), hid
             f.close()
 
 
+def attended(command, copy, own_home, seen_as, folder, shown, hide, more, attend, ports=()):
+    """The same wall around an app that a person works with (inside.py): it goes on until it ends by itself, with the terminal that attend() gives it.
+    ports: its doors, where the wall can't keep this computer's own ports out of sight."""
+    linux = system() == "linux"
+    line, files, env = (_bubblewrap if linux else _seatbelt)(command, copy, own_home, seen_as, folder, shown, hide, None, more, tuple(ports))
+    try:
+        return attend(line, env, [f.fileno() for f in files], None if linux else os.path.join(copy, folder))
+    finally:
+        for f in files:
+            f.close()
+
+
 def _limits():
     import resource
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -269,9 +282,11 @@ def _end(p):
 
 # Linux
 
-def _bubblewrap(command, copy, own_home, seen_as, folder, shown, hide, environ, more):
+def _bubblewrap(command, copy, own_home, seen_as, folder, shown, hide, environ, more, attended=None):
     home = home_folder()
-    a = ["--unshare-all", "--unshare-user", "--die-with-parent", "--new-session", "--cap-drop", "ALL", "--hostname", "rehearsal"]
+    a = ["--unshare-all", "--unshare-user", "--die-with-parent", "--cap-drop", "ALL", "--hostname", "rehearsal"]
+    if attended is None:  # an app with a terminal has one of its own (terminal.py), and the person's is out of its reach
+        a.append("--new-session")
     if _can("--disable-userns"):
         a.append("--disable-userns")  # a namespace inside the wall gives a program much more of the kernel to play with
     for p in SYSTEM:
@@ -296,7 +311,7 @@ def _bubblewrap(command, copy, own_home, seen_as, folder, shown, hide, environ, 
         a += ["--ro-bind", source, at]
     a += ["--chdir", os.path.normpath(os.path.join(seen_as, folder)), "--clearenv"]
     for k, v in sorted(dict(environment(home, environ), **more).items()):
-        a += ["--setenv", k, v]
+        a += ["--setenv", k, v] if v is not None else []
     files = []
 
     def given(data):
@@ -386,6 +401,11 @@ MAC_RULES = """(version 1)
 """ % (8 * "[A-Za-z0-9]")  # what Apple's diff makes there to read from a pipe, whatever TMPDIR says. It takes it away again at once
 
 
+# where databases and other services of a computer are usually found
+SERVICES = (22, 25, 88, 111, 143, 389, 445, 465, 587, 631, 636, 993, 1433, 1521, 2049, 2375, 2376, 2379, 3306, 3389, 4222, 5432, 5433, 5672, 5900, 5984, 6379, 6380, 6443,
+            7474, 7687, 8086, 8200, 8500, 9042, 9092, 9200, 9300, 11211, 11434, 15672, 26257, 27017, 27018)
+
+
 def _quoted(path):
     return '"%s"' % path.replace("\\", "\\\\").replace('"', '\\"')
 
@@ -396,7 +416,7 @@ def _busy_ports():
     return sorted({int(m.group(1)) for m in re.finditer(r"^tcp\S*\s+\d+\s+\d+\s+\S+[.:](\d+)\s+\S+\s+LISTEN", said, re.M)})
 
 
-def _seatbelt(command, copy, own_home, seen_as, folder, shown, hide, environ, more):
+def _seatbelt(command, copy, own_home, seen_as, folder, shown, hide, environ, more, attended=None):
     """On macOS nothing can be shown under another name: a program sees the copy where it is."""
     home, tmp = home_folder(), os.path.join(own_home, "tmp")
     copy, own_home = os.path.realpath(copy), os.path.realpath(own_home)
@@ -419,7 +439,9 @@ def _seatbelt(command, copy, own_home, seen_as, folder, shown, hide, environ, mo
              "(allow network-bind network-inbound network-outbound %s)" % " ".join("(subpath %s)" % _quoted(p) for p in (copy, own_home)),
              '(allow network-bind (local tcp "*:*"))\n(allow network-inbound (local tcp "localhost:*"))\n(allow network-outbound (remote tcp "localhost:*"))']
     way_out = re.search(r":(\d+)$", more.get("HTTPS_PROXY", ""))
-    rules += ['(deny network-outbound (remote tcp "localhost:%d"))' % p for p in _busy_ports() if not way_out or p != int(way_out.group(1))]
+    doors = set(attended or ()) | ({int(way_out.group(1))} if way_out else set())
+    # an app goes on for hours, and the person may start a database meanwhile
+    rules += ['(deny network-outbound (remote tcp "localhost:%d"))' % p for p in sorted(set(_busy_ports()) | set(SERVICES if attended is not None else ())) if p not in doors]
     env = dict(environment(home, environ), HOME=own_home, TMPDIR=tmp, CLANG_MODULE_CACHE_PATH=os.path.join(tmp, "modules"), **more)
     for p in apples:  # what /usr/bin has are only signposts to these
         env["PATH"] = ":".join(x if x != "/usr/bin" else os.path.join(p, "usr", "bin") + ":/usr/bin" for x in env["PATH"].split(":"))
@@ -427,7 +449,7 @@ def _seatbelt(command, copy, own_home, seen_as, folder, shown, hide, environ, mo
         sdk = os.path.join(p, "SDKs" if "CommandLineTools" in p else "Platforms/MacOSX.platform/Developer/SDKs", "MacOSX.sdk")
         if os.path.isdir(sdk):
             env.setdefault("SDKROOT", sdk)
-    return [SEATBELT, "-p", "\n".join(rules)] + shell(command), [], env
+    return [SEATBELT, "-p", "\n".join(rules)] + shell(command), [], {k: v for k, v in env.items() if v is not None}
 
 
 def _lead(top, name, to):

@@ -5,7 +5,9 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
+import signal
 import sys
 import time
 import webbrowser
@@ -44,7 +46,8 @@ def cmd_key(args):
     print("Polar couldn't be reached to check this computer's key. Everything works meanwhile." if plan == "unverified" else
           "This computer has the %s plan." % plans.called(plan))
     for feature, name in (("phone", "Approving from your phone, which rings"), ("phones", "More than one phone"), ("programs", "Programs and tests without a limit"),
-                          ("tests", "Nothing happens unless the tests pass"), ("websites", "Websites that programs may use"), ("postgres", "Postgres"),
+                          ("tests", "Nothing happens unless the tests pass"), ("websites", "Websites that programs may use"),
+                          ("inside", "Nothing goes around your approval"), ("postgres", "Postgres"),
                           ("rules", "Rules and checks of your own"), ("budgets", "A budget for every agent together"), ("wait", "Time to change your mind"), ("undo", "Undo"),
                           ("grants", "Grants for a while"), ("escalation", "Escalation"), ("advice", "Advice from an AI of your own"),
                           ("policies", "Approval policies on pull requests"), ("alerts", "Alerts in Slack, Teams or a webhook")):
@@ -365,8 +368,8 @@ def cmd_setup(args):
     return 0
 
 
-def cmd_serve(args, upstream):
-    from .server import serve
+def _session(args, upstream, **more):
+    """A rehearsal as the options ask for it."""
     from .session import Session, workflow_run
     ups, envs = {}, {}
     if args.servers:
@@ -390,18 +393,83 @@ def cmd_serve(args, upstream):
         raise SystemExit("rehearse: --wait works where somebody approves on this computer. On a pull request, put `wait` in .github/rehearse.json")
     waiting = wait(args.wait)
     governed(wait=False)
-    session = Session(workspace=args.workspace, sqlite=args.sqlite, upstreams=ups, upstream_env=envs,
-                      budget=per_changeset, shared_budget=across, read_tools=args.read_tool, write_tools=args.write_tool,
-                      http=not args.no_http, email=not args.no_email, programs=not args.no_run, tests=args.tests, websites=websites(args.website), new=args.new, review_port=args.port,
-                      secret_hosts=_secret_hosts(args.secret), apply_now=not args.no_apply_now,
-                      database=covered(args.database or os.environ.get("REHEARSE_DATABASE") or None), plugin_args=args,
-                      undo_rules=args.undo, apis=args.api, max_file=args.max_file, agent=args.agent, wait=waiting)
+    return Session(**dict(dict(
+        workspace=args.workspace, sqlite=args.sqlite, upstreams=ups, upstream_env=envs, budget=per_changeset, shared_budget=across, read_tools=args.read_tool,
+        write_tools=args.write_tool, http=not args.no_http, email=not args.no_email, tests=args.tests, websites=websites(args.website),
+        wall=args.wall or os.environ.get("REHEARSE_WALL"), new=args.new, review_port=args.port, secret_hosts=_secret_hosts(args.secret),
+        database=covered(args.database or os.environ.get("REHEARSE_DATABASE") or None), plugin_args=args, undo_rules=args.undo, apis=args.api,
+        max_file=args.max_file, agent=args.agent, wait=waiting), **more))
+
+
+def cmd_serve(args, upstream):
+    from .server import serve
+    session = _session(args, upstream, programs=not args.no_run, apply_now=not args.no_apply_now)
     if args.open:
         _open(session.review.url)
     if updates.line(session.home):
         _say(updates.line(session.home))
     serve(session)
     return 0
+
+
+def cmd_run(args):
+    """An AI app behind the wall. It ends when the app has ended and the person is done with what waits."""
+    from .inside import Inside, waiting
+    from .wall import NoWall
+    needs("inside")
+
+    def ended(*_):
+        raise SystemExit(1)
+    for name in ("SIGTERM", "SIGHUP"):  # a closed window, for example: what the app has done until then is kept all the same
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), ended)
+    session = _session(args, None, log=lambda m: None)
+    again = "rehearse review" + "".join(" --secret " + shlex.quote(x) for x in args.secret)  # where a secret may go isn't saved with the changes
+    try:
+        it = Inside(session, [args.app] + args.arguments, asks=args.ask, forks=args.forks)
+    except NoWall as e:
+        raise SystemExit("rehearse: nothing was started. %s" % e)
+    try:
+        it.prepare()
+        _say("%s works in %s of %s. Whatever it changes waits for you here%s:" % (
+            it.app.title, "a copy" if (it.w.forks or 1) == 1 else "%d forks" % it.w.forks, session.root, ", once it has ended and been checked" if it.w.forks else ""))
+        print("  " + session.review.url, file=sys.stderr, flush=True)
+        _open(session.review.url, args.no_open)
+        ran = it.run()
+    except NoWall as e:
+        raise SystemExit("rehearse: %s" % e)
+    except KeyboardInterrupt:  # in a terminal, the app gets it and decides what it means
+        left = len(waiting(session))
+        _say("%s was stopped. %s" % (it.app.title, "Nothing is waiting." if not left else "%s: %s" % ("1 change is waiting" if left == 1 else "%d changes are waiting" % left, again)))
+        return 130
+    finally:
+        it.close()
+    for line in ran.said:
+        _say(visible(line))
+    if ran.refused_why:
+        _say("nothing of this run is kept: %s" % visible(ran.refused_why))
+    for name, why in sorted(it.live.others.items())[:20]:
+        _say("not kept: %s (%s)" % (visible(name), why))
+    closed = session.state["inside"].get("closed")
+    if closed:
+        _say("%s wanted to reach %s%s. If it needs that, start it with --website and the name." % (
+            it.app.title, ", ".join(visible(x)[:100] for x in closed[:5]), " and %d more" % (len(closed) - 5) if len(closed) > 5 else ""))
+    left = waiting(session)
+    _say("%s has ended%s. %s" % (it.app.title, "" if ran.code == 0 else " (exit code %d)" % ran.code, "Nothing is waiting." if not left else
+                                 "1 change is waiting:" if len(left) == 1 else "%d changes are waiting:" % len(left)))
+    for c in left[:50]:
+        print("  #%d %s" % (c["n"], visible(" ".join(c["title"].split()))[:150]), file=sys.stderr)
+    if left and (args.no_wait or not sys.stdin.isatty()):
+        _say("approve or discard them with: %s" % again)
+    elif left:
+        _say("approve or discard them at %s. Ctrl+C ends this. What waits is kept, and `%s` opens it again." % (session.review.url, again))
+        try:
+            while waiting(session) or session.state.get("grace"):
+                time.sleep(0.5)
+        except KeyboardInterrupt:
+            print(file=sys.stderr)
+    session.review.last_look()
+    return ran.code if ran.code >= 0 else 128 - ran.code
 
 
 def cmd_review(args):
@@ -428,7 +496,7 @@ def cmd_review(args):
     from .session import Session
     envs = servers(args.servers)[1] if args.servers else {}
     session = Session(home=home, session_dir=target, upstream_env=envs, review_port=args.port,
-                      log=lambda m: None, secret_hosts=_secret_hosts([]), plugin_args=args)
+                      log=lambda m: None, secret_hosts=_secret_hosts(args.secret), plugin_args=args)
     print("Reviewing %s" % target)
     print(session.review.url)
     if updates.line(session.home):
@@ -495,6 +563,48 @@ def cmd_clean(args):
     return 0
 
 
+def _rehearsal_options(p):
+    """What any rehearsal can be asked for, whichever command begins it."""
+    p.add_argument("--workspace", "-w", help="the folder the agent may read and change (default: the current one)")
+    p.add_argument("--sqlite", help="a SQLite database the agent may query and change")
+    p.add_argument("--database", metavar="URL",
+                   help="a database URL (sqlite:///file.db, or postgres://... with the Pro plan and up). The password "
+                        "comes from the URL or PGPASSWORD, and is never stored")
+    p.add_argument("--servers", help="a JSON file of MCP servers to stand in front of (the mcpServers format)")
+    p.add_argument("--budget", action="append", default=[], metavar="KIND=N",
+                   help="most changes per changeset, such as email=5 or web=20 (files, sql, web, email, tools); "
+                        "with a period, such as email=20/day, most that may really happen across every agent on "
+                        "this computer (see `rehearse budget`)")
+    p.add_argument("--read-tool", action="append", default=[], metavar="NAME",
+                   help="treat this other-server tool as read-only (its calls happen for real)")
+    p.add_argument("--write-tool", action="append", default=[], metavar="NAME",
+                   help="treat this other-server tool as one that changes things (its calls are staged)")
+    p.add_argument("--max-file", metavar="MB", type=float, help="the largest file the agent may stage (default 100 MB)")
+    p.add_argument("--api", metavar="FILE", action="append",
+                   help="a service's OpenAPI 3 description; requests to it are checked against it before they are staged "
+                        "(repeatable; URL=FILE when the file doesn't say where the service is)")
+    p.add_argument("--undo", metavar="FILE",
+                   help="a JSON list of how to undo actions of your own services and tools")
+    p.add_argument("--agent", metavar="NAME", help="what this agent is called, for rules that are only for some agents")
+    p.add_argument("--no-http", action="store_true", help="don't offer the http_request tool")
+    p.add_argument("--no-email", action="store_true", help="don't offer the send_email tool")
+    p.add_argument("--tests", action="append", default=[], metavar="COMMAND",
+                   help="tests that must pass, such as \"npm test\": they run on exactly the changes you ticked, and nothing happens if they fail (Pro plan and up)")
+    p.add_argument("--wait", metavar="TIME",
+                   help="time to change your mind, such as 10m: what can't be taken back, such as an email, waits that long after you approved it, and you can still "
+                        "stop it (Team plan and up)")
+    p.add_argument("--website", action="append", default=[], metavar="HOST",
+                   help="a website that programs in a rehearsal may reach over https, such as registry.npmjs.org or *.pythonhosted.org. What they do there is "
+                        "real at once (Pro plan and up)")
+    p.add_argument("--wall", metavar="COMMAND",
+                   help="another wall than Rehearse's own, for programs, tests and `rehearse run`: the command of one that keeps to the contract in "
+                        "rehearse/walls.py. What they change waits for you, whichever wall it is")
+    p.add_argument("--port", type=int, default=0, help="the review page's port (default: any free port)")
+    p.add_argument("--new", action="store_true", help="start a new changeset instead of resuming a waiting one")
+    p.add_argument("--secret", action="append", default=[], metavar="NAME@HOST",
+                   help="let the agent use ${secret:NAME} for this host only (value from the environment variable)")
+
+
 def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         try:  # lines appear at once, also through a pipe (the MCP channel uses the binary layer); a folder name
@@ -504,7 +614,7 @@ def main(argv=None):
             pass
     argv = list(sys.argv[1:] if argv is None else argv)
     upstream = None
-    if "--" in argv:
+    if "--" in argv and argv[0] != "run":  # what comes after the app's name there is the app's own
         i = argv.index("--")
         upstream, argv = argv[i + 1:], argv[:i]
     parser = argparse.ArgumentParser(
@@ -520,45 +630,24 @@ def main(argv=None):
     s = sub.add_parser("serve", help="run as an MCP server (your agent app starts this)",
                        description="Run as an MCP server over stdio. Put another server's command after -- to "
                                    "stand in front of it.")
-    s.add_argument("--workspace", "-w", help="the folder the agent may read and change (default: the current one)")
-    s.add_argument("--sqlite", help="a SQLite database the agent may query and change")
-    s.add_argument("--database", metavar="URL",
-                   help="a database URL (sqlite:///file.db, or postgres://... with the Pro plan and up). The password "
-                        "comes from the URL or PGPASSWORD, and is never stored")
-    s.add_argument("--servers", help="a JSON file of MCP servers to stand in front of (the mcpServers format)")
-    s.add_argument("--budget", action="append", default=[], metavar="KIND=N",
-                   help="most changes per changeset, such as email=5 or web=20 (files, sql, web, email, tools); "
-                        "with a period, such as email=20/day, most that may really happen across every agent on "
-                        "this computer (see `rehearse budget`)")
-    s.add_argument("--read-tool", action="append", default=[], metavar="NAME",
-                   help="treat this other-server tool as read-only (its calls happen for real)")
-    s.add_argument("--write-tool", action="append", default=[], metavar="NAME",
-                   help="treat this other-server tool as one that changes things (its calls are staged)")
-    s.add_argument("--max-file", metavar="MB", type=float, help="the largest file the agent may stage (default 100 MB)")
-    s.add_argument("--api", metavar="FILE", action="append",
-                   help="a service's OpenAPI 3 description; requests to it are checked against it before they are staged "
-                        "(repeatable; URL=FILE when the file doesn't say where the service is)")
-    s.add_argument("--undo", metavar="FILE",
-                   help="a JSON list of how to undo actions of your own services and tools")
-    s.add_argument("--agent", metavar="NAME", help="what this agent is called, for rules that are only for some agents")
-    s.add_argument("--no-http", action="store_true", help="don't offer the http_request tool")
-    s.add_argument("--no-email", action="store_true", help="don't offer the send_email tool")
-    s.add_argument("--tests", action="append", default=[], metavar="COMMAND",
-                   help="tests that must pass, such as \"npm test\": they run on exactly the changes you ticked, and nothing happens if they fail (Pro plan and up)")
-    s.add_argument("--wait", metavar="TIME",
-                   help="time to change your mind, such as 10m: what can't be taken back, such as an email, waits that long after you approved it, and you can still "
-                        "stop it (Team plan and up)")
-    s.add_argument("--website", action="append", default=[], metavar="HOST",
-                   help="a website that programs in a rehearsal may reach over https, such as registry.npmjs.org or *.pythonhosted.org. What they do there is "
-                        "real at once (Pro plan and up)")
+    _rehearsal_options(s)
     s.add_argument("--no-run", action="store_true", help="don't offer the run_program tool, which runs programs and tests in a walled-off copy of the workspace")
-    s.add_argument("--port", type=int, default=0, help="the review page's port (default: any free port)")
-    s.add_argument("--new", action="store_true", help="start a new changeset instead of resuming a waiting one")
     s.add_argument("--open", action="store_true", help="open the review page when it starts")
-    s.add_argument("--secret", action="append", default=[], metavar="NAME@HOST",
-                   help="let the agent use ${secret:NAME} for this host only (value from the environment variable)")
     s.add_argument("--no-apply-now", action="store_true",
                    help="don't offer rehearse_apply_now (for runs with nobody watching, such as CI)")
+
+    rn = sub.add_parser("run", help="run an AI app behind a wall, so that it can't go around your approval",
+                        description="Run an AI app, such as claude or codex, in a copy of your folder behind a wall. It works there with all its own tools, and whatever it "
+                                    "changes waits for your yes on the review page. It reaches its own AI, Rehearse's tools and the websites that you name, and nothing else. "
+                                    "These options go before the app's name; what comes after it is the app's own. With the Pro plan and up.")
+    _rehearsal_options(rn)
+    rn.add_argument("--ask", action="store_true", help="let the app go on asking before each step. Otherwise it doesn't, because nothing it does there is real")
+    rn.add_argument("--forks", type=int, metavar="N", help="for a wall that can do it (--wall): run the app N times at once, each time in a fork of its own. Only what "
+                                                           "the one that the wall chooses has changed waits for you")
+    rn.add_argument("--no-open", action="store_true", help="don't open the review page in a browser")
+    rn.add_argument("--no-wait", action="store_true", help="end when the app ends, also while changes wait")
+    rn.add_argument("app", help="the app's command, such as claude")
+    rn.add_argument("arguments", nargs=argparse.REMAINDER, help="what the app is started with")
 
     st = sub.add_parser("setup", help="add Rehearse to Claude Code, Cursor or Claude Desktop",
                         description="Add Rehearse to an agent app. For Claude Code it also turns off the agent's own "
@@ -579,6 +668,7 @@ def main(argv=None):
     r.add_argument("--no-open", action="store_true", help="print the address instead of opening a browser")
     r.add_argument("--port", type=int, default=0)
     r.add_argument("--servers", help="the same servers file given to serve, if tool actions need their settings")
+    r.add_argument("--secret", action="append", default=[], metavar="NAME@HOST", help="the same as given to serve or run, if a web request needs it")
 
     b = sub.add_parser("budget", help="show or set how much every agent on this computer may do together",
                        description="Show what every agent on this computer has really done against the budget they "
@@ -626,7 +716,7 @@ def main(argv=None):
     d.add_argument("--dir", help="where to put the demo (default: a new folder in your Rehearse home)")
 
     for fn in api.option_hooks:
-        for name, p in (("serve", s), ("review", r), ("setup", st), ("github", g)):
+        for name, p in (("serve", s), ("run", rn), ("review", r), ("setup", st), ("github", g)):
             fn(name, p)
     for name, (help_text, setup, _) in sorted(api.commands.items()):
         setup(sub.add_parser(name, help=help_text))
@@ -639,6 +729,8 @@ def main(argv=None):
         parser.error("a command after -- is only for `rehearse serve`")
     if args.cmd == "serve":
         return cmd_serve(args, upstream)
+    if args.cmd == "run":
+        return cmd_run(args)
     if args.cmd == "review":
         return cmd_review(args)
     if args.cmd == "setup":

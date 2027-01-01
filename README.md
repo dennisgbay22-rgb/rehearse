@@ -67,6 +67,7 @@ moved underneath, then does exactly that, **once, in the right order**. Reject i
 |---|---|
 | **Where your AI works** | [Claude Code](#in-claude-code), [Grok Build](#in-grok-build), [Codex](#in-codex), [Copilot CLI](#in-copilot-cli) and [Antigravity CLI](#in-antigravity-cli) with a plugin, Cursor and Claude Desktop [with one command](#use-it-with-your-agent), any app that uses MCP tools, and [GitHub pull requests](#on-github-pull-requests) |
 | **What waits for your yes** | [Files](#files-and-email) of any kind, [web requests and APIs](#what-happens-to-each-kind-of-change), email, SQLite and [Postgres](#postgres), your other tools, and whatever [programs and tests](#programs-and-tests) change |
+| **What can't get past you** | Your AI app itself, if you start it with [`rehearse run`](#nothing-goes-around-your-approval): all its tools work in a copy of your project, and there is no way around your yes |
 | **How you decide** | On one page, [on your phone](#approve-from-your-phone) or on the pull request, with ["what if"](#how-it-works), [approval policies](#approval-policies), [a second opinion](#rules) from an AI of your own, and escalation when nobody answers |
 | **What you needn't look at** | What your [rules](#rules) let through or block, inside a [budget](#budgets) for all agents, or with a grant for a while. [Slack, Teams or a webhook](#alerts) tells you when something needs you |
 | **After your yes** | [One more look](#more-than-an-approval-button), then everything in the right order, once, and on record. Your tests can have to [pass first](#programs-and-tests), what can't be taken back can [wait a while](#time-to-change-your-mind), and the rest can be [undone](#undo) |
@@ -213,8 +214,36 @@ rehearse serve --workspace ~/project -- npx -y @modelcontextprotocol/server-gith
 
 > [!IMPORTANT]
 > Rehearse only sees what goes through it. If your agent also has its own file or shell tools, turn them off for
-> rehearsed work (`rehearse setup claude-code` does it for Claude Code). At review, Rehearse also lists any file in the
-> workspace that was changed outside it. It can't see anything else that other tools do.
+> rehearsed work (`rehearse setup claude-code` does it for Claude Code), or start it with [`rehearse run`](#nothing-goes-around-your-approval).
+> At review, Rehearse also lists any file in the workspace that was changed outside it. It can't see anything else that other tools do.
+
+### Nothing goes around your approval
+
+With the [Pro plan](#pricing) and up, one command starts your AI app so that it can't get past the review page, whatever it tries:
+
+```
+rehearse run claude      # or codex, grok, copilot, agy
+```
+
+The app works as it always does, with all its own tools, in a copy of your project. What it changes there appears on the review page while it works, and **nothing is real
+until you say yes**. So you needn't turn its tools off, and it needn't ask you before each step.
+
+- **Databases, web requests, email and your other tools** it gets through Rehearse. Those changes wait for you in the same list.
+- **Your keys stay outside.** If you work with an API key, the app only gets a word that opens Rehearse's own door, and Rehearse puts the real key in on the way to the AI.
+  If you sign in instead, the app asks you to do that once, and keeps it in a home folder of its own. What you have connected to that account, such as Gmail in
+  ChatGPT, is switched off in there, because it wouldn't wait for your approval. The app does hold your sign-in then, so for the strictest wall, work with a key.
+- **Nothing else is in its reach:** no other project, no key of yours, and no website but its AI and those that you name with `--website`.
+
+What you want from Rehearse goes before the app's name and what you want from the app after it, as in `rehearse run --tests "npm test" claude --model opus`.
+With `--ask`, the app goes on asking you before each step as well.
+
+It's tested with Claude Code, Codex, Grok Build, Copilot CLI and Antigravity CLI themselves. The last two need a key for their AI, because signed in to GitHub or Google
+they could do things there with your account. If that's fine with you, name those websites. Any other AI app for the terminal can be started the same way: name its AI's
+website, sign in there once, and give it Rehearse's tools from the file that `$REHEARSE_TOOLS` names.
+
+It is the same wall as for [programs and tests](#programs-and-tests), so Linux needs Bubblewrap, macOS has what it takes, and on Windows it works in WSL 2. If you have a
+stronger one, such as a container or a small computer of its own, `--wall COMMAND` puts that in its place. What such a command has to do is written at the top of
+[`walls.py`](rehearse/walls.py). Whichever it is, it only holds the app, and the approval stays yours.
 
 ## Approve from your phone
 
@@ -512,7 +541,8 @@ insist, and you see the warning.
 - **Secrets only go where they belong.** Start Rehearse with `--secret STRIPE_KEY@api.stripe.com` and the agent writes
   `${secret:STRIPE_KEY}` in a header, URL or body. The value is filled in only when the request goes to that host, over
   HTTPS, and it never follows a redirect to another site. The agent never sees it, it's masked in answers, and it's
-  never written to disk or committed.
+  never written to disk or committed. Where it may go isn't saved either, so if you open `rehearse review` after the
+  agent's app is closed, give it the same `--secret`.
 - **You approve what you saw.** If the agent changes something after you last looked, nothing is applied and you're
   shown how it is now. Text from the agent is shown exactly as it is, with hidden characters written out.
 - **Typed tools take placeholders.** Other servers' tools accept a placeholder wherever their schema would refuse one
@@ -660,6 +690,7 @@ more with `--max-file`. Moving a file deletes the old one only once the new one 
 |---|---|
 | `rehearse setup claude-code\|claude-desktop\|cursor` | Add Rehearse to an agent app |
 | `rehearse serve` | Run as an MCP server (your agent app starts this) |
+| `rehearse run claude` | Start Claude Code, Codex or another AI app so that [nothing goes around your approval](#nothing-goes-around-your-approval) |
 | `rehearse review` | Open the review page; if the agent app is closed, Rehearse serves the waiting changeset itself |
 | `rehearse status` | List the changes waiting for review |
 | `rehearse budget` | Show or set the budget every agent on the computer shares, such as `email=20/day` |
@@ -706,7 +737,7 @@ the 14 days end unless you cancel first. Without a trial, the first month is cha
 | | Free | Pro | Team | Production Control |
 |---|---|---|---|---|
 | Price | $0 | **$69** a month | **$399** a month | From **$2,000** a month |
-| Who | Personal and noncommercial use, and companies on public repositories | Up to 5 people | Your whole company | Your whole company, inside your own network |
+| Who | Personal and noncommercial use, and companies on public repositories | Up to 5 people | Up to 25 people | Your whole company, inside your own network |
 | Local tool and review page | ✅ | ✅ commercial use | ✅ commercial use | ✅ commercial use |
 | Files of any kind, conditions, "what if", checks against an API's own description | ✅ | ✅ | ✅ | ✅ |
 | GitHub on public repositories, with every GitHub feature | ✅ | ✅ | ✅ | ✅ |
@@ -716,6 +747,7 @@ the 14 days end unless you cancel first. Without a trial, the first month is cha
 | Rules about amounts, recipients, tables and rows, your own checks, and one rules file for the whole company | | ✅ | ✅ | ✅ |
 | Programs and tests in a rehearsal | 5 runs a day | ✅ no limit | ✅ no limit | ✅ no limit |
 | Nothing happens unless the tests pass, and internet for the websites you name | | ✅ | ✅ | ✅ |
+| Nothing goes around your approval: your AI app works with all its tools behind a wall | | ✅ | ✅ | ✅ |
 | Approve from your phone, which rings when something waits | | ✅ | ✅ | ✅ |
 | More than one phone for a computer: the first answer counts | | | ✅ | ✅ |
 | Approval policies, with GitHub teams and code owners | | | ✅ | ✅ |
@@ -731,8 +763,9 @@ the 14 days end unless you cancel first. Without a trial, the first month is cha
 | Support | | | Priority | Custom terms |
 | | [Install](#try-it-in-two-minutes) | [**Start a free trial**](https://buy.polar.sh/polar_cl_buRpG90vXmcnqbZq9JffFkeUCGAQgHeAO1yZs19Ixm4?theme=dark) or [begin your subscription](https://buy.polar.sh/polar_cl_lDZEvvUvdjJVRA8fMeI5EhZWPk4hhvrdKu9Mj27qdwo?theme=dark) | [**Start a free trial**](https://buy.polar.sh/polar_cl_YCtrZ85fBdFu9W3hNIzDXRnG8SD7ScCYkxeHy3H0IVj?theme=dark) or [begin your subscription](https://buy.polar.sh/polar_cl_h4IP1JD8yZYpdKqas4Z2XgQImoO3eCdqlRsfc37Nzdk?theme=dark) | [**Start a free trial**](https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE?theme=dark), [begin your subscription](https://buy.polar.sh/polar_cl_fjyl1Q0IdKOLl9i30uqKPiOAXHNUTpJz5Z2SZ1yHe2I?theme=dark) or [write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) |
 
-Every paid plan comes with the [commercial licence](COMMERCIAL.md), which lets you use Rehearse for your business. On Pro, the
-5 people are everyone whose agent runs through Rehearse and everyone who approves changes. Someone who only looks doesn't count.
+Every paid plan comes with the [commercial licence](COMMERCIAL.md), which lets you use Rehearse for your business. Everyone
+counts whose agent runs through Rehearse, and everyone who approves changes. Someone who only looks doesn't. If you are more than 25, Production Control
+is your plan.
 
 After checkout, your licence key is in [your customer portal](https://polar.sh/rehearse/portal) (Polar emails you the link).
 
@@ -751,6 +784,9 @@ along there, so never post keys or customers' data.
 ## Limits of this version
 
 - **Your phone needs your computer.** Rehearse has to be open there. When the computer sleeps, the phone can't reach it, and the changes simply wait.
+- **An app that `rehearse run` starts can still tell its own maker something.** Where you sign in to it yourself, its maker's websites have to be open, for whatever runs there.
+  With an API key they aren't: then everything goes to your own account.
+- **It has one home folder for all your projects,** apart from yours. What it keeps there, such as your sign-in and its history, is there the next time.
 - **Programs in a rehearsal have no services beside them.** Tests that need a database server or Docker don't pass there. What they start themselves, such as a web
   server for the time of the test, works.
 - **A project is copied for its programs**, up to 4 GB. Folders that a build can make again, such as `target`, stay behind when they're large.
@@ -767,7 +803,7 @@ along there, so never post keys or customers' data.
 - **Placeholders can be copied, not read.** For decisions on real values, use conditions or `rehearse_apply_now`.
 - **Idempotency depends on the service.** A service that ignores `Idempotency-Key` can still do a change twice if you
   retry one marked "may or may not have happened". Check before you retry.
-- **Only what goes through Rehearse is staged and re-checked.** Changes made around it are shown, not prevented.
+- **Only what goes through Rehearse is staged and re-checked.** Changes made around it are shown, not prevented, unless the app was started with `rehearse run`.
 - **Reads are real.** An agent can put what it has read into the address of a page it asks for. For work with private
   data, use `--no-http`, or a network that only reaches the hosts you choose.
 

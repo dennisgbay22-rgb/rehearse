@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.16
+
+- **Nothing goes around your approval** (Pro and up). `rehearse run claude`, or `codex`, `grok`, `copilot` or `agy`, starts your AI app with all its own tools in a copy of your
+  project, behind a wall that the operating system builds. What it changes appears on the review page while it works, and nothing is real until you say yes. So you needn't turn
+  its tools off any more, and it needn't ask you before each step. Databases, web requests, email and your other tools it gets through Rehearse, in the same list. Your API key
+  stays outside: the app gets a word that only opens Rehearse's door. On Linux, macOS and WSL 2.
+- **The Team plan is for up to 25 people.** Larger companies take Production Control. Prices stay the same.
+- **Another wall can take the place of Rehearse's own,** for that app and for programs and tests: `--wall COMMAND`. What such a command has to do is written at the top of
+  [`walls.py`](rehearse/walls.py). What happens behind it waits for you, whichever wall it is.
+- **Repaired:** some projects have names that look like Rehearse's placeholders, such as Red Hat's `rh-python36` and `<rh-accordion>`. Their files were refused, or couldn't be
+  approved. In files, such names now stay as they are, and the review page points at a new one, because it could also be a placeholder that the AI copied wrongly.
+- **A secret works after the AI app is closed too.** `rehearse review` takes `--secret NAME@host`, as `rehearse serve` does. Without it, a request that needs the secret couldn't be
+  sent from the page any more.
+
 ## 0.3.15
 
 - **`/rehearse:review` opens the page at any time.** Until now it opened only while something was waiting, so nobody could pair a phone before the first job.

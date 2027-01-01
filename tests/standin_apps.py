@@ -173,6 +173,40 @@ class Copilot(Messages):
     prefix, marks = "rehearse-", "bash"
 
 
+class Chat(Grok):
+    """Grok Build as it comes: with a key of xAI's it speaks the older way of OpenAI's, chat completions."""
+
+    def reply(self, path, body):
+        if not path.endswith("/chat/completions"):
+            return ({"id": "resp_1", "object": "response", "status": "completed", "output": [{"type": "message", "role": "assistant", "id": "msg_1", "status": "completed",
+                     "content": [{"type": "output_text", "text": "A title", "annotations": []}]}], "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2}},)
+        names = [t["function"]["name"] for t in body.get("tools") or [] if "function" in t]
+        self.two = "CallMcpTool" in names
+        if not any(("CallMcpTool" if self.two else type(self).marks) in n for n in names):
+            said, calls = "A title", []
+        else:
+            back = []
+            for m in reversed(body["messages"]):
+                if m["role"] != "tool":
+                    break
+                back.insert(0, m["content"] if isinstance(m["content"], str) else " ".join(x.get("text", "") for x in m["content"]))
+            blocks = [self.block(*s) for s in self.next(body, back)]
+            said = "".join(b["text"] for b in blocks if b["type"] == "text") or None
+            calls = [{"index": i, "id": b["id"], "type": "function", "function": {"name": b["name"], "arguments": json.dumps(b["input"])}}
+                     for i, b in enumerate(x for x in blocks if x["type"] == "tool_use")]
+        whole = {"role": "assistant", "content": said, **({"tool_calls": calls} if calls else {})}
+        base, why = {"id": "chatcmpl-" + uuid.uuid4().hex[:12], "created": 1, "model": body.get("model")}, "tool_calls" if calls else "stop"
+        usage = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+        if not body.get("stream"):
+            return (dict(base, object="chat.completion", choices=[{"index": 0, "message": whole, "finish_reason": why}], usage=usage),)
+        parts = [dict(base, object="chat.completion.chunk", choices=[{"index": 0, "delta": whole, "finish_reason": None}]),
+                 dict(base, object="chat.completion.chunk", choices=[{"index": 0, "delta": {}, "finish_reason": why}], usage=usage)]
+        return b"".join(b"data: " + json.dumps(p).encode() + b"\n\n" for p in parts) + b"data: [DONE]\n\n", "text/event-stream"
+
+    def offered(self):
+        return [(t["function"]["name"], t["function"].get("parameters") or {}) for t in self.requests[0]["tools"]]
+
+
 class Codex(StandIn):
     """OpenAI's Responses API."""
 

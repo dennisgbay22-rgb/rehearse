@@ -87,6 +87,12 @@ def bases_in(value) -> set:
     return {split_ref(r)[0] for r in refs_in(value)}
 
 
+def look_alikes(text, known) -> list:
+    """What looks like a reference in this text, though nothing here is called that, such as Red Hat's rh-python36. Only a piece of a
+    longer name, as in rh-postgresql96, doesn't look like one to anybody."""
+    return [b for b in sorted(bases_in(text) - set(known)) if re.search(r"(?<![\w-])%s(?![\w-])" % b, text)]
+
+
 def sha(data):
     if data is None:
         return None
@@ -475,7 +481,8 @@ def fill_secrets(req, secrets, environ=None):
     for name in names:
         if name not in secrets:
             have = ", ".join("%s (for %s)" % (n, ", ".join(h)) for n, h in sorted(secrets.items())) or "none"
-            raise SecretError("${secret:%s} is not a secret Rehearse can send. Secrets it can send: %s" % (name, have))
+            raise SecretError("${secret:%s} is not a secret Rehearse can send. Secrets it can send: %s. The user names one and its host "
+                              "when Rehearse is started, with --secret" % (name, have))
         if not _host_ok(host, secrets[name]):
             raise SecretError("${secret:%s} can only be sent to %s, not to %s" % (
                 name, ", ".join(secrets[name]), host or "that address"))
@@ -860,7 +867,7 @@ class Store:
 
     def put_blob(self, text: str) -> str:
         h = sha(text)
-        path = os.path.join(self.root, "blobs", h)
+        path = self.path(h)
         if not os.path.exists(path):
             atomic_write(path, text.encode("utf-8", "surrogatepass"))
         return h

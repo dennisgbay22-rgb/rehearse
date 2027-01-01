@@ -73,7 +73,7 @@ def handed_over(session):
     return {"path": [here] + [p for p in sys.path if p != here and p not in away], "words": dict(WORDS), "key": review.key, "port": review.port,
             "once": review.once, "plugin_args": args, "shown": {k: v for k, v in session.changes().items() if k == "key_how"},
             "session": dict(session._given, home=session.home, session_dir=session.dir, upstream_env=session.upstream_env, secret_hosts=session.secrets,
-                            tests=session.tests, websites=session.websites, wait=session.wait, programs=session.programs)}
+                            tests=session.tests, websites=session.websites, wait=session.wait, programs=session.programs, wall=session.wall_given)}
 
 
 # the second program's end

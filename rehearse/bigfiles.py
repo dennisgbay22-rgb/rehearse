@@ -12,7 +12,7 @@ import os
 import stat
 import struct
 
-from .core import MB, PENDING, TEXT, ToolError, file_hash, refs_in, text_in
+from .core import MB, PENDING, TEXT, ToolError, bases_in, file_hash, text_in
 
 SHOWN = 4 * MB          # pictures up to this size are shown to the agent and on the review page
 PICTURES = {"PNG": "image/png", "JPEG": "image/jpeg", "GIF": "image/gif", "WebP": "image/webp"}
@@ -207,7 +207,7 @@ class BigFiles:
 
     def _edit_big(self, rel, path, old, new):
         """Replace one place in a large text, showing only that place."""
-        if refs_in(new):
+        if bases_in(new) & set(self.state["tokens"]):
             raise ToolError("placeholders can't go into a file this large (%s)" % rel)
         self._too_big(os.path.getsize(path), rel)
         with open(path, "rb") as f:

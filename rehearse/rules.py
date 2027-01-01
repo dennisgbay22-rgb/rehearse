@@ -104,9 +104,13 @@ def parse(text, kinds):
     return tree.body
 
 
+class Fixed(str):
+    """Text that holds no placeholder, whatever it looks like: a file's path, such as docs/rh-python36.md, and what a rule itself says."""
+
+
 def _known(v):
     """The value, or LATER where a placeholder is somewhere in it."""
-    return v if _open(v) else LATER if refs_in(v) else v
+    return v if _open(v) or isinstance(v, Fixed) else LATER if refs_in(v) else v
 
 
 def _number(v):
@@ -158,7 +162,7 @@ def _compare(op, a, b):
                 a, b = _number(a), _number(b)
                 if _unsure(a, b):
                     return CANT
-            elif type(a) is not type(b):
+            elif isinstance(a, str) is not isinstance(b, str) or not isinstance(a, str) and type(a) is not type(b):
                 return CANT  # "true" and true
         return (a == b) == isinstance(op, ast.Eq)
     a, b = _number(a), _number(b)
@@ -177,7 +181,7 @@ def _has(whole, part):
     if isinstance(whole, dict):
         return part in whole
     if isinstance(whole, str) and isinstance(part, str):
-        return True if part in whole else LATER if refs_in(whole) else False
+        return True if part in whole else LATER if _known(whole) is LATER else False
     return CANT
 
 
@@ -199,7 +203,8 @@ def _call(name, args):
     if name in ("starts", "ends", "matches", "lower") and not isinstance(args[0], str):
         return CANT
     try:
-        return FUNCTIONS[name][1](*args)
+        out = FUNCTIONS[name][1](*args)
+        return Fixed(out) if name == "lower" and isinstance(args[0], Fixed) else out
     except (TypeError, ValueError, OverflowError):
         return CANT
 
@@ -216,7 +221,7 @@ def evaluate(node, facts):
 
 def _value(node, facts):
     if isinstance(node, ast.Constant):
-        return node.value
+        return Fixed(node.value) if isinstance(node.value, str) else node.value
     if isinstance(node, ast.Name):
         return CONSTANTS[node.id] if node.id in CONSTANTS else facts.get(node.id, CANT)
     if isinstance(node, ast.Attribute):
@@ -265,7 +270,7 @@ def facts_of(kind, payload, agent=None):
     base = {"kind": OF_UNIT[kind], "agent": agent or CANT}
     if kind == "file":
         moved = [payload[k] for k in ("from", "to") if isinstance(payload.get(k), str)]
-        return [dict(base, path=p, deleted=payload.get("final_blob") is None, new=payload.get("base") is None)
+        return [dict(base, path=Fixed(p), deleted=payload.get("final_blob") is None, new=payload.get("base") is None)
                 for p in dict.fromkeys([payload["path"]] + moved)]
     if kind == "db":
         return [dict(base, **_sql(s, payload)) for s in payload["statements"] if s["kind"] == "write"]

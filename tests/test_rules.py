@@ -203,6 +203,16 @@ class Deciding(unittest.TestCase):
             f = rules.facts_of("file", {"path": path, "final_blob": "x", "base": None})
             self.assertEqual(bool(rules.judge([allow], f).allowed), yes, path)
 
+    def test_a_path_holds_no_placeholder_whatever_it_looks_like(self):
+        keep = Rule({"name": "k", "on": "files", "do": "block", "when": "starts(path, 'infra/')"})
+        named = Rule({"name": "n", "on": "files", "do": "block", "when": "lower(path) == 'docs/rh-python36.md'"})
+        for path, yes in (("docs/rh-varnish6.md", False), ("infra/rh-python36.tf", True), ("Docs/rh-python36.md", True)):
+            v = rules.judge([keep, named], rules.facts_of("file", {"path": path, "final_blob": "x", "base": None}))
+            self.assertEqual((bool(v.blocked), v.sure, v.later), (yes, True, []), path)
+        said = Rule({"name": "s", "on": "web", "do": "block", "when": "contains(args.title, 'rh-python36')"})
+        self.assertEqual([bool(rules.judge([said], web(body={"title": x})).blocked) for x in ("about rh-python36", "about it")], [True, False])
+        self.assertEqual(rules.judge([said], web(body={"title": "about rh-k3j4xq2a"})).later, [said])  # there, it can be one
+
     def test_amounts_split_into_small_ones_add_up(self):
         class Ledger:
             entries = []

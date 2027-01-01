@@ -22,7 +22,7 @@ PRO, TEAM, ENTERPRISE = (github.BENEFITS[p] for p in ("pro", "team", "enterprise
 
 class WhatEachPlanHas(unittest.TestCase):
     def test_the_table(self):
-        pro = "budgets postgres rules phone programs tests websites"
+        pro = "budgets postgres rules phone programs tests websites inside"
         everything = pro + " phones undo wait alerts policies grants escalation advice"
         for plan, has in (("free", ""), (None, ""), ("pro", pro), ("team", everything), ("enterprise", everything),
                           ("public", everything), ("unverified", everything)):

@@ -23,7 +23,7 @@ import tempfile
 import threading
 import time
 
-from . import events, plans, wall
+from . import events, plans, wall, walls
 from .rules import RuleError
 from .websites import Way
 from .core import MB, PENDING, SECRET_RE, ToolError, atomic_write, sha, sqlite_ro, text_in, visible
@@ -95,12 +95,12 @@ def throw_away(folder):
 class Copy:
     """The workspace as the rehearsal has it, in a folder of its own. It is kept between runs, and brought up to date before each."""
 
-    def __init__(self, root, folder, leave=None):
+    def __init__(self, root, folder, leave=None, same_place=None):
         self.root, self.folder, self.leave = root, folder, leave or (lambda name, st: False)
         self.path, self.home = os.path.join(folder, "copy"), os.path.join(folder, "home")
-        # On macOS a program sees the copy where it is, under a name that it has only while the program runs: a program that lives on
-        # behind the wall can't reach it under the other one, so nothing changes while Rehearse works in it.
-        self.seen_at = os.path.join(folder, "workspace") if wall.system() == "macos" else None
+        # Where nothing can be shown under another name, as on macOS, a program sees the copy where it is, under a name that it has only while
+        # the program runs: a program that lives on behind the wall can't reach it under the other one, so nothing changes while Rehearse works in it.
+        self.seen_at = os.path.join(folder, "workspace") if (wall.system() == "macos" if same_place is None else same_place) else None
         self.python = set()  # its environments for Python, which hold their own path
         self.known, self.beside, self.sources = {}, {}, {}  # {path: (what its content is, how it looked)}, {path: how it looked}, {path: file}
         self.left_out, self._sure, self._shares, self.made_of = [], set(), True, {}
@@ -431,6 +431,7 @@ class Program:
         self.done, self.stop, self.lines = threading.Event(), threading.Event(), b""
         self.ran = self.problem = self.record = None
         self.new, self.gone, self.beside, self.others = [], [], [], []  # [(path, blob, mode, what it was)], [(path, what it was)], paths
+        self.database = False  # whether it changed the rehearsal's database, in its copy
 
     def printed(self, data):
         self.lines = (self.lines + data)[-4000:]
@@ -441,6 +442,7 @@ class Programs:
 
     programs = True
     websites = {}  # that programs may reach: {host: port}
+    wall = walls.Own()  # or another one, in its place: see walls.py
     _program = None
 
     def _stage_folder(self):
@@ -452,7 +454,8 @@ class Programs:
             throw_away(self._stage_folder())
             ours = os.path.normcase(os.path.realpath(self.home))
             self._the_copy = Copy(self.root, self._stage_folder(), lambda name, st: stat.S_ISDIR(st.st_mode) and os.path.normcase(
-                os.path.join(self.root, name)) == ours or not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode) or stat.S_ISLNK(st.st_mode)))
+                os.path.join(self.root, name)) == ours or not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode) or stat.S_ISLNK(st.st_mode)),
+                self.wall.same_place)
         return self._the_copy
 
     def clear_stage(self):
@@ -519,15 +522,15 @@ class Programs:
                 return []
         return [git, git] if os.path.isdir(git) and not os.path.islink(git) else []
 
-    def _git_there(self):
+    def _git_there(self, folder=None):
         """The repository, only to look things up in, and without the passwords that its settings can hold: [(file or folder, where a program sees it)]"""
-        shown = []
+        shown, folder = [], folder or self._stage_copy.folder
         for k, source in enumerate(sorted(set(self._git_folders()), key=len)):
             if not any(source.startswith(x[0] + "/") for x in shown):
                 shown.append((source, source))
             for name in sorted(os.listdir(source)):
                 if name.lower() == "config" or name.lower().startswith("config."):
-                    clean = os.path.join(self._stage_copy.folder, "git-config-%d-%s" % (k, name))
+                    clean = os.path.join(folder, "git-config-%d-%s" % (k, name))
                     self._clean_config(os.path.join(source, name), clean)
                     shown.append((clean, os.path.join(source, name)))
                 elif name.lower().startswith("credential"):
@@ -540,9 +543,9 @@ class Programs:
             text = f.read(MB).decode("utf-8", "replace")
         atomic_write(at, without_passwords(text).encode("utf-8"))
 
-    def _git_beside(self):
+    def _git_beside(self, copy=None):
         """Where nothing can be shown under another name: a small repository in the copy, which takes its history from the real one."""
-        at = os.path.join(self._stage_copy.path, ".git")
+        at = os.path.join((copy or self._stage_copy).path, ".git")
         throw_away(at)
         folders = self._git_folders()
         if not folders:
@@ -563,21 +566,21 @@ class Programs:
         return [(os.path.join(common, "objects"), None)]
 
     def _behind_the_wall(self, command, folder, seconds, stop=None, on_output=None):
-        copy, mac = self._stage_copy, self._stage_copy.seen_at
-        way = Way(self.websites, unix=not mac) if self.websites else None
+        copy, here = self._stage_copy, self._stage_copy.seen_at
+        way = Way(self.websites, unix=not here and os.name != "nt") if self.websites else None
         try:
-            shown = self._git_beside() if mac else self._git_there()
-            if mac:
-                command = command.replace(self.root, mac)
-                throw_away(mac)
-                os.rename(copy.path, mac)
+            shown = self._git_beside() if here else self._git_there()
+            if here:
+                command = command.replace(self.root, here)
+                throw_away(here)
+                os.rename(copy.path, here)
             try:
-                ran = wall.run(command, mac or copy.path, copy.home, self.root, folder, seconds, shown, [self.home, self.dir], None, stop, on_output, way)
+                ran = self.wall.run(command, here or copy.path, copy.home, here or self.root, folder, seconds, shown, [self.home, self.dir], stop, on_output, way)
             finally:
-                if mac:
-                    os.rename(mac, copy.path)
-            if mac:  # what it says about its folder is about the workspace
-                ran.output = ran.output.replace(os.fsencode(mac), os.fsencode(self.root))
+                if here:
+                    os.rename(here, copy.path)
+            if here:  # what it says about its folder is about the workspace
+                ran.output = ran.output.replace(os.fsencode(here), os.fsencode(self.root))
         finally:
             if way:
                 way.close()
@@ -610,8 +613,8 @@ class Programs:
         elif now is not None and not now.done.is_set():
             raise ToolError("Another program is still running: %s (for %s now). Call run_program with that command again to wait for it, or with "
                             "stop=true to end it." % (now.command[:200], lasted(time.time() - now.began)))
-        if wall.problem():
-            raise ToolError("Nothing was run. %s Tell the user, and go on without it meanwhile." % wall.problem())
+        if self.wall.problem():
+            raise ToolError("Nothing was run. %s Tell the user, and go on without it meanwhile." % self.wall.problem())
         seconds = SECONDS if args.get("seconds") is None else args["seconds"]
         if type(seconds) not in (int, float) or not 1 <= seconds <= MOST_SECONDS:
             raise ToolError("seconds is a number from 1 to %d" % MOST_SECONDS)
@@ -666,7 +669,10 @@ class Programs:
                     raise ToolError("%s: no such folder" % now.folder)
                 now.began = time.time()
                 now.ran = self._behind_the_wall(now.command, now.folder, now.seconds, now.stop, now.printed)
-                self._gather(now)
+                if now.ran.refused_why:  # by another wall than ours, which has looked at what it did
+                    self._stage_copy.put_back()
+                else:
+                    self._gather(now)
         except (wall.NoWall, ToolError) as e:
             now.problem = str(e)
         except Exception as e:  # noqa: BLE001 - whatever it was, the agent has to hear it
@@ -733,6 +739,8 @@ class Programs:
         said = ["`%s` %s, in a copy of the workspace that has your staged changes in it." % (now.command, ended % lasted(ran.seconds)),
                 shortened(output).strip() or "(It printed nothing.)"]
         kept = self._keep(now, said)
+        if ran.refused_why:  # the reason is for the person, on the page
+            said.append("Nothing that it changed is kept.")
         if ran.refused:
             said.append("It wanted to reach %s, which it may not. The user has allowed programs only %s." % (
                 ", ".join(visible(x)[:100] for x in list(ran.refused)[:5]), ", ".join(sorted(self.websites))))
@@ -754,11 +762,14 @@ class Programs:
         record = dict({"n": (runs[-1]["n"] if runs else 0) + 1, "command": command, "folder": folder, "code": ran.code, "seconds": max(0.1, round(ran.seconds, 1)),
                        "ended": "stopped" if ran.stopped else "late" if ran.late else "ended", "at": began, "output": self.store.put_blob(shortened(output, MB)),
                        "kept": [], "mark": mark, "reached": sorted(ran.reached)[:20]}, **more)
+        if self.wall.name:
+            record.update(wall=self.wall.name, said=ran.said, refused=ran.refused_why)
         runs.append(record)
         del runs[:-50]
         self.save()
         events.emit("program.ran", session=self.state["session"], command=visible(command)[:500], code=ran.code, seconds=round(ran.seconds, 1),
-                    changes=more.get("before"), reached=record["reached"] or None, **({} if more.get("before") else {"actor": events.AGENT}))
+                    changes=more.get("before"), reached=record["reached"] or None, wall=record.get("wall"), refused=record.get("refused"),
+                    **({} if more.get("before") else {"actor": events.AGENT}))
         return record
 
     def _keep(self, now, said):
@@ -834,8 +845,8 @@ class Programs:
                 return None, None
         if not plans.includes(self.tier(), "tests"):
             return no("Nothing was applied. " + plans.missing("tests"))
-        if wall.problem():
-            return no("Nothing was applied, because the tests that have to pass first can't run. " + wall.problem())
+        if self.wall.problem():
+            return no("Nothing was applied, because the tests that have to pass first can't run. " + self.wall.problem())
         now = self._program
         if now is not None and not now.done.is_set():  # the person comes first
             now.stop.set()
@@ -850,6 +861,8 @@ class Programs:
                         with self.lock:
                             record = self._record_run(command, folder, ran, plain(ran.output), self.testing["since"], mark, before=numbers)
                         self._stage_copy.put_back()
+                        if ran.refused_why:
+                            return no("Nothing was applied: %s didn't let %s pass. %s" % (self.wall.name, visible(command)[:200], visible(ran.refused_why)), record["n"])
                         if ran.code != 0:
                             return no("Nothing was applied: %s failed on exactly these changes (exit code %s). What it printed is under Programs." % (
                                 visible(command)[:200], ran.code) if not ran.late else "Nothing was applied: %s took longer than %s." % (
@@ -877,8 +890,16 @@ class Programs:
     def runs(self):
         """What ran, for the review page: the newest last, without what it printed."""
         mark = self.files_mark()
-        return [dict({k: r.get(k) for k in ("n", "command", "folder", "code", "seconds", "ended", "at", "kept", "before", "reached")}, now=r["mark"] == mark)
+        return [dict({k: r.get(k) for k in ("n", "command", "folder", "code", "seconds", "ended", "at", "kept", "before", "reached", "wall", "said", "refused")}, now=r["mark"] == mark)
                 for r in self.state.get("runs", [])[-20:]]
+
+    inside = None  # the AI app that works behind the wall now (inside.py)
+    over = False  # that app has ended and Rehearse ends with it, so nobody will answer the page any more
+
+    def inside_shown(self):
+        """For the review page: that app, or the last one that did."""
+        last = self.state.get("inside")
+        return dict(last, running=self.inside is not None) if last else None
 
     def tests_shown(self):
         """For the review page: which tests must pass whatever is ticked, and which plan it takes to ask for one."""

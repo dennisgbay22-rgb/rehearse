@@ -11,6 +11,7 @@ Everything it takes to hold an agent's work until a person approves it is free. 
     programs   Pro and up    running programs and tests in a rehearsal as often as you like (without a plan, a few times a day)
     tests      Pro and up    nothing happens unless the tests pass, on exactly what was ticked
     websites   Pro and up    websites that a person names, for programs in a rehearsal
+    inside     Pro and up    an AI app that works behind the wall itself, so that nothing goes around the approval
     wait       Team and up   time to change one's mind: what can't be taken back waits a while after the approval
     alerts     Team and up   Slack, Microsoft Teams and webhooks
     policies   Team and up   approval rules, GitHub teams and code owners
@@ -35,11 +36,12 @@ from .core import WORDS, atomic_write, sha
 
 ORDER = ("free", "pro", "team", "enterprise")
 NEEDS = {"budgets": "pro", "postgres": "pro", "phones": "team", "undo": "team", "alerts": "team", "policies": "team",
-         "rules": "pro", "phone": "pro", "programs": "pro", "tests": "pro", "websites": "pro", "wait": "team", "grants": "team", "escalation": "team", "advice": "team"}
+         "rules": "pro", "phone": "pro", "programs": "pro", "tests": "pro", "websites": "pro", "inside": "pro", "wait": "team", "grants": "team", "escalation": "team", "advice": "team"}
 NAMES = {"budgets": "A budget that every agent shares comes", "postgres": "Postgres comes", "undo": "Undo comes",
          "alerts": "Alerts come", "policies": "Approval rules come", "rules": "Rules about what a change does come",
          "phone": "Approving from your phone, and alerts on it, come", "phones": "More than one phone comes", "programs": "Running programs and tests as often as you like comes",
-         "tests": "Applying only what passes the tests comes", "websites": "Websites for programs come", "wait": "Time to change your mind comes",
+         "tests": "Applying only what passes the tests comes", "websites": "Websites for programs come", "inside": "Starting your AI app so that nothing goes around your approval comes",
+         "wait": "Time to change your mind comes",
          "grants": "Grants come", "escalation": "Escalation comes", "advice": "Advice from an AI of your own comes"}
 DAY = 24 * 60 * 60
 _looking = set()

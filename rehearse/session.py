@@ -23,14 +23,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import __version__, alerts, budgets, events, plans, plugins, services, updates, wall
+from . import __version__, alerts, budgets, events, plans, plugins, services, updates, walls
 from .apis import Apis
 from .applying import Applying, gits_own
 from .bigfiles import BigFiles, about, from_base64, part_of
 from .conditions import ConditionError, otherwise, parse as parse_condition
 from .core import (APPLIED, APPLYING, DISCARDED, KINDS, MASK, MB, PENDING, ROWS_KEEP, SECRET_HEADERS, SECRET_RE,
-                   SKIPPED, STAGED, TOKEN_RE, UNKNOWN, WORDS, as_text, atomic_write, bad_address, bases_in, fetch, file_hash, file_title,
-                   fill_email, fill_request, fill_secrets, fill_sql_text, lookup, mask_secrets, new_token, ping_review, read_rows,
+                   SKIPPED, STAGED, UNKNOWN, WORDS, as_text, atomic_write, bad_address, bases_in, fetch, file_hash, file_title,
+                   fill_email, fill_request, fill_secrets, fill_sql_text, look_alikes, lookup, mask_secrets, new_token, ping_review, read_rows,
                    refs_in, rows_changed, SecretError, sha, split_ref, sqlite_authorizer, sqlite_ro, Store,
                    strip_password, substitute, text_in, ToolError)
 from .governing import Governing
@@ -130,7 +130,9 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                  read_tools=(), write_tools=(), http=True, email=True, new=False, session_dir=None, review_port=0,
                  start_review=True, log=None, secret_hosts=None, apply_now=True, watch_outside=True,
                  database=None, plugin_args=None, shared_budget=(), undo_rules=None, apis=(),
-                 max_file=None, agent=None, programs=True, tests=(), websites=None, wait=0, review_key=None, kept=False):
+                 max_file=None, agent=None, programs=True, tests=(), websites=None, wait=0, review_key=None, kept=False, wall=None, beside=None):
+        self._made = {k: v for k, v in locals().items() if k not in ("self", "__class__")}  # to make another one like it (forks.py)
+        self.beside = beside  # the rehearsal that this one is a fork's own copy of. Nobody hears about it until it joins that one
         self.max_file = int(max_file * MB) if max_file else self.max_file
         self.apis, self._doubted, self._shapes = Apis(apis), set(), {}
         if undo_rules:
@@ -139,7 +141,7 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
         self.log = log or (lambda msg: print("rehearse: " + msg, file=sys.stderr, flush=True))
         self.home = os.path.abspath(home or default_home())
         os.makedirs(os.path.join(self.home, "sessions"), mode=0o700, exist_ok=True)
-        self.http, self.email, self.programs = http, email, bool(programs and wall.system())
+        self.http, self.email = http, email
         self.tests, self.websites = [t.strip() for t in tests if t.strip()], dict(websites or {})
         self.wait, self._given = wait, {"database": database, "undo_rules": undo_rules}  # for keeper.py, which never writes them down
         self.read_tools, self.write_tools = set(read_tools), set(write_tools)
@@ -149,6 +151,7 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
         self.upstream_failed = {}
         self._up_lock = threading.Lock()
         self.secrets = dict(secret_hosts or {})
+        self.wall_given = wall or ""  # another wall than Rehearse's own, as it was named: see walls.py
         self.apply_now_enabled = apply_now
         self._events = {}
         self._scan_lock = threading.Lock()
@@ -160,6 +163,7 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
             if not self.on_github:  # opened later, by itself: what the agent's app asked for still holds
                 self.tests, self.websites = self.tests or list(self.state.get("tests") or []), self.websites or dict(self.state.get("websites") or {})
                 self.wait = self.wait or self.state.get("wait") or 0
+                self.wall_given = self.wall_given or self.state.get("wall") or ""
             self._prepare_state()
             self._after_load()
         else:
@@ -183,7 +187,7 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                 self.state = self.store.load()
                 self.state["budget"] = dict(budget or {})
                 self.state["shared_budget"] = [list(x) for x in shared_budget]
-                self.state["tests"], self.state["websites"], self.state["wait"] = self.tests, self.websites, self.wait
+                self.state["tests"], self.state["websites"], self.state["wait"], self.state["wall"] = self.tests, self.websites, self.wait, self.wall_given
                 self._after_load()
                 self.save()
                 self.log("resuming the changeset in %s" % self.dir)
@@ -195,12 +199,15 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                 self.state = {"version": 1, "session": sid, "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                               "workspace": root, "sqlite": db, "database": shown, "upstreams": ups,
                               "budget": dict(budget or {}), "shared_budget": [list(x) for x in shared_budget],
-                              "tests": self.tests, "websites": self.websites, "wait": self.wait,
+                              "tests": self.tests, "websites": self.websites, "wait": self.wait, "wall": self.wall_given,
                               "seq": 0, "units": {}, "tokens": {}, "reads": [],
                               "sql": {"unit": None, "shadow": False, "base": None, "pending": []}}
                 if workflow_run():
                     self.state["run"] = workflow_run()
                 self.save()
+        if self.wall_given:
+            self.wall = walls.chosen(self.wall_given, self.secrets)
+        self.programs = bool(programs and self.wall.there())
         if agent:
             self.state["agent"] = agent
         self.root = self.state["workspace"]
@@ -229,10 +236,11 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                                        link=getattr(plugin_args, "public_url", None), waiting=self._waiting,
                                        plan=self.tier, log=self.log, escalate=self._steps,
                                        how="%s on that computer." % (WORDS["review"][0].upper() + WORDS["review"][1:]))
-        plugins.started(self, plugin_args)
-        events.emit("session.started", session=self.state["session"], workspace=self.root,
-                    database=self.sqlite or self.database, version=__version__,
-                    review=self.review.url.split("?")[0] if self.review else None)
+        if not beside:
+            plugins.started(self, plugin_args)
+            events.emit("session.started", session=self.state["session"], workspace=self.root,
+                        database=self.sqlite or self.database, version=__version__,
+                        review=self.review.url.split("?")[0] if self.review else None)
         with self.lock:
             self._ask_database()
         if start_review:
@@ -339,8 +347,10 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
         """A copy of the workspace that a rehearsal left behind when it was killed takes up room for nothing."""
         for name in os.listdir(os.path.join(self.home, "sessions")):
             folder = os.path.join(self.home, "sessions", name)
-            if folder != self.dir and os.path.isdir(os.path.join(folder, "stage")) and not ping_review(folder):
-                throw_away(os.path.join(folder, "stage"))
+            left = [x for x in (os.path.join(folder, "stage"), os.path.join(folder, "inside")) if os.path.isdir(x)]
+            if folder != self.dir and left and not ping_review(folder):
+                for x in left:
+                    throw_away(x)
 
     # units
 
@@ -444,13 +454,29 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
             return self.lookup_unit(self.units[uid], path, base)
         return resolve
 
-    def _check_refs(self, value):
+    def in_files(self, resolve):
+        """The same for a file: what only looks like a reference there is a name of the file's own, such as rh-python36, and stays."""
+        return lambda ref: resolve(ref) if split_ref(ref)[0] in self.state["tokens"] else (True, ref)
+
+    def look_alikes(self, u):
+        """What looks like a reference in a file's new text and is none, unless it stood there before."""
+        p = u["payload"]
+        if u["kind"] != "file" or p.get("raw") or not p.get("final_blob"):
+            return []
+        found = look_alikes(self.store.blob(p["final_blob"]), self.state["tokens"])
+        before = self.store.blob(p["base_blob"]) if found and p.get("base_blob") else ""
+        return [b for b in found if b not in before]
+
+    def _check_refs(self, value, file=False):
         """Check the references in the agent's input; references to applied changes with no such field are errors."""
         for r in refs_in(value):
             base, path = split_ref(r)
             uid = self.state["tokens"].get(base)
+            if uid is None and file:
+                continue
             if uid is None:
-                raise ToolError("%s is not a reference from this rehearsal. Use references exactly as given." % r)
+                raise ToolError("%s is not a reference from this rehearsal. Use references exactly as given. If it is the name of something "
+                                "else, write it another way here, because only files can hold it." % r)
             u = self.units[uid]
             if u["status"] == DISCARDED:
                 raise ToolError("%s refers to change #%d, which the user discarded, so it will never have a real "
@@ -470,9 +496,9 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                 self.state["doubted"][r] = doubt  # descriptions can be incomplete, so asking twice is enough
                 raise ToolError("%s. Use one of those. If you are sure that %s exists, make the same call again." % (doubt, r))
 
-    def _fill(self, value, escape=None):
-        self._check_refs(value)
-        return substitute(value, self.resolver(), escape)[0]
+    def _fill(self, value, escape=None, file=False):
+        self._check_refs(value, file)
+        return substitute(value, self.in_files(self.resolver()) if file else self.resolver(), escape)[0]
 
     def _fill_sql(self, sql, postgres=False):
         self._check_refs(sql)
@@ -492,8 +518,10 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
 
     def doubts(self, u):
         """What the person should look at closely: the agent insisted, although a description says otherwise."""
-        said = self.state.get("doubted") or {}
-        return (u.get("doubts") or []) + [said[r] for r in sorted(self._refs_of(u)) if r in said]
+        said, used = self.state.get("doubted") or {}, self._refs_of(u)
+        strange = self.look_alikes(u) if {split_ref(r)[0] for r in used} - set(self.state["tokens"]) else []
+        return (u.get("doubts") or []) + [said[r] for r in sorted(used) if r in said] + [
+            "%s looks like a placeholder, but nothing here fills it in, so it stays in the file as it is" % b for b in strange]
 
     def doubt(self, ref):
         """Why this placeholder may have no value: its change's answer is described, without this field. Or None."""
@@ -781,7 +809,7 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                 return {"content": [{"type": "text", "text": "bad arguments for %s: %s" % (name, e)}], "isError": True}
             except (ToolError, UpstreamError) as e:
                 return {"content": [{"type": "text", "text": str(e)}], "isError": True}
-            if events.listening():
+            if events.listening() and not self.beside:
                 self._notice_staged(before, name)
             if isinstance(out, str):
                 return {"content": [{"type": "text", "text": "\n".join(told) or out}]}
@@ -815,7 +843,7 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
     def _rel(self, path, allow_root=False):
         if not isinstance(path, str) or not path.strip():
             raise ToolError("give a path")
-        if TOKEN_RE.search(path):
+        if bases_in(path) & set(self.state["tokens"]):
             raise ToolError("a file path cannot contain a reference; choose a fixed name")
         p = path.strip()
         if p.startswith("file://"):
@@ -929,11 +957,15 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                 "%s already has exactly this content, so nothing is staged for it." % rel)
         if encoding not in (None, "", "utf-8", "text"):
             raise ToolError("encoding is base64, or nothing for text")
-        content = self._fill(content)
+        content = self._fill(content, file=True)
         u = self._file_unit(rel)
         if self._set_final(u, content):
-            return "Wrote %s (%d characters). Staged as change #%d." % (rel, len(content), u["n"])
+            return "Wrote %s (%d characters). Staged as change #%d.%s" % (rel, len(content), u["n"], self._none_of_ours(u))
         return "Wrote %s; it is now the same as the real file, so nothing is staged for it." % rel
+
+    def _none_of_ours(self, u):
+        """What the agent should know about names in its file that look like references."""
+        return "".join(" %s in it is not a reference from this rehearsal, so it stays there as it is." % b for b in self.look_alikes(u))
 
     def tool_edit_file(self, path, old_text, new_text):
         rel = self._rel(path)
@@ -951,10 +983,10 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
             raise ToolError("old_text was not found in %s" % rel)
         if count > 1:
             raise ToolError("old_text appears %d times in %s; include more of the surrounding text" % (count, rel))
-        new_text = self._fill(new_text)
+        new_text = self._fill(new_text, file=True)
         u = self._file_unit(rel)
         if self._set_final(u, text.replace(old_text, new_text, 1)):
-            return "Edited %s. Staged as change #%d." % (rel, u["n"])
+            return "Edited %s. Staged as change #%d.%s" % (rel, u["n"], self._none_of_ours(u))
         return "Edited %s; it is now the same as the real file, so nothing is staged for it." % rel
 
     def tool_delete_file(self, path):
@@ -1329,8 +1361,8 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                  "tool": ("tool action", "tool actions")}
         parts = ", ".join("%d %s" % (counts[k], names[k][counts[k] != 1]) for k in names if k in counts)
         text = ("%d change%s staged (%s). Nothing has happened for real yet. When the task is done, tell the user "
-                "to %s to see and approve them." % (
-                    len(pending), " is" if len(pending) == 1 else "s are", parts, WORDS["review"]))
+                "%s." % (len(pending), " is" if len(pending) == 1 else "s are", parts,
+                          "that they wait on Rehearse's review page" if "inside" in self.state else "to %s to see and approve them" % WORDS["review"]))
         outside = self.outside_changes()
         if outside:
             text += ("\nRehearse also noticed %d file(s) changed outside it since the session started (%s). Those "
@@ -1483,7 +1515,7 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                     "across": self._across_line(), "partway": self.partway(), "whatif": self.fields_used(),
                     "kinds": kinds if len(out) > 9 else [], "advice": self.advice_now(), "judge": self._has_judge(),
                     "undo_needs": None if plans.includes(self.tier(wait=False), "undo") else plans.offer("undo"),
-                    "runs": self.runs(), "free_runs": self.free_runs(), "tests": self.tests_shown(), "now": time.time(), "wait": self.waits_shown(),
+                    "runs": self.runs(), "inside": self.inside_shown(), "over": self.over, "free_runs": self.free_runs(), "tests": self.tests_shown(), "now": time.time(), "wait": self.waits_shown(),
                     "graces": self.graces_shown(), "graced": self.state.get("graced"), "phones": bool(getattr(self, "phones", None)),
                     "update": updates.notice(self.home)}
 

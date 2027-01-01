@@ -169,7 +169,7 @@ class WhatIf:
         if p.get("raw"):
             return {"path": p["path"], "diff": "".join(p.get("hunks") or [p["now"] + "\n"])}, [], []
         before = self.store.blob(p["base_blob"]) if p.get("base_blob") else ""
-        after, missing = substitute(self.store.blob(p["final_blob"]) if p.get("final_blob") else "", resolve)
+        after, missing = substitute(self.store.blob(p["final_blob"]) if p.get("final_blob") else "", self.in_files(resolve))
         diff = list(difflib.unified_diff(before.splitlines(True), after.splitlines(True), "a/" + p["path"], "b/" + p["path"]))
         return {"path": p["path"], "diff": "".join(x if x.endswith("\n") else x + "\n" for x in diff[:400])}, missing, []
 

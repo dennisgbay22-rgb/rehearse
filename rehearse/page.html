@@ -62,6 +62,10 @@ table.changes td{vertical-align:top;padding:4px 8px 4px 0;border-top:1px solid #
 .run .how{color:var(--muted);font-size:13px;text-align:right}
 .must{display:flex;gap:7px;align-items:center;font-size:13px;white-space:nowrap}
 .runs .detail{padding:0 16px 16px 42px}
+.ok.one{flex-wrap:nowrap;align-items:flex-start}.ok.one .light{margin-top:5px}
+.said{margin:0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.runs .said{padding:0 16px 12px 42px}.check .said{margin-top:8px}.said.warn{color:var(--stop)}
+.left{margin-top:8px;color:var(--muted);font-size:13px}.left summary{cursor:pointer}.left ul{margin:6px 0 0;padding-left:20px}.left li{overflow-wrap:anywhere}
 .printed{max-height:420px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .runs>.offer{margin:12px 0 0}
 .light.none{background:none;box-shadow:inset 0 0 0 2px var(--muted)}
@@ -216,6 +220,7 @@ button{font:inherit}
   <p class="update" id="update" hidden></p>
   <h1 id="headline">Loading the changeset</h1>
   <p class="sub" id="sub"></p>
+  <section class="check" id="inside"></section>
   <section id="held"></section>
   <section id="graces"></section>
   <section class="asks" id="asks" aria-live="polite"></section>
@@ -291,6 +296,7 @@ const payAt = (u) => esc(u + (u.startsWith("https://buy.polar.sh/") ? "?theme=da
 function refs(html) {
   return html.replace(TOKEN, (r) => {
     const info = data.refs[r.split(".")[0]];
+    if (!info) return r;  // a name that only looks like one, such as rh-python36
     const v = data.resolved[r];
     const t = info ? "Filled in with the result of change #" + info.n + " before this is sent" : "";
     return '<span class="ref" title="' + esc(t) + '">' + r + "</span>" + (v !== undefined ? '<span class="val">' + esc(v) + "</span>" : "");
@@ -463,6 +469,20 @@ function outcomeHTML() {  // what came of it, for as long as somebody has to dec
     r.stopped ? "It stopped at #" + r.stopped.n + ": " + r.stopped.error : ((r.problems || {}).rules || (r.problems || {}).budget || "Something changed since the rehearsal, so nothing was applied.");
   return '<div class="grace not"><p style="margin:0"><strong>' + these + (many ? " didn't happen, and are" : " didn't happen, and is") + " back on your list.</strong> " + esc(why) + "</p></div>";
 }
+// an AI app that works behind a wall, in a copy of the folder, or the last one that did
+function renderInside() {
+  const i = data.inside, n = i ? (i.others || []).length + (i.more || 0) : 0;
+  $("inside").innerHTML = !i ? "" : (i.running ? '<p class="ok one"><span class="light good"></span><span>' + esc(i.title) + " is at work behind " + (i.wall ? esc(i.wall) : "a wall") + ", in " + (i.forks > 1 ? i.forks + " forks" : "a copy") + " of your folder. It can't reach the real one." + (i.forks ? " What it changes shows here when it has ended and " + (i.wall ? esc(i.wall) : "the wall") + " has checked it." : "") + "</span></p>" : "") +
+    saidHTML(i) +
+    ((i.closed || []).length ? '<p class="said">' + esc(i.title) + " wanted to reach " + andList(i.closed.slice(0, 5).map((x) => "<code>" + esc(x) + "</code>")) + (i.closed.length > 5 ? " and " + (i.closed.length - 5) + " more" : "") +
+      ", which " + (i.closed.length > 1 ? "aren't" : "isn't") + " open. If it needs that, start it with <code>--website</code> and the name.</p>" : "") +
+    (n ? '<details class="left"' + (shownLeft ? " open" : "") + '><summary>' + plural(n, "thing", "things") + " in its copy can't be kept</summary><ul>" + i.others.map((o) => "<li><code>" + esc(o[0]) + "</code>: " + esc(o[1]) + "</li>").join("") + (i.more ? "<li>and " + i.more + " more</li>" : "") + "</ul></details>" : "");
+}
+let shownLeft = false;
+$("inside").addEventListener("toggle", (e) => { shownLeft = e.target.open; }, true);
+// what another wall than Rehearse's own says about a run
+const saidHTML = (r) => ((r.said || []).length ? '<p class="said">' + esc((r.wall ? r.wall + ": " : "") + r.said.join(" ")) + "</p>" : "") +
+  (r.refused ? '<p class="said warn">Nothing of ' + (r.title ? "this run" : "it") + " is kept" + (r.wall ? ", because " + esc(r.wall) + " says: " : ": ") + esc(r.refused) + "</p>" : "");
 function renderGraces() {
   $("graces").innerHTML = (data.graces || []).map(graceHTML).join("") + outcomeHTML();
   const w = data.wait, good = w ? forGood() : [];
@@ -647,7 +667,7 @@ function counts(units) {
 function blocked() {
   if (!fresh) return "";
   const drift = (problems.drift || []).filter((d) => !acceptAll);
-  if (drift.length) return "Something the agent read has changed. Look at it above; if it doesn't matter, tick Apply anyway.";
+  if (drift.length) return "Something the agent read " + (drift.every((d) => d.unread) ? "can't be read again" : "has changed") + ". Look at it above; if it doesn't matter, tick Apply anyway.";
   const stuck = pending().filter((u) => ticked.has(u.id) && problems.units[u.id] && !forced.has(u.id));
   if (stuck.length) return andList(nums(stuck.map((u) => u.id))) + (stuck.length > 1 ? " need" : " needs") + " attention before anything can be applied: untick " + (stuck.length > 1 ? "them" : "it") + (stuck.every((u) => ["changed", "db"].includes(problems.units[u.id].type)) ? ", or tick Apply it anyway." : ".");
   return "";
@@ -679,7 +699,7 @@ function renderAsks() {
 
 function renderOutside() {
   const out = (fresh && problems.outside) || [];
-  $("outsidebox").innerHTML = out.length ? '<div class="outside"><p><strong>' + plural(out.length, "file has", "files have") + " changed outside Rehearse since this session started.</strong> Those changes already happened and aren't in this changeset. If the agent has its own file or shell tools, turn them off for rehearsed work.</p><ul>" + out.slice(0, 12).map((o) => "<li>" + esc(o.change) + " " + esc(o.path) + "</li>").join("") + (out.length > 12 ? "<li>and " + (out.length - 12) + " more</li>" : "") + "</ul></div>" : "";
+  $("outsidebox").innerHTML = out.length ? '<div class="outside"><p><strong>' + plural(out.length, "file has", "files have") + " changed outside Rehearse since this session started.</strong> Those changes already happened and aren't in this changeset. " + (data.inside ? esc(data.inside.title) + " didn't make them: it can only change its copy." : "If the agent has its own file or shell tools, turn them off for rehearsed work.") + "</p><ul>" + out.slice(0, 12).map((o) => "<li>" + esc(o.change) + " " + esc(o.path) + "</li>").join("") + (out.length > 12 ? "<li>and " + (out.length - 12) + " more</li>" : "") + "</ul></div>" : "";
 }
 
 function renderCheck() {
@@ -693,14 +713,15 @@ function renderCheck() {
     h = '<p class="ok"><span class="light good"></span>Nothing has changed since the rehearsal' + (checking ? ". Checking again" : "") + '. <button class="link" id="recheck">Check again</button></p>';
   } else {
     if (drift.length) {
-      h += '<div class="drift"><p><strong>' + (drift.length === 1 ? "Something the agent read has changed since." : drift.length + " things the agent read have changed since.") + "</strong> The agent decided what to do based on what it read, so look at what changed before you apply.</p><ul>";
+      h += '<div class="drift"><p><strong>' + (drift.every((d) => d.unread) ? (drift.length === 1 ? "Something the agent read" : drift.length + " things the agent read") + " can't be read again, so nobody knows whether " + (drift.length === 1 ? "it has" : "they have") + " changed." :
+        drift.length === 1 ? "Something the agent read has changed since." : drift.length + " things the agent read have changed since.") + "</strong> The agent decided what to do based on what it read, so look at " + (drift.every((d) => d.unread) ? "this" : "what changed") + " before you apply.</p><ul>";
       for (const d of drift) {
         h += '<li><div class="what">' + esc(d.what) + "</div><p>" + esc(d.message) + "</p>";
         if (d.diff) h += '<pre class="diff">' + diffLines(d.diff) + "</pre>";
         if (d.diffs && d.diffs.length) h += '<table class="changes"><tr><th>Where</th><th>When the agent read it</th><th>Now</th></tr>' + d.diffs.map((x) => "<tr><td>" + esc(x[0]) + "</td><td><code>" + esc(x[1]) + "</code></td><td><code>" + esc(x[2]) + "</code></td></tr>").join("") + "</table>";
         h += "</li>";
       }
-      h += '</ul><label class="accept"><input type="checkbox" id="acceptAll"' + (acceptAll ? " checked" : "") + "> Apply anyway: these changes don't matter for this task</label></div>";
+      h += '</ul><label class="accept"><input type="checkbox" id="acceptAll"' + (acceptAll ? " checked" : "") + "> Apply anyway: " + (drift.every((d) => d.unread) ? "this doesn't" : "these changes don't") + " matter for this task</label></div>";
     }
     if (unitIds.length) h += '<p class="warn">' + andList(unitIds.map((id) => "#" + byId(id).n)) + (unitIds.length > 1 ? " need" : " needs") + " attention: see below.</p>";
     h += '<p style="margin-top:8px"><button class="link" id="recheck">Check again</button></p>';
@@ -726,7 +747,7 @@ function render(forceRender) {
     "). Upgrade with <code>" + esc(up.how) + "</code>" + (up.url && /^https:\/\/github\.com\//.test(up.url) ?
     '. <a href="' + esc(up.url) + '" target="_blank" rel="noopener noreferrer">What\'s new</a>' : "") + ".";
   if (pend.length) {
-    $("headline").textContent = (data.held ? data.held.ai : "The agent") + " wants to make " + plural(pend.length, "change", "changes") + ".";
+    $("headline").textContent = (data.held ? data.held.ai : data.inside ? data.inside.title : "The agent") + " wants to make " + plural(pend.length, "change", "changes") + ".";
     const some = data.units.some((u) => u.status === "applied");
     let sub = counts(pend) + (some ? ". " + (pend.length > 1 ? "These haven't" : "This hasn't") + " happened yet: tick what should happen, then apply it." : ". Nothing has happened for real yet: tick what should happen, then apply it.");
     const b = Object.entries(data.budget || {}).map(([k, v]) => v.used + " of " + v.limit + " " + k);
@@ -737,9 +758,11 @@ function render(forceRender) {
     $("headline").textContent = "Approved. You can still change your mind.";
     $("sub").textContent = "You can close this page, and your agent's app too: what waits goes ahead by itself. New changes appear here as the agent makes them.";
   } else {
-    $("headline").textContent = done.length ? "Done. Nothing else is waiting." : "Nothing is waiting yet.";
-    $("sub").textContent = done.length ? "New changes appear here as the agent makes them." : "Changes appear here as your agent makes them, and nothing happens for real until you apply it.";
+    $("headline").textContent = done.length ? "Done. Nothing else is waiting." : data.over ? "Nothing is waiting." : "Nothing is waiting yet.";
+    $("sub").textContent = data.over ? data.inside.title + " has ended, and Rehearse with it. You can close this page." : done.length ? "New changes appear here as the agent makes them." :
+      "Changes appear here as your agent makes them, and nothing happens for real until you apply it.";
   }
+  renderInside();
   renderHeld();
   renderGraces();
   renderAsks();
@@ -788,7 +811,7 @@ function runHTML(r) {
     (r.before ? " on " + andList(r.before.map((n) => "#" + n)) + ", before " + (r.before.length > 1 ? "they were" : "it was") + " applied" : r.now ? "" : ", but the files have changed since") + ", " + lasted(r.seconds);
   return '<li class="item"><div class="row run"><span class="light' + (good ? r.now || r.before ? " good" : " none" : "") + '"' + (good ? "" : ' style="background:var(--stop);box-shadow:none"') + ' role="img" aria-label="' + (good ? "Passed" : "Failed") + '"></span><code>' + esc(r.command) + (r.folder !== "." ? " (in " + esc(r.folder) + ")" : "") + '</code><span class="how">' + esc(how[0].toUpperCase() + how.slice(1)) + "</span>" +
     (pending().length ? '<label class="must"><input type="checkbox" data-must="' + r.n + '"' + (always || must.has(runKey(r)) ? " checked" : "") + (always || busy ? " disabled" : "") + "> Must pass first</label>" : "<span></span>") +
-    '<button class="more" data-run="' + r.n + '" aria-expanded="' + open + '">' + (open ? "Hide" : "Output") + '</button></div><div class="detail"' + (open ? '><pre class="printed">' + esc(printed[r.n] === undefined ? "…" : printed[r.n] || "(It printed nothing.)") + "</pre>" : " hidden>") + "</div></li>";
+    '<button class="more" data-run="' + r.n + '" aria-expanded="' + open + '">' + (open ? "Hide" : "Output") + '</button></div>' + saidHTML(r) + '<div class="detail"' + (open ? '><pre class="printed">' + esc(printed[r.n] === undefined ? "…" : printed[r.n] || "(It printed nothing.)") + "</pre>" : " hidden>") + "</div></li>";
 }
 function renderRuns() {
   const runs = lastRuns(), t = data.tests || {needed: []}, never = t.needed.filter((c) => !runs.some((r) => r.command === c && r.folder === "."));
@@ -851,6 +874,7 @@ async function runCheck() {
 }
 
 async function refresh(forceRender) {
+  if (data && data.over) return;  // nobody is there any more who could say something new
   try {
     data = await api("/api/changes");
   } catch (e) {
@@ -877,6 +901,7 @@ async function refresh(forceRender) {
     sig = s;
     if (s !== checkedSig) { fresh = false; acceptAll = false; scheduleCheck(); }
   }
+  if (data.over && pending().length) { busy = true; note("Rehearse has ended. What waits is kept: rehearse review opens it again."); }
   render(forceRender);
   if (toSettings && data.held) { toSettings = false; openSettings(); }
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.18
+
+- **Repaired: amounts from Postgres.** Reading a number with digits after the point (`numeric`, such as 40.50) ended in an error. It is read as it is written now, so that
+  nothing is rounded. The same goes for an amount that a statement returns (`RETURNING`), and a condition can compare it.
+
 ## 0.3.17
 
 - **What Pro and Team add comes with a plan, on public repositories too.** Until now a public repository had all of it without a key, whoever it belonged to. What is free

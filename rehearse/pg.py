@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import base64
 import datetime
-import decimal
 import getpass
 import hashlib
 import hmac
@@ -460,8 +459,8 @@ def _from_text(raw, oid):
             return int(text)
         if oid in FLOAT_TYPES:
             return float(text)
-        if oid == 1700:
-            return int(text) if text.lstrip("-").isdigit() else decimal.Decimal(text)
+        if oid == 1700:  # 40.50 stays as it is written, so that nothing is rounded
+            return int(text) if text.lstrip("-").isdigit() else text
         if oid == 16:
             return text == "t"
         if oid in JSON_TYPES:

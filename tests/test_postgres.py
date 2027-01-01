@@ -70,6 +70,23 @@ class PostgresCase(unittest.TestCase):
 
 
 class Rehearsal(PostgresCase):
+    def test_amounts_can_be_read_written_and_used(self):
+        s = self.session()
+        text, err = self.sql(s, "SELECT total, 12345678901234567.89::numeric, 'NaN'::numeric, 7::numeric, -0.5::numeric FROM orders ORDER BY id")
+        self.assertFalse(err, text)
+        self.assertEqual(json.loads(text)["rows"], [["40.00", "12345678901234567.89", "NaN", 7, "-0.5"], ["12.50", "12345678901234567.89", "NaN", 7, "-0.5"]])
+        text, err = self.sql(s, "INSERT INTO orders (customer, total) VALUES ('lin', 99.95) RETURNING id, total")
+        self.assertFalse(err, text)
+        ref = re.search(r"rh-[a-z2-7]{8}", text).group(0)
+        text, err = self.sql(s, "INSERT INTO refunds (order_id, amount) VALUES ($1, $2)", [ref + ".id", ref + ".total"])
+        self.assertFalse(err, text)
+        s.call("http_request", {"method": "POST", "url": "http://127.0.0.1:9/x", "when": ref + ".total > 99.96"})
+        self.assertIn("99.95", self.sql(s, "SELECT sum(total) - 52.5 AS more FROM orders")[0])
+        report = s.apply(list(s.units))
+        self.assertIsNone(report["problems"], report)
+        self.assertEqual(self.real("SELECT amount FROM refunds"), [["99.95"]])
+        self.assertEqual([u["status"] for u in s.units.values()], ["applied", "skipped"])  # and compared: 99.95 isn't more than 99.96
+
     def test_writes_are_rehearsed_and_nothing_is_real_until_applied(self):
         s = self.session()
         with open(os.path.join(s.dir, "state.json"), encoding="utf-8") as f:
@@ -548,7 +565,7 @@ class Client(PostgresCase):
     def test_values_come_back_as_they_are(self):
         row = self.real("SELECT 1::int, 2.5::float8, 3.10::numeric, true, null::text, $1::jsonb, $2::text, $3::bytea, $4::int[]",
                         [{"a": [1, "é"]}, "it's ü 名前", b"\x00\xff", "{1,2}"])[0]
-        self.assertEqual([str(x) if type(x).__name__ == "Decimal" else x for x in row], [1, 2.5, "3.10", True, None, {"a": [1, "é"]}, "it's ü 名前", "\\x00ff", "{1,2}"])
+        self.assertEqual(row, [1, 2.5, "3.10", True, None, {"a": [1, "é"]}, "it's ü 名前", "\\x00ff", "{1,2}"])
 
     def connect(self, more, **env):
         with mock.patch.dict(os.environ, env):

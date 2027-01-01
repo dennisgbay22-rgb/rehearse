@@ -631,7 +631,7 @@ class Programs:
 
     def _ran_today(self):
         """How many of today's free runs are used, or None where there is no limit."""
-        if plans.includes(self.tier(wait=False), "programs") or plans.public_run():
+        if plans.includes(self.tier(wait=False), "programs"):
             return None
         try:
             with open(os.path.join(self.home, "programs.json"), "rb") as f:

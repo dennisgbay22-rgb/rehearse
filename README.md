@@ -322,7 +322,7 @@ jobs:
     steps:
       - uses: dennisgbay22-rgb/rehearse@v0
         with:
-          license-key: ${{ secrets.REHEARSE_LICENSE_KEY }}   # not needed on public repositories
+          license-key: ${{ secrets.REHEARSE_LICENSE_KEY }}   # the key of your plan; the free plan has none
 ```
 
 2. End your agent's workflow with the publish step ([a full example](examples/github/agent.yml)):
@@ -341,8 +341,8 @@ gives you a link to open it yourself, and the changeset is posted there.
 | Input | What it does | Default |
 |---|---|---|
 | `mode` | `run` reacts to `/rehearse` comments, ticked boxes and approving reviews; `publish` posts the agent's changeset | `run` |
-| `license-key` | Your licence key; free on public repositories | |
-| `apply-on` | `comment`; add `review` to apply on an approving review too, or `merge` to apply once the pull request is merged | `comment` |
+| `license-key` | The key of your plan. Without one, a public repository has [what is free](#pricing) | |
+| `apply-on` | `comment`; add `review` to apply on an approving review too, or `merge` to apply once the pull request is merged ([Pro](#pricing) and up) | `comment` |
 | `org-token` | Only when approvers or CODEOWNERS name teams: a token that may read your organization's members | |
 | `secrets` | Secrets the agent may use, one `NAME@host` per line, each sent only to its hosts | |
 | `database` | A Postgres URL with its password, from a secret, when the agent changes a database | |
@@ -352,7 +352,7 @@ gives you a link to open it yourself, and the changeset is posted there.
 
 ### Approval policies
 
-With the [Team plan](#pricing) and up on private repositories, and free on public ones. They set how many people must approve each
+With the [Team plan](#pricing) and up. They set how many people must approve each
 kind of change, and who may. Put them in `.github/rehearse.json`. They're read from the base branch, so a pull request can't loosen
 its own rules. If your default branch has rules too, both count, and the stricter one holds. An approval covers what was ticked when
 it was given:
@@ -442,7 +442,7 @@ What stands out by arithmetic (an odd amount, a repeat, many just under a limit)
 
 ### A check before merging, and applying on merge
 
-With the [Pro plan](#pricing) and up on private repositories, and free on public ones.
+On public repositories the check is free. Applying on merge comes with the [Pro plan](#pricing) and up.
 
 - **A required check.** The workflow above reports a check named `rehearse` on every pull request: green when no
   agent's changes are waiting, yellow while they are. Require it under **Settings → Rules → Require status checks
@@ -505,8 +505,8 @@ result.
 If anything really changed, nothing happens and you see exactly what moved. You can still apply anyway. Approval
 replays the recorded actions; it doesn't run the agent again, and the agent is never fooled about what is real.
 
-<a name="undo"></a>**5. A way back** ([Team plan](#pricing) and up, and free on public repositories). A change that happened can often be taken
-back, and you see which before you approve:
+<a name="undo"></a>**5. A way back** ([Team plan](#pricing) and up). A change that happened can often be taken back, and you see which before
+you approve:
 
 - Rehearse knows how to undo the usual actions on Stripe, Slack, GitHub, Notion, HubSpot, Asana,
   Trello, Google Calendar, Jira, Zendesk and Twilio, and says what can't be undone (a sent email, a refund).
@@ -517,7 +517,7 @@ back, and you see which before you approve:
 
 An undo is a new, real action: it needs an approver, asks twice, runs once, and is in the receipt.
 
-<a name="time-to-change-your-mind"></a>**6. Time to change your mind** ([Team plan](#pricing) and up, and free on public repositories). Some things have no way
+<a name="time-to-change-your-mind"></a>**6. Time to change your mind** ([Team plan](#pricing) and up). Some things have no way
 back: an email that has gone out, a refund, a committed database change. So they can wait a little after you said yes, and a button still stops them. That works for each of them,
 because until then nothing has been sent. What could be undone afterwards, such as a file, happens at once.
 
@@ -567,8 +567,8 @@ insist, and you see the warning.
 
 ### Postgres
 
-With the [Pro plan](#pricing) and up, and free on public repositories. Your own server or a hosted one, directly or through
-PgBouncer, with nothing else to install:
+With the [Pro plan](#pricing) and up. Your own server or a hosted one, directly or through PgBouncer, with nothing else to
+install:
 
 ```
 rehearse serve --workspace . --database "postgres://agent@db.example.com/shop?sslmode=verify-full&sslrootcert=system"
@@ -585,7 +585,7 @@ branch says:
       - name: Run your agent                          # in the agent's workflow, with the command above
         env:
           PGPASSWORD: ${{ secrets.AGENT_DB_PASSWORD }}
-          REHEARSE_LICENSE_KEY: ${{ secrets.REHEARSE_LICENSE_KEY }}     # not needed on public repositories
+          REHEARSE_LICENSE_KEY: ${{ secrets.REHEARSE_LICENSE_KEY }}     # Postgres comes with your plan
 
       - uses: dennisgbay22-rgb/rehearse@v0            # in the approval workflow
         with:
@@ -616,7 +616,7 @@ A paired phone rings by itself. You can also get the news without pairing one, a
 password, or run ntfy yourself.
 
 On GitHub, set them in the `env` of both Rehearse steps. The one that publishes says when changes are waiting, and the approval
-workflow says when something was stopped or failed. On a private repository, the publish step needs your key for this too:
+workflow says when something was stopped or failed. The publish step needs your key for this too:
 
 ```yaml
       - uses: dennisgbay22-rgb/rehearse@v0
@@ -727,9 +727,9 @@ for a key that lasts 30 days when your security team wants a longer look.
 
 ## Pricing
 
-The local tool is free for personal use, and everything on public repositories is free, for companies too. For anything else,
-companies need a plan.
-Start a paid plan with a **14-day free trial**, or subscribe right away. The trial needs a card, and the plan's price is charged when
+Rehearse is free for personal and noncommercial use. **Companies need a plan,** for their public repositories too. What Pro and
+Team add always comes with a plan.
+Start one with a **14-day free trial**, or subscribe right away. The trial needs a card, and the plan's price is charged when
 the 14 days end unless you cancel first. Without a trial, the first month is charged at once.
 
 **Trying the free version at work is allowed.** A company may use it for up to 31 days to find out whether it fits, [without a plan](TRIAL.md).
@@ -737,11 +737,11 @@ the 14 days end unless you cancel first. Without a trial, the first month is cha
 | | Free | Pro | Team | Production Control |
 |---|---|---|---|---|
 | Price | $0 | **$69** a month | **$399** a month | From **$2,000** a month |
-| Who | Personal and noncommercial use, and companies on public repositories | Up to 5 people | Up to 25 people | Your whole company, inside your own network |
+| Who | Personal and noncommercial use | Up to 5 people | Up to 25 people | Your whole company, inside your own network |
 | Local tool and review page | ✅ | ✅ commercial use | ✅ commercial use | ✅ commercial use |
 | Files of any kind, conditions, "what if", checks against an API's own description | ✅ | ✅ | ✅ | ✅ |
-| GitHub on public repositories, with every GitHub feature | ✅ | ✅ | ✅ | ✅ |
-| GitHub on private repositories, with a check you can require and apply on merge | | ✅ | ✅ | ✅ |
+| GitHub on public repositories: the list on the pull request, and a check you can require | ✅ | ✅ | ✅ | ✅ |
+| The same on private repositories, and apply on merge | | ✅ | ✅ | ✅ |
 | Postgres: the agent's SQL is rehearsed, then applied in one checked transaction | | ✅ | ✅ | ✅ |
 | Budgets across agents, such as 20 emails a day | | ✅ | ✅ | ✅ |
 | Rules about amounts, recipients, tables and rows, your own checks, and one rules file for the whole company | | ✅ | ✅ | ✅ |
@@ -838,6 +838,6 @@ Security reports go privately to [dennisgbay22@gmail.com](mailto:dennisgbay22@gm
 Rehearse is listed on [Glama](https://glama.ai/mcp/servers/dennisgbay22-rgb/rehearse) and
 [mcpservers.org](https://mcpservers.org/servers/dennisgbay22-rgb/rehearse).
 
-Licensed under the [PolyForm Noncommercial License 1.0.0](LICENCE.md). Commercial use needs a [plan](#pricing), except on
-public repositories. The [commercial licence](COMMERCIAL.md) has the terms.
+Licensed under the [PolyForm Noncommercial License 1.0.0](LICENCE.md). Commercial use needs a [plan](#pricing). The
+[commercial licence](COMMERCIAL.md) has the terms.
 Copyright 2026 Dennis Norman Brown.

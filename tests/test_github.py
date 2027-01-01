@@ -79,7 +79,8 @@ class FakeGitHub:
         self.perms = {"alice": "write", "bob": "write", "mallory": "read"}
         self.statuses, self.reactions, self.files = [], [], {}
         self.teams = {}  # {team: {person: state}}
-        self.licences, self.polar_down = {}, False
+        self.licences, self.polar_down = {"the-public-one's-key": {github.BENEFITS["team"]}}, False
+        self.owner = "User"  # or "Organization"
         self.runs_may_open = False  # pull requests: off in GitHub's settings until someone allows it
         self.next_id = 100
         self.me = "github-actions[bot]"  # the account behind the run's token
@@ -285,13 +286,15 @@ class GitHubFlow(unittest.TestCase):
 
     def env(self, workspace, event_name, event, **extra):
         path = os.path.join(self.tmp, "event-%s.json" % uuid.uuid4().hex)  # two runs can start within one tick of the clock
-        event = dict(event, repository={"private": self.fake.private, "default_branch": "main"})
+        event = dict(event, repository={"private": self.fake.private, "default_branch": "main", "owner": {"login": "acme", "type": self.fake.owner}})
         with open(path, "w", encoding="utf-8") as f:
             json.dump(event, f)
         env = {"GITHUB_REPOSITORY": REPO, "GITHUB_TOKEN": "t", "GITHUB_WORKSPACE": workspace,
                "GITHUB_API_URL": self.fake.url, "REHEARSE_GIT_REMOTE": self.remote, "GITHUB_EVENT_NAME": event_name,
                "GITHUB_EVENT_PATH": path, "REHEARSE_HOME": os.path.join(self.tmp, "home"),
                "REHEARSE_LICENSE_URL": self.fake.url + "/v1/customer-portal/license-keys/validate"}
+        if not self.fake.private:  # most tests are about what Team can do; those about keys say which
+            env["REHEARSE_LICENSE_KEY"] = "the-public-one's-key"
         env.update(extra)
         return env
 

@@ -29,10 +29,10 @@ jobs:
     steps:
       - uses: dennisgbay22-rgb/rehearse@v0
         with:
-          # Free on public repositories. Private repositories need a licence key: https://dennisgbay22-rgb.github.io/rehearse/
+          # The key of your plan. Without one, a public repository has what is free for noncommercial use: https://dennisgbay22-rgb.github.io/rehearse/
           license-key: ${{ secrets.REHEARSE_LICENSE_KEY }}
           # When to apply: comment (/rehearse apply). Add review to apply on an approving review too, or merge to apply
-          # once the pull request is merged: comment,review,merge
+          # once the pull request is merged (Pro and up): comment,review,merge
           apply-on: comment
           # Only when approvers or CODEOWNERS name teams, such as @acme/payments: a token that may read your
           # organization's members. The run's own token can't.

@@ -748,7 +748,7 @@ class TheKeyStaysOutside(unittest.TestCase):
             self.assertLess(time.time() - began, 0.35)
 
     def test_nobody_else_gets_through(self):
-        for headers in ({"x-api-key": "sk-somebody-elses"}, {"x-api-key": ""}, {"x-api-key": "", "authorization": "Bearer sk-x"}):
+        for headers in ({"x-api-key": "sk-somebody-elses"}, {"x-api-key": ""}, {"x-api-key": "", "authorization": "Bearer sk-x"}) * 20:  # each time they can read why
             with self.assertRaises(urllib.error.HTTPError) as e:
                 self.ask(headers=headers)
             self.assertEqual(e.exception.code, 401)

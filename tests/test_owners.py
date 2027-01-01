@@ -173,11 +173,12 @@ class OnPullRequests(GitHubFlow):
 
     # merging, and the check a repository can require
 
-    def pull_request(self, action, **extra):
+    def pull_request(self, action, key=None, **extra):
+        key = {} if key is None else {"REHEARSE_LICENSE_KEY": key}
         pr = {"number": 7, "head": {"sha": "abc123", "ref": "feature"}, "base": {"ref": "main"}}
         pr.update(extra)
         ws = os.path.join(self.tmp, "pr-%d" % len(os.listdir(self.tmp)))
-        return github.main("run", self.env(ws, "pull_request", {"action": action, "pull_request": pr}, REHEARSE_WORKDIR=ws, REHEARSE_APPLY_ON="comment,merge"))
+        return github.main("run", self.env(ws, "pull_request", {"action": action, "pull_request": pr}, REHEARSE_WORKDIR=ws, REHEARSE_APPLY_ON="comment,merge", **key))
 
     def test_a_check_for_every_pull_request(self):
         self.assertEqual(self.pull_request("opened"), 0)
@@ -212,6 +213,17 @@ class OnPullRequests(GitHubFlow):
         self.assertEqual(git(self.remote, "show", "main:notes.txt"), "line one\nticket http://example.test/t/500\n")
         self.assertIn("Applied by @alice", self.fake.changeset_comment()["body"])
         self.assertEqual(self.pull_request("closed", merged=True, merged_by={"login": "alice"}), 1)  # once
+        self.assertEqual(len(self.api.tickets), 1)
+
+    def test_applying_on_merge_comes_with_pro(self):
+        self.fake.licences = {"PRO-1": {github.BENEFITS["pro"]}}
+        self.publish()
+        self.merge()
+        self.assertEqual(self.pull_request("closed", key="", merged=True, merged_by={"login": "alice"}), 1)
+        self.assertIn("The merge is in, but nothing was applied. Applying on merge comes with the Pro plan. Start its 14-day free trial at %s. "
+                      "Without it, approve with a comment before you merge." % github.CHECKOUT["pro"], self.said())
+        self.assertEqual(self.api.writes(), [])
+        self.assertEqual(self.pull_request("closed", key="PRO-1", merged=True, merged_by={"login": "alice"}), 0, self.said())
         self.assertEqual(len(self.api.tickets), 1)
 
     def test_a_merge_by_someone_whom_github_does_not_name(self):

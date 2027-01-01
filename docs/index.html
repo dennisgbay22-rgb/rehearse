@@ -469,7 +469,7 @@ footer .links{flex-wrap:wrap;gap:8px 26px;font-size:15.5px}
         <li data-from="free"><a href="#install"><b>Cursor, Claude Desktop</b><span>One command adds Rehearse’s tools</span></a></li>
         <li data-from="free"><a href="https://github.com/dennisgbay22-rgb/rehearse#use-it-with-your-agent"><b>Any app with MCP tools</b><span>Rehearse is an MCP server itself</span></a></li>
         <li data-from="free"><a href="#github"><b>Public repositories</b><span>Its changes land on the pull request</span></a></li>
-        <li data-from="pro"><a href="#github"><b>Private repositories</b><span>The same, with a check you can require</span></a><em>Pro</em></li>
+        <li data-from="pro" data-feature="merge"><a href="#github"><b>Private repositories</b><span>The same, and it can happen when you merge</span></a><em>Pro</em></li>
       </ul></div>
       <div class="act"><h3>What waits for your yes</h3><ul>
         <li data-from="free"><a href="https://github.com/dennisgbay22-rgb/rehearse#files-and-email"><b>Files</b><span>Line by line, and pictures before and after</span></a></li>
@@ -516,7 +516,7 @@ footer .links{flex-wrap:wrap;gap:8px 26px;font-size:15.5px}
         <li data-from="enterprise"><a href="#enterprise"><b>Licences that work offline</b><span>Nothing is checked over the internet</span></a><em>Production</em></li>
       </ul></div>
     </div>
-    <p class="public">On public GitHub repositories, the Pro and Team features are free, for companies too. <a href="#pricing">Compare the plans</a></p>
+    <p class="public">What has no label is in every plan, the free one too. <a href="#pricing">Compare the plans</a></p>
   </div>
 </div>
 
@@ -647,7 +647,7 @@ jobs:
   <div class="in">
     <div class="head">
       <h2>Free to try. Priced for teams.</h2>
-      <p class="lead">The local tool is free for personal use, and everything on public repositories is free, for companies too. For anything else, companies need a plan. Start one with a 14-day free trial, or subscribe right away. You’re paying for <a href="https://github.com/dennisgbay22-rgb/rehearse#more-than-an-approval-button">more than an approval button</a>.</p>
+      <p class="lead">Rehearse is free for personal and noncommercial use. Companies need a plan, for their public repositories too. What Pro and Team add always comes with a plan. Start one with a 14-day free trial, or subscribe right away. You’re paying for <a href="https://github.com/dennisgbay22-rgb/rehearse#more-than-an-approval-button">more than an approval button</a>.</p>
     </div>
     <div class="plans">
       <div class="plan">
@@ -658,7 +658,7 @@ jobs:
           <li>The local tool and review page, with unlimited rehearsals</li>
           <li>Files of any kind, conditions, and “what if”</li>
           <li>Requests checked against an API’s own description</li>
-          <li>GitHub on public repositories, with every GitHub feature, for companies too</li>
+          <li>GitHub on public repositories: the list waits on the pull request, and a comment approves it</li>
           <li>Programs and tests in a rehearsal, 5 runs a day. The page shows how many are left</li>
         </ul>
         <a class="btn line" href="https://github.com/dennisgbay22-rgb/rehearse#try-it-in-two-minutes">Install</a>
@@ -740,8 +740,8 @@ jobs:
     <details class="q"><summary>Can the agent go around Rehearse?</summary><p>Only through tools Rehearse doesn’t control. <code>rehearse setup claude-code</code> switches off Claude Code’s own file and shell tools for the project, and Rehearse shows any file in the workspace that was changed outside it. It can’t see what other tools do elsewhere, so give the agent no others.</p></details>
     <details class="q"><summary>Is Rehearse a sandbox?</summary><p>No. A sandbox keeps the work away from the real world, and then it’s up to you to bring it there. Rehearse shows you the whole job, and what you approve happens for real, once, with a record of who said yes. When your agent runs tests, they do run behind a wall, but that is an extra you can switch off, and whatever would touch the real world still waits for your yes.</p><p>If your agents already run in a container or a virtual machine, keep it. The two go well together.</p></details>
     <details class="q"><summary>Where do my keys and data go?</summary><p>Nowhere new. Locally, everything stays on your computer. If you pair your phone, what it shows goes there sealed, through a relay that can’t read it and keeps nothing. On GitHub, everything runs in your own Actions with your own secrets. Licence keys are checked with Polar, the payment provider, and if Polar can’t be reached your work isn’t blocked.</p></details>
-    <details class="q"><summary>What does it cost to run?</summary><p>Next to nothing on top of your plan. Rehearse has no AI in it, so there are no tokens to pay for: the only AI at work is your own agent. On a computer, it doesn’t need GitHub at all. On pull requests, it runs in your own GitHub Actions. That is free on public repositories. On private ones it uses the running time that comes with your GitHub account, and an approval usually takes well under a minute.</p><p>One thing can add up: escalation needs Rehearse to look by the clock. Hourly checks on a private repository use about 720 GitHub Actions minutes a month, or about 260 on workdays only. It is off until you turn it on, and public repositories and self-hosted runners use none of those minutes. <a href="https://github.com/dennisgbay22-rgb/rehearse#rules">How often to look</a></p></details>
-    <details class="q"><summary>Does it work with Postgres?</summary><p>Yes, with every paid plan, and free on public repositories: your own server or a hosted one, with nothing else to install. The agent’s writes are rehearsed in transactions that are always rolled back, new ids stay placeholders until they are real, and everything you approve is applied in one checked transaction. SQLite is free.</p></details>
+    <details class="q"><summary>What does it cost to run?</summary><p>Next to nothing on top of your plan. Rehearse has no AI in it, so there are no tokens to pay for: the only AI at work is your own agent. On a computer, it doesn’t need GitHub at all. On pull requests, it runs in your own GitHub Actions. GitHub charges nothing for that on public repositories. On private ones it uses the running time that comes with your GitHub account, and an approval usually takes well under a minute.</p><p>One thing can add up: escalation needs Rehearse to look by the clock. Hourly checks on a private repository use about 720 GitHub Actions minutes a month, or about 260 on workdays only. It is off until you turn it on, and public repositories and self-hosted runners use none of those minutes. <a href="https://github.com/dennisgbay22-rgb/rehearse#rules">How often to look</a></p></details>
+    <details class="q"><summary>Does it work with Postgres?</summary><p>Yes, with every paid plan: your own server or a hosted one, with nothing else to install. The agent’s writes are rehearsed in transactions that are always rolled back, new ids stay placeholders until they are real, and everything you approve is applied in one checked transaction. SQLite is free.</p></details>
     <details class="q"><summary>Can it run inside our own network?</summary><p>Yes. Rehearse runs where your agents run, and needs no cloud service of ours. Only a paired phone uses our relay, and you can run that yourself too. Production Control adds sign-in with your identity provider, a catalog of the tools you approved, secrets from your own vault, an audit trail for your SIEM, and signed licences that work with no internet access at all.</p></details>
     <p class="ask">Another question? <a href="https://github.com/dennisgbay22-rgb/rehearse/discussions">Ask it on GitHub</a>.</p>
     </div>

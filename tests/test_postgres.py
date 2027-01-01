@@ -651,7 +651,7 @@ class ThePlan(PostgresCase):
             with open(event, "w", encoding="utf-8") as f:
                 json.dump({"repository": {"private": private}}, f)
             code, said = self.serve("free", SERVER.url, GITHUB_ACTIONS="true", GITHUB_REPOSITORY="acme/shop", GITHUB_EVENT_PATH=event)
-            self.assertEqual((code, "give this step your key" in said), (int(private), private), said)
+            self.assertEqual((code, "give this step your key" in said), (1, True), said)
 
     def test_rehearse_enterprise_uses_this_client_too(self):
         plugins.reset()
@@ -693,9 +693,9 @@ class OnPullRequests(GitHubFlow):
                     kept = f.read()
                 self.assertNotIn(pgserver.PASSWORD.encode(), kept, name)
                 self.assertNotIn(b"Somebody Private", kept, name)  # what the agent read stays out of the repository
-        self.fake.licences["pro-key"] = {github.BENEFITS["pro"]}
-        for key, url, code, said in (("", SERVER.url, 1, "has no licence key"), ("pro-key", None, 1, "give the approval workflow this same URL with its password"),
-                                     ("pro-key", SERVER.url, 0, "Applied #1")):
+        for private, key, url, code, said in ((True, "", SERVER.url, 1, "has no licence key"), (False, "", SERVER.url, 1, "Postgres comes with the Pro plan"),
+                                              (True, "pro-key", None, 1, "give the approval workflow this same URL with its password"), (True, "pro-key", SERVER.url, 0, "Applied #1")):
+            self.fake.private = private
             self.assertEqual(self.say("/rehearse apply", key, url), code, self.fake.comments[7][-1]["body"])
             self.assertIn(said, self.fake.comments[7][-1]["body"].replace(github.QUIET, ""))
             self.assertEqual(db.query("SELECT status FROM %s" % table).rows, [["open" if code else "refunded"]])
@@ -735,6 +735,7 @@ class OnPullRequests(GitHubFlow):
 
     def say(self, text, key="pro-key", url=None, **env):
         """Alice comments this, and the approval workflow runs with this database."""
+        self.fake.licences["pro-key"] = {github.BENEFITS["pro"]}
         c = self.fake.user_comment(7, "alice", text)
         ev = {"action": "created", "issue": {"number": 7, "pull_request": {"url": "x"}}, "comment": c, "sender": {"login": "alice", "type": "User"}}
         run = os.path.join(self.tmp, "run-%d" % c["id"])

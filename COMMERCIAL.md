@@ -1,18 +1,18 @@
 # Rehearse commercial licence
 
-Copyright 2026 Dennis Norman Brown. This version came with Rehearse 0.3.16, in January 2027.
+Copyright 2026 Dennis Norman Brown. This version came with Rehearse 0.3.17, in January 2027.
 
 Rehearse's public licence, the [PolyForm Noncommercial License 1.0.0](LICENCE.md), allows noncommercial use only. This
 licence comes with every paid [plan](README.md#pricing). It gives you, the person or company with the plan, the right to use
-Rehearse for your business. On public repositories, nobody needs a plan for that.
+Rehearse for your business, on private and public repositories.
 
 1. **Who it covers.** You, while you have a Rehearse plan or its free trial.
    - **Pro** covers up to 5 people, and **Team** up to 25. Everyone who uses Rehearse counts: the people whose AI agents run
      through it, and the people who approve changes in it. Someone who only looks at what is there doesn't count.
    - **Production Control** covers everyone in your company.
    - Contractors may use Rehearse too, while they work for you. On Pro and Team, they count as well.
-   - **On public repositories**, anyone may use Rehearse in GitHub Actions for free and without a plan, companies included. The
-     rest of this licence counts for them too.
+   - **Without a plan**, a company may only try the free version, for up to 31 days, under the [free trial licence](TRIAL.md).
+     That counts for public repositories too.
 
 2. **What you may do.** Use Rehearse for your own business, on any number of your computers, servers and repositories. Make
    the copies you need for that, and change Rehearse for your own use.

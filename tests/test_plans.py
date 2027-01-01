@@ -4,6 +4,7 @@ import json
 import os
 import re
 import stat
+import subprocess
 import sys
 import time
 import unittest
@@ -22,10 +23,10 @@ PRO, TEAM, ENTERPRISE = (github.BENEFITS[p] for p in ("pro", "team", "enterprise
 
 class WhatEachPlanHas(unittest.TestCase):
     def test_the_table(self):
-        pro = "budgets postgres rules phone programs tests websites inside"
+        pro = "budgets postgres rules phone programs tests websites inside merge"
         everything = pro + " phones undo wait alerts policies grants escalation advice"
         for plan, has in (("free", ""), (None, ""), ("pro", pro), ("team", everything), ("enterprise", everything),
-                          ("public", everything), ("unverified", everything)):
+                          ("unverified", everything)):
             self.assertEqual([f for f in plans.NEEDS if plans.includes(plan, f)], [f for f in plans.NEEDS if f in has.split()], plan)
 
     def test_a_missing_feature_says_how_to_get_it(self):
@@ -123,22 +124,17 @@ class OnAComputer(unittest.TestCase):
             cli.main(["serve", "--workspace", self.home, "--budget", "email=20/day"])
         self.assertIn("comes with the Pro plan", str(e.exception))
 
-    def test_a_run_of_a_public_repository_has_everything(self):
-        self.polar.private = True
+    def test_a_run_on_github_needs_a_key_like_any_computer(self):
+        """Whether its repository is public or private."""
         event = os.path.join(self.home, "event.json")
         os.environ.update({"GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "acme/shop", "GITHUB_API_URL": self.polar.url, "GITHUB_EVENT_PATH": event, "GITHUB_TOKEN": ""})
-        for payload, private, public in (({"repository": {"private": False}}, True, True), ({"repository": {"private": True}}, False, False),
-                                         ({"schedule": "0 9 * * *"}, False, True), ({"schedule": "0 9 * * *"}, True, False)):  # a schedule's event doesn't say, so GitHub is asked
+        for private in (False, True):
             with open(event, "w", encoding="utf-8") as f:
-                json.dump(payload, f)
-            self.polar.private = private
-            self.assertEqual(plans.public_run(), public)
+                json.dump({"repository": {"private": private}}, f)
             said = str(self.run_cli("budget", "email=20/day")[0])
-            self.assertEqual("then give this step your key in its env: REHEARSE_LICENSE_KEY: ${{ secrets.REHEARSE_LICENSE_KEY }}" in said, not public, said)
-        os.environ["GITHUB_API_URL"] = "http://127.0.0.1:9"  # GitHub can't be reached: a key is asked for
-        with mock.patch.object(github, "AGAIN", (0,)):
-            self.assertIs(plans.public_run(), False)
-        self.assertIsNone(plans.public_run({}))
+            self.assertIn("then give this step your key in its env: REHEARSE_LICENSE_KEY: ${{ secrets.REHEARSE_LICENSE_KEY }}", said)
+        os.environ["REHEARSE_LICENSE_KEY"] = "PRO-1"
+        self.assertEqual(self.run_cli("budget", "email=20/day")[0], 0)
 
     def test_alerts_come_with_team(self):
         for key, sent in (("PRO-1", 0), ("TEAM-1", 1)):
@@ -193,10 +189,49 @@ class OnPullRequests(GitHubFlow):
         self.fake.files.clear()
         self.assertEqual(self.as_plan("TEAM-1", "/rehearse undo 6"), 0, self.said())
 
-    def test_a_public_repository_has_everything(self):
+    def test_a_public_repository_has_the_free_plan_without_a_key(self):
+        self.fake.licences = {"TEAM-1": {TEAM}}
         self.publish()
         self.assertEqual(self.as_plan("", "/rehearse apply 6"), 0, self.said())
-        self.assertEqual(self.as_plan("", "/rehearse undo 6"), 0, self.said())
+        self.assertNotIn("plan", self.said())
+        self.assertEqual(self.as_plan("", "/rehearse undo 6"), 1)
+        self.assertIn("Undo comes with the Team plan. Start its 14-day free trial at %s." % github.CHECKOUT["team"], self.said())
+        self.assertEqual(self.branch_file("unrelated.txt"), "independent\n")
+        self.assertEqual(self.as_plan("TEAM-1", "/rehearse undo 6"), 0, self.said())
+        self.assertEqual(self.as_plan("", "/rehearse apply 1"), 0, self.said())  # and what is free goes on
+
+    def test_what_a_plan_adds_needs_a_key_on_a_public_repository_too(self):
+        """Nothing is applied without what the repository's own settings ask for, and the answer says which plan has it."""
+        self.fake.licences = {"TEAM-1": {TEAM}}
+        self.publish()
+        self.fake.files[("main", ".github/CODEOWNERS")] = "* @alice\n"
+        for policy, plan in (({"budgets": {"email": "20/day"}}, "Pro"), ({"rules": [{"name": "asks", "on": "web", "do": "ask"}]}, "Pro"), ({"hooks": {"before": [{"command": ["true"]}]}}, "Pro"),
+                             ({"required_approvals": 1}, "Team"), ({"code_owners": True}, "Team"), ({"wait": "1m"}, "Team"),
+                             ({"escalate": [{"after": "1h", "to": ["bob"]}]}, "Team"), ({"judge": {"command": ["true"]}}, "Team")):
+            with self.subTest(policy=policy):
+                self.fake.files[("main", ".github/rehearse.json")] = json.dumps(policy)
+                self.assertEqual(self.as_plan("", "/rehearse apply 6"), 1, self.said())
+                self.assertRegex(self.said(), r"with the %s plan|needs the %s plan" % (plan, plan))
+                self.assertIn(github.CHECKOUT[plan.lower()], self.said())
+        self.assertRaises(subprocess.CalledProcessError, self.branch_file, "unrelated.txt")
+        self.assertEqual(self.api.writes(), [])
+
+    def test_a_key_that_ended_says_how_what_is_free_goes_on(self):
+        self.fake.licences = {}
+        self.publish()
+        self.assertEqual(self.as_plan("OLD-1", "/rehearse apply 6"), 1)
+        self.assertIn("a licence key that isn't valid", self.said())
+        self.assertIn("once that secret is deleted", self.said())
+        self.assertEqual(self.as_plan("", "/rehearse apply 6"), 0, self.said())
+
+    def test_a_company_is_told_that_it_needs_a_plan(self):
+        """GitHub says whether a person or an organization owns a repository. Only an organization can be a company."""
+        self.fake.licences = {"PRO-1": {PRO}}
+        self.publish()
+        for owner, key, n, told in (("User", "", 6, False), ("Organization", "PRO-1", 1, False), ("Organization", "", 3, True)):
+            self.fake.owner = owner
+            self.assertEqual(self.as_plan(key, "/rehearse apply %d" % n), 0, self.said())
+            self.assertEqual("Companies [need a plan](%s#pricing)" % github.SITE in self.said(), told, self.said())
 
 
 class TheWords(unittest.TestCase):

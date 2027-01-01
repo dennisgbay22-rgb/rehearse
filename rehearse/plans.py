@@ -12,6 +12,7 @@ Everything it takes to hold an agent's work until a person approves it is free. 
     tests      Pro and up    nothing happens unless the tests pass, on exactly what was ticked
     websites   Pro and up    websites that a person names, for programs in a rehearsal
     inside     Pro and up    an AI app that works behind the wall itself, so that nothing goes around the approval
+    merge      Pro and up    a pull request's changes happen when it is merged
     wait       Team and up   time to change one's mind: what can't be taken back waits a while after the approval
     alerts     Team and up   Slack, Microsoft Teams and webhooks
     policies   Team and up   approval rules, GitHub teams and code owners
@@ -19,9 +20,9 @@ Everything it takes to hold an agent's work until a person approves it is free. 
     escalation Team and up   other people may approve once something has waited too long
     advice     Team and up   a second opinion from an AI of the customer's own
 
-On GitHub the key is the workflow's `license-key`; public repositories have all of these for free. On a computer it's
-the key given to `rehearse key`, or REHEARSE_LICENSE_KEY. It is checked with Polar at most once a day, and trouble in
-reaching Polar never takes anything away.
+On GitHub the key is the workflow's `license-key`, for public repositories too. On a computer it's the key given to
+`rehearse key`, or REHEARSE_LICENSE_KEY. It is checked with Polar at most once a day, and trouble in reaching Polar never
+takes anything away.
 """
 from __future__ import annotations
 
@@ -36,11 +37,12 @@ from .core import WORDS, atomic_write, sha
 
 ORDER = ("free", "pro", "team", "enterprise")
 NEEDS = {"budgets": "pro", "postgres": "pro", "phones": "team", "undo": "team", "alerts": "team", "policies": "team",
-         "rules": "pro", "phone": "pro", "programs": "pro", "tests": "pro", "websites": "pro", "inside": "pro", "wait": "team", "grants": "team", "escalation": "team", "advice": "team"}
+         "rules": "pro", "phone": "pro", "programs": "pro", "tests": "pro", "websites": "pro", "inside": "pro", "merge": "pro", "wait": "team", "grants": "team", "escalation": "team", "advice": "team"}
 NAMES = {"budgets": "A budget that every agent shares comes", "postgres": "Postgres comes", "undo": "Undo comes",
          "alerts": "Alerts come", "policies": "Approval rules come", "rules": "Rules about what a change does come",
          "phone": "Approving from your phone, and alerts on it, come", "phones": "More than one phone comes", "programs": "Running programs and tests as often as you like comes",
          "tests": "Applying only what passes the tests comes", "websites": "Websites for programs come", "inside": "Starting your AI app so that nothing goes around your approval comes",
+         "merge": "Applying on merge comes",
          "wait": "Time to change your mind comes",
          "grants": "Grants come", "escalation": "Escalation comes", "advice": "Advice from an AI of your own comes"}
 DAY = 24 * 60 * 60
@@ -58,8 +60,8 @@ def called(plan):
 
 
 def includes(plan, feature):
-    """Whether a plan has a feature. "public" is a public repository; "unverified" is a key that couldn't be checked."""
-    return plan in ("public", "unverified") or ORDER.index(plan or "free") >= ORDER.index(NEEDS[feature])
+    """Whether a plan has a feature. "unverified" is a key that couldn't be checked."""
+    return plan == "unverified" or ORDER.index(plan or "free") >= ORDER.index(NEEDS[feature])
 
 
 def offer(feature):
@@ -78,21 +80,6 @@ def missing(feature, on_github=False, in_a_run=False):
 def require(plan, feature, on_github=False):
     if not includes(plan, feature):
         raise NotIncluded(missing(feature, on_github))
-
-
-def public_run(environ=None):
-    """Whether this is a GitHub Actions run (None if it isn't) of a public repository, which has everything for free."""
-    env = os.environ if environ is None else environ
-    if env.get("GITHUB_ACTIONS") != "true" or not env.get("GITHUB_REPOSITORY"):
-        return None
-    try:
-        from .github import Context, GitHubError
-    except ImportError:  # inside an agent app's plugin, which doesn't carry the GitHub part
-        return False
-    try:
-        return not Context(env).private
-    except (GitHubError, OSError, ValueError):
-        return False
 
 
 # this computer

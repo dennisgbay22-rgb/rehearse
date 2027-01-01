@@ -125,10 +125,15 @@ class Door:
         except (OSError, ValueError, http.client.HTTPException):
             pass
         finally:
-            try:
-                s.close()
+            try:  # somebody who was turned away may still be talking: Windows would cut them off before they have read why
+                s.shutdown(socket.SHUT_WR)
+                s.settimeout(0.5)
+                for _ in range(64):
+                    if not s.recv(65536):
+                        break
             except OSError:
                 pass
+            s.close()
 
     def answer(self, s):
         raise NotImplementedError

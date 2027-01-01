@@ -604,7 +604,7 @@ class Plans(unittest.TestCase):
         for feature, plan in (("rules", "pro"), ("grants", "team"), ("escalation", "team"), ("advice", "team")):
             at = plans.ORDER.index(plan)
             self.assertFalse(plans.includes(plans.ORDER[at - 1], feature))
-            self.assertTrue(plans.includes(plan, feature) and plans.includes("public", feature))
+            self.assertTrue(plans.includes(plan, feature))
             self.assertIn("with the %s plan" % plan.capitalize(), plans.missing(feature))
 
 

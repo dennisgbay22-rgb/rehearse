@@ -21,14 +21,12 @@ VALIDATE_URL = "https://api.polar.sh/v1/customer-portal/license-keys/validate"
 
 
 def licence(ctx, private):
-    """(plan, problem). Public repositories need no licence."""
-    if not private:
-        return "public", None
+    """(plan, problem). Public repositories work without a key, on the free plan. What Pro and Team add always needs one."""
     plan, problem = signed_licence(ctx)
     if plan:
         return plan, None
     if not ctx.license_key:
-        return None, problem or "no key"
+        return (None, problem or "no key") if private or problem else ("free", None)
     url = ctx.env.get("REHEARSE_LICENSE_URL") or VALIDATE_URL
     reached = False
     for plan in ("team", "pro", "enterprise"):

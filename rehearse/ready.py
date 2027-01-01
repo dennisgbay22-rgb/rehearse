@@ -16,12 +16,9 @@ def _home():
 
 
 def needs(feature, wait=True):
-    """Stop here if neither this computer's plan nor the run's public repository has this feature."""
-    if plans.includes(plans.current(_home(), wait), feature):
-        return
-    public = plans.public_run()
-    if not public:
-        raise SystemExit("rehearse: " + plans.missing(feature, in_a_run=public is False))
+    """Stop here if this computer's plan doesn't have this feature."""
+    if not plans.includes(plans.current(_home(), wait), feature):
+        raise SystemExit("rehearse: " + plans.missing(feature, in_a_run=os.environ.get("GITHUB_ACTIONS") == "true"))
 
 
 def covered(database):

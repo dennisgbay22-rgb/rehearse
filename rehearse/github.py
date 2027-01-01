@@ -293,6 +293,11 @@ class Context:
         info = self.gh.request("GET", "/repos/%s" % self.repo, ok404=True) or {}
         return bool(info.get("private", True))
 
+    @property
+    def organization(self):
+        """Whether an organization owns this repository. Every company's does, and so does many a community's."""
+        return ((self.event.get("repository") or {}).get("owner") or {}).get("type") == "Organization"
+
 
 # git, with the run's token sent as a header and never written to disk
 
@@ -1335,9 +1340,12 @@ def retick(body, ticked, note=None):
 
 # licences
 
+COMPANIES = "Rehearse is free for noncommercial use. Companies [need a plan](%s#pricing), on public repositories too." % SITE
+
+
 def licence_text(problem):
     if problem not in ("no key", "not valid"):
-        return ("This private repository's Rehearse Enterprise licence can't be used, so changes can be reviewed here but "
+        return ("This repository's Rehearse Enterprise licence can't be used, so changes can be reviewed here but "
                 "not applied. %s" % problem)
     links = []
     if CHECKOUT.get("pro"):
@@ -1345,12 +1353,13 @@ def licence_text(problem):
     if CHECKOUT.get("team"):
         links.append("[Team](%s)" % CHECKOUT["team"])
     if problem == "not valid":  # most likely a customer whose key has changed
-        return ("This private repository has a licence key that isn't valid, so changes can be reviewed here but not applied. Copy the "
+        return ("This repository has a licence key that isn't valid, so changes can be reviewed here but not applied. Copy the "
                 "key from [your customer portal](%s) into the repository secret `REHEARSE_LICENSE_KEY` again: a change of plan gives a "
-                "new key. If your plan has ended, here is %s." % (PORTAL, " and ".join(links) or SITE))
+                "new key. If your plan has ended, here is %s. What is free on public repositories works again once that secret is deleted."
+                % (PORTAL, " and ".join(links) or SITE))
     trial = (" Start a 14-day free trial of %s, then" % " or ".join(links)) if links else " Get a licence at %s, then" % SITE
-    return ("Rehearse is free on public repositories. This private repository has no licence key, so changes can be reviewed here "
-            "but not applied.%s add the key as the repository secret `REHEARSE_LICENSE_KEY`." % trial)
+    return ("This private repository has no licence key, so changes can be reviewed here but not applied.%s add the key as the "
+            "repository secret `REHEARSE_LICENSE_KEY`." % trial)
 
 
 # policies
@@ -1474,8 +1483,8 @@ def plan_problem(policy, plan):
     """What the policy uses that this plan doesn't have, or None. Nothing goes on without it, because a rule that is quietly left out
     is worse than none."""
     g = governance_of(policy)
-    for feature, used in (("rules", g.rules or g.hooks), ("grants", g.grants), ("escalation", g.escalate or any(r.escalate for r in g.rules)),
-                          ("advice", g.judge), ("wait", g.wait)):
+    for feature, used in (("budgets", (policy or {}).get("budgets")), ("rules", g.rules or g.hooks), ("grants", g.grants),
+                          ("escalation", g.escalate or any(r.escalate for r in g.rules)), ("advice", g.judge), ("wait", g.wait)):
         if used and not plans.includes(plan, feature):
             return plans.missing(feature, on_github=True)
     return None
@@ -1996,9 +2005,13 @@ def _command(ctx, n, cmd, actor, comment_id):
         plan, problem = licence(ctx, ctx.private)
         if plan is None and verb in ("apply", "undo"):
             raise Refusal(licence_text(problem))
+        if cmd.get("merged") and plan and not plans.includes(plan, "merge"):
+            raise Refusal("The merge is in, but nothing was applied. %s Without it, approve with a comment before you merge."
+                          % plans.missing("merge", on_github=True))
         if approval_rules(policy) and plan and not plans.includes(plan, "policies"):
-            raise Refusal("This repository has an approval policy (`.github/rehearse.json`), which needs the Team "
-                          "plan. Upgrade at %s, or keep only `budgets` in it." % (CHECKOUT.get("team") or SITE))
+            raise Refusal("This repository has an approval policy (`.github/rehearse.json`), which needs the Team plan. " + (
+                "Start its 14-day free trial at %s, or delete that file." if plan == "free" else
+                "Upgrade at %s, or keep only `budgets` in it.") % (CHECKOUT.get("team") or SITE))
         if plan and plan_problem(policy, plan):
             raise Refusal("Nothing was done: `.github/rehearse.json` uses something that this plan doesn't have. " + plan_problem(policy, plan))
         if verb == "undo" and not plans.includes(plan, "undo"):
@@ -2010,6 +2023,9 @@ def _command(ctx, n, cmd, actor, comment_id):
     verify_blobs(cdir)
     session = PRSession(ctx, cdir, ref)
     session.shared, session.has = repository_budget(ctx, policy), plan or "free"
+    if verb in ("apply", "undo") and (session.database or "").split("://", 1)[0].lower() in plugins.POSTGRES:
+        if not plans.includes(session.has, "postgres"):
+            raise Refusal(plans.missing("postgres", on_github=True))
     session.policy, session.pull = policy, n
     if not unchanged(session, info):
         raise Refusal("The changeset in the branch no longer matches what this comment shows (someone changed "
@@ -2253,8 +2269,9 @@ def _command(ctx, n, cmd, actor, comment_id):
     state = "failure" if report["stopped"] else "success" if not left else "pending"
     ctx.gh.status(sha_, state, "Rehearse: %d applied, %d waiting" % (
         sum(1 for u in session.units.values() if u["status"] == APPLIED), len(left)), comment.get("html_url"))
-    _reply(ctx, n, "\n".join(lines) + "\n\nThe receipt is in %s`.rehearse/%s/`." % (
-        "" if late else "the changeset comment and in ", info["sid"]), comment_id, "rocket" if not report["stopped"] else "confused")
+    _reply(ctx, n, "\n".join(lines) + "\n\nThe receipt is in %s`.rehearse/%s/`.%s" % (
+        "" if late else "the changeset comment and in ", info["sid"], "\n\n" + COMPANIES if plan == "free" and ctx.organization else ""),
+        comment_id, "rocket" if not report["stopped"] else "confused")
     ctx.summary("\n".join(lines))
     if later:
         return _give_time(ctx, n, cmd, actor, comment_id, [session.units[i]["n"] for i in later["ids"]], later["until"])
@@ -2469,10 +2486,10 @@ jobs:
     steps:
       - uses: dennisgbay22-rgb/rehearse@v0
         with:
-          # Free on public repositories. Private repositories need a licence key: %s
+          # The key of your plan. Without one, a public repository has what is free for noncommercial use: %s
           license-key: ${{ secrets.REHEARSE_LICENSE_KEY }}
           # When to apply: comment (/rehearse apply). Add review to apply on an approving review too, or merge to apply
-          # once the pull request is merged: comment,review,merge
+          # once the pull request is merged (Pro and up): comment,review,merge
           apply-on: comment
           # Only when approvers or CODEOWNERS name teams, such as @acme/payments: a token that may read your
           # organization's members. The run's own token can't.

@@ -14,7 +14,7 @@ inputs:
     required: false
     default: ${{ github.token }}
   license-key:
-    description: Rehearse licence key. Free on public repositories; private repositories need one.
+    description: The key of your Rehearse plan. Without one, a public repository has what is free for noncommercial use.
     required: false
     default: ""
   secrets:
@@ -22,7 +22,7 @@ inputs:
     required: false
     default: ""
   apply-on:
-    description: "When to apply: comment (/rehearse apply). Add review to apply on an approving review too, or merge to apply once the pull request is merged."
+    description: "When to apply: comment (/rehearse apply). Add review to apply on an approving review too, or merge to apply once the pull request is merged (Pro and up)."
     required: false
     default: comment
   session:

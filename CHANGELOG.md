@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.17
+
+- **What Pro and Team add comes with a plan, on public repositories too.** Until now a public repository had all of it without a key, whoever it belonged to. What is free
+  stays free there: the agent's changes wait on the pull request, and a comment approves them. If your repository uses more than that, such as undo, rules, a budget, an
+  approval policy or applying on merge, give the Action the key of your plan in `license-key`. Until then nothing is applied there, and Rehearse says what is missing.
+- **Companies need a plan for their public repositories as well.** The [commercial licence](COMMERCIAL.md) says so from this version on. Where an organization's repository has
+  no key, the answer to an approval says it too.
+
 ## 0.3.16
 
 - **Nothing goes around your approval** (Pro and up). `rehearse run claude`, or `codex`, `grok`, `copilot` or `agy`, starts your AI app with all its own tools in a copy of your

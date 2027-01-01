@@ -47,6 +47,8 @@ details{margin:0 0 16px}summary{color:var(--ref);text-decoration:underline;text-
 #stage{flex:1;display:flex;flex-direction:column;min-height:0}
 #stage iframe{flex:1;width:100%;border:0;display:block;background:var(--paper)}
 body.open{height:100dvh;overflow:hidden}
+dialog{width:min(420px,calc(100vw - 32px));padding:22px;border:1px solid var(--rule);border-radius:10px;background:var(--sheet);color:var(--ink)}dialog h1{font-size:26px}
+dialog .link{display:block;margin:12px auto 0}dialog::backdrop{background:rgba(20,28,24,.45)}
 #lost{background:#F7F0E1;border-bottom:1px solid var(--rule);padding:9px 16px;font-size:14px}
 </style>
 </head>
@@ -56,6 +58,6 @@ body.open{height:100dvh;overflow:hidden}
 <div id="stage" hidden><div id="lost" role="status" hidden></div></div>
 <noscript><p style="padding:18px">This page needs JavaScript, which opens the sealed messages of your computer.</p></noscript>
 <script src="assets/phone-seal.js"></script>
-<script src="assets/phone.js?4"></script>
+<script src="assets/phone.js?7"></script>
 </body>
 </html>

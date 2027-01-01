@@ -47,7 +47,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import __version__, alerts, budgets, events, hooks, plans, plugins, rules, whatif
+from . import __version__, alerts, budgets, events, hooks, plans, plugins, reading, rules, whatif
 from .applying import seal
 from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, PENDING, SECRET_HEADERS, SECRET_RE, SKIPPED, STAGED,
                    TOKEN_RE, UNKNOWN, Store, _opener, atomic_write, file_hash, parse_secrets, refs_in, sha, visible)
@@ -479,6 +479,7 @@ def export(session_dir, root, tracked=None):
     paths that Git keeps: the approval's own checkout has no others, so what was read from others can't be read again there."""
     with open(os.path.join(session_dir, "state.json"), "rb") as f:
         state = json.loads(f.read().decode("utf-8"))
+    _no_keys(state, root)  # before anything of it is written where the next commit takes it along
     dest = os.path.join(root, ".rehearse", state["session"])
     os.makedirs(os.path.join(dest, "blobs"), exist_ok=True)
     attrs = os.path.join(root, ".rehearse", ".gitattributes")
@@ -511,11 +512,32 @@ def export(session_dir, root, tracked=None):
                                   "won't commit credentials to the repository. Give the agent the secret with "
                                   "`secrets:` in the workflow, and have it write ${secret:NAME} instead."
                                   % (u["n"], k))
-    state["reads"] = [r for r in state.get("reads", []) if not any(
+    state["reads"] = [r for r in state.get("reads", []) if not r.pop("private", None) and not any(
         k.lower() in SECRET_HEADERS and not SECRET_RE.search(str(v)) for k, v in (r.get("headers") or {}).items())]
     atomic_write(os.path.join(dest, "state.json"), json.dumps(state, indent=1, ensure_ascii=False).encode("utf-8"),
                  0o644)
     return state["session"], dest
+
+
+def _no_keys(state, root):
+    """Keep keys out of the repository. The agent's own job has noted which changes have one in them; this looks once more at everything that would
+    be written there. What stands in the repository anyway is no secret."""
+    for uid, u in [x for x in state["units"].items() if x[1].pop("told", None)]:
+        if u["status"] in PENDING:
+            raise Refusal("Change %s has a key in it, and Rehearse won't commit credentials to the repository. In a web request, have the agent write "
+                          "${secret:NAME} instead, and name the secret under `secrets:` in the workflow. Anywhere else, have it leave the key out." % u["n"])
+        del state["units"][uid]  # it is discarded, and would only take the key along
+        state["tokens"] = {t: i for t, i in state["tokens"].items() if i != uid}
+    marks, files = reading.Marks(os.environ), reading.committed(root)
+    for name in reading.key_files(root):
+        with open(os.path.join(root, name), "rb") as f:
+            marks.saw(["files:" + name], f.read().decode("utf-8", "replace"), "files:" + name, words=False)
+    reads = [{k: r.get(k) for k in ("url", "headers", "body", "args", "sql", "params")} for r in state.get("reads", []) if not r.get("private")]
+    text = json.dumps(dict(state, reads=reads), ensure_ascii=False, default=str)
+    found = [k for k in marks.carried(text, None).keys if not reading.no_secret_there(root, files, k)]
+    if found:
+        raise Refusal("This changeset has %s in it%s, and Rehearse won't commit credentials to the repository. Have the agent write ${secret:NAME} in its web requests "
+                      "instead, and leave it out everywhere else." % (found[0].shown(), " that %s" % reading.came_from(found[0].came[0]) if found[0].came else ""))
 
 
 def _seal_reads(state, source, dest):
@@ -630,6 +652,9 @@ class PRSession(Session):
 
     def _governance(self):
         return governance_of(self.policy)
+
+    def rules_version(self):
+        return (self.policy or {}).get("version")
 
     def _ledger(self):
         return budgets.RepositoryLedger(lambda *a, **kw: _git(self.ctx, *a, **kw), ref="refs/rehearse/automatic")
@@ -1002,6 +1027,10 @@ def _details(u, resolved, starts):
         cond = u.get("condition")
         out.append("Only if %s%s" % (_code(d["when"]), (": it held." if cond["held"] else ": it did not hold.")
                                        if cond else ". Checked with the real values when its turn comes."))
+    if u.get("read") and u["status"] in PENDING:
+        out.append("This only reads, and nothing is changed by it. It waits because %s." % _plain("; and because ".join(u["read"])))
+    if u.get("carries"):
+        out.append("Has something from: %s." % _plain(", ".join(u["carries"])))
     back = u.get("undo") or {}
     if u["kind"] != "file" and back.get("can"):
         out.append("`/rehearse undo %d` would take it back: %s." % (u["n"], _code(back.get("how") or back.get("what") or "")))
@@ -1280,6 +1309,9 @@ def render(session, ticked, info):
         parts.append(re.sub(r"^(Budget across agents:)", r"**\1**", ch["across"]))
     if graph:
         parts.append(graph)
+    if ch["taken_back"]:
+        parts.append("\n".join(["**The agent took back:**\n"] + _more(["- %s %s: %s" % (_no(x["n"]), _plain(_short(x["title"], 120)), _plain(x["why"])) for x in ch["taken_back"]],
+                                                                    "more that it took back", 8)))
     receipt = info.get("receipt") or []
     if len(receipt) > 40:  # the list above says what became of each
         receipt = ["Each change is in `.rehearse/%s/receipt.txt`." % ch["session"], receipt[-1]]
@@ -1374,6 +1406,7 @@ def load_policy(ctx, base_ref):
         return found[0] if found else None
     mine, main = found
     out = dict(main, **mine)
+    out["version"] = "+".join(dict.fromkeys(p["version"] for p in (mine, main) if p.get("version")))
     if "governance" in mine or "governance" in main:
         out["governance"] = _both(mine.get("governance") or rules.Governance(), main.get("governance") or rules.Governance())
     if approval_rules(mine) or approval_rules(main):  # the stricter of the two, each time
@@ -1410,7 +1443,7 @@ def _both(mine, main):
     strict = [r for r in main.rules if r.do != "allow"]
     strict += [r for r in mine.rules if r.do != "allow" and not any(r.source == x.source for x in strict)]
     return rules.Governance(rules=strict + same([r for r in main.rules if r.do == "allow"], mine.rules), grants=same(main.grants, mine.grants),
-                            escalate=main.escalate if main.escalate == mine.escalate else [], hooks=main.hooks, judge=main.judge)
+                            escalate=main.escalate if main.escalate == mine.escalate else [], hooks=main.hooks, judge=main.judge, policies=main.policies)
 
 
 def _policy_on(ctx, base_ref):
@@ -1437,11 +1470,12 @@ def _checked(policy, where):
     out = {k: v for k, v in policy.items() if k[:1] not in ("$", "_", "/")}  # those are notes
     if "tests" in out:
         raise Refusal("%s: `tests` works where Rehearse runs on a computer. On a pull request, make your test workflow a required check, so nothing was applied." % where)
-    ours = {k: out.pop(k) for k in ("rules", "grants", "escalate", "hooks", "judge", "wait") if k in out}
+    version = rules.version_of(policy)
+    ours = {k: out.pop(k) for k in ("rules", "grants", "escalate", "hooks", "judge", "wait", "policy") if k in out}
     wrong = sorted(set(out) - {"approvers", "code_owners", "required_approvals", "required_approvals_for", "budgets"})
     if wrong:
         raise Refusal("%s has `%s`, which isn't a setting, so nothing was applied. The settings are `approvers`, `code_owners`, "
-                      "`required_approvals`, `required_approvals_for`, `budgets`, `rules`, `grants`, `escalate`, `hooks`, `judge` and `wait`." % (
+                      "`required_approvals`, `required_approvals_for`, `budgets`, `rules`, `grants`, `escalate`, `hooks`, `judge`, `wait` and `policy`." % (
                           where, _short(wrong[0], 40)))
     if ours:
         try:
@@ -1466,6 +1500,7 @@ def _checked(policy, where):
         out["approvers"] = [a.strip() if "/" in a else a.strip("@ ").lower() for a in people]  # GitHub takes names whatever their case
     if "required_approvals_for" in out:
         out["required_approvals_for"] = kinds
+    out["version"] = version
     return out
 
 
@@ -1483,7 +1518,7 @@ def plan_problem(policy, plan):
     """What the policy uses that this plan doesn't have, or None. Nothing goes on without it, because a rule that is quietly left out
     is worse than none."""
     g = governance_of(policy)
-    for feature, used in (("budgets", (policy or {}).get("budgets")), ("rules", g.rules or g.hooks), ("grants", g.grants),
+    for feature, used in (("budgets", (policy or {}).get("budgets")), ("rules", g.rules or g.hooks), ("engines", g.policies), ("grants", g.grants),
                           ("escalation", g.escalate or any(r.escalate for r in g.rules)), ("advice", g.judge), ("wait", g.wait)):
         if used and not plans.includes(plan, feature):
             return plans.missing(feature, on_github=True)
@@ -2221,8 +2256,9 @@ def _command(ctx, n, cmd, actor, comment_id):
     for u in sorted(session.units.values(), key=lambda u: u["n"]):
         if u["id"] in ids or u["id"] in report["applied"]:
             receipt.append("%s %s %s: %s" % (EMOJI.get(u["status"], ""), _no(u["n"]), _plain(_short(session._title(u), 200)), u["status"]))
-    receipt.append("Applied by %s on %s%s." % ("@" + actor if actor else "a merge", _now().replace("T", " ").replace("Z", " UTC"),
-                                                (" ([run](%s))" % ctx.run_url) if ctx.run_url else ""))
+    receipt.append("Applied by %s on %s%s.%s" % ("@" + actor if actor else "a merge", _now().replace("T", " ").replace("Z", " UTC"),
+                                                  (" ([run](%s))" % ctx.run_url) if ctx.run_url else "",
+                                                  " The rules in `.github/rehearse.json` were version %s." % policy["version"] if policy else ""))
     really = [i for i in report["applied"] if session.units[i]["status"] == APPLIED]  # without those whose condition didn't hold
     session.record("Rehearse: applied %s (by %s)" % (_in_commit([session.units[i]["n"] for i in really]), actor or "merge"))
     late = show_what_happened(receipt=receipt, checks=report["problems"])
@@ -2351,7 +2387,7 @@ def _tend(ctx, n, session, who, info, marker, show, since):
     waiting = lambda: [u for u in sorted(session.units.values(), key=lambda u: u["n"]) if u["status"] in PENDING]  # noqa: E731
     # what is allowed in advance happens first, so that nobody is called for it. Each change gets one try: after that it waits
     tried, done = set(_numbers(marker.get("tried"))), []
-    again = session._lets(g)
+    again = session._lets() and any(r.do == "allow" for r in g.all()) or any(p.limits for p in g.policies)
     while again:
         again = False
         for u in waiting():
@@ -2484,7 +2520,7 @@ jobs:
     if: ${{ github.event.pull_request || (github.event.issue.pull_request && contains(github.event.comment.body, 'rehearse')) || github.event.schedule || github.event.workflow_run }}
     runs-on: ubuntu-latest
     steps:
-      - uses: dennisgbay22-rgb/rehearse@v0
+      - uses: dennisgbay22-rgb/rehearse@v1
         with:
           # The key of your plan. Without one, a public repository has what is free for noncommercial use: %s
           license-key: ${{ secrets.REHEARSE_LICENSE_KEY }}
@@ -2512,7 +2548,7 @@ def init(root):
         f.write(WORKFLOW)
     print("Wrote %s" % path)
     print("Commit it, then end your agent's workflow with:")
-    print("    - uses: dennisgbay22-rgb/rehearse@v0")
+    print("    - uses: dennisgbay22-rgb/rehearse@v1")
     print("      with:")
     print("        mode: publish")
     return 0

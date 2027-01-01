@@ -39,15 +39,19 @@ def governance():
         raise SystemExit("rehearse: %s" % e)
 
 
-def governed(wait=True):
-    """Stop here if this computer has rules that its plan doesn't have, instead of going on without them."""
-    g = governance()
-    for feature, used in (("rules", g.rules or g.hooks or g.calls), ("grants", g.grants), ("advice", g.judge),
+def within_plan(g, wait=True):
+    """Stop here if these rules use something that this computer's plan doesn't have."""
+    for feature, used in (("rules", g.rules or g.hooks or g.calls), ("engines", g.policies), ("grants", g.grants or g.to_read), ("advice", g.judge), ("reading", g.reading),
                           ("escalation", g.escalate or any(r.escalate for r in g.rules)),
                           ("policies", any(r.approvals > 1 or r.approvers for r in g.rules)), ("tests", g.tests), ("wait", g.wait)):
         if used:
             needs(feature, wait)
     return g
+
+
+def governed(wait=True):
+    """Stop here if this computer has rules that its plan doesn't have, instead of going on without them."""
+    return within_plan(governance(), wait)
 
 
 def budget(items, where="--budget"):

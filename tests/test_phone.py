@@ -704,6 +704,34 @@ class OnARealPage(InOneProcess):
         self.assertTrue(safari.locator("#code").is_visible())
         self.assertEqual(self.problems, [])
 
+    def test_a_link_that_is_opened_once_more(self):
+        """It works once. Dennis pressed it again to come back, and heard only that the code was gone, though his phone was paired all the time."""
+        self.ok("write_file", path="a.txt", content="a\n")
+        self.phones(do="pair")
+        link, page = self.s.phones.pairing.address, self.screen()
+        page.goto(link)
+        number, context = page.wait_for_selector(".same").inner_text(), page.context
+        until(lambda: self.phones()["pairing"].get("number"))
+        page.close()
+        page = self.screen(context)
+        page.goto(link)  # nobody has said yes yet
+        self.assertEqual(page.wait_for_selector(".same").inner_text(), number)
+        self.phones(do="yes")
+        self.review(page).wait_for_selector("#list .item")
+        page.close()
+        page = self.screen(context)
+        page.goto(link)  # and now somebody has
+        page.wait_for_selector('.told:has-text("This phone is still paired with the computer below")')
+        self.review(page).wait_for_selector("#list .item")
+        page.click("#back")
+        page.wait_for_selector("[data-open]")
+        self.assertEqual(page.locator(".told").count(), 0)
+        other = self.screen()  # a phone that was never paired
+        other.goto(link)
+        other.wait_for_selector('.told.bad:has-text("new one")')
+        self.assertNotIn("still paired", other.inner_text("main"))
+        self.assertEqual(self.problems, [])
+
     def test_one_more_computer(self):
         """Dennis couldn't find where a code goes: his phone still had a computer on its list, and there was no way from the list to the field."""
         FromThePhone.plans(self, "team")

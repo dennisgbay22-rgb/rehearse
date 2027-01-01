@@ -832,7 +832,7 @@ class GitHubFlow(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         with open(os.path.join(self.tmp, ".github", "workflows", "rehearse.yml"), encoding="utf-8") as f:
             wf = f.read()
-        self.assertIn("uses: dennisgbay22-rgb/rehearse@v0", wf)
+        self.assertIn("uses: dennisgbay22-rgb/rehearse@v1", wf)
         self.assertIn("issue_comment", wf)
 
 

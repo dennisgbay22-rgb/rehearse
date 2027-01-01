@@ -273,6 +273,108 @@ class WithRules(PostgresCase):
         self.assertEqual(self.real("SELECT ticket FROM orders"), [[None], [None]])
 
 
+class WhatMayBeRead(PostgresCase):
+    """Limits on what an agent may read, by the database's own plan for each statement: it goes through views, and through what a table is made of."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(self.db.simple, "DROP SCHEMA hr CASCADE; DROP VIEW totals; DROP TABLE customers, sales; DROP FUNCTION pay(text), pay_sql(text)")
+        self.db.simple("""CREATE SCHEMA hr; CREATE TABLE hr.salaries (who text, amount integer); INSERT INTO hr.salaries VALUES ('ada', 90000);
+            CREATE TABLE customers (id integer, name text, card text); INSERT INTO customers VALUES (1, 'Alna Berzina', '4242');
+            CREATE VIEW people AS SELECT who FROM hr.salaries; CREATE VIEW team AS SELECT who FROM people; CREATE VIEW totals AS SELECT sum(total) AS total FROM orders;
+            CREATE MATERIALIZED VIEW kept AS SELECT amount FROM hr.salaries;
+            CREATE TABLE sales (day date, amount integer) PARTITION BY RANGE (day); CREATE TABLE sales_2026 PARTITION OF sales FOR VALUES FROM ('2026-01-01') TO ('2027-01-01');
+            CREATE FUNCTION pay(w text) RETURNS integer LANGUAGE plpgsql AS 'BEGIN RETURN (SELECT amount FROM hr.salaries WHERE who = w); END';
+            CREATE FUNCTION pay_sql(w text) RETURNS integer LANGUAGE sql STABLE AS 'SELECT amount FROM hr.salaries WHERE who = w'""")
+
+    def limited(self, rules=None, **sql):
+        os.makedirs(os.path.join(self.tmp, "home"), exist_ok=True)
+        with open(os.path.join(self.tmp, "home", "rules.json"), "w", encoding="utf-8") as f:
+            json.dump(rules or {"reading": {"sql": sql}}, f)
+        s = self.session()
+        s.tier = lambda wait=True: "team"
+        return s
+
+    def refused(self, s, why, *statements):
+        for x in statements:
+            text, err = self.sql(s, x)
+            self.assertTrue(err, x + "\n" + text)
+            self.assertRegex(text, why + r".*, so this statement wasn't run\.", x)
+            self.assertNotIn("90000", text)
+        self.assertEqual(s.units, {})
+
+    def test_what_is_never_read(self):
+        s = self.limited(never=["salaries", "customers.card"])
+        self.refused(s, "The user doesn't let you read (hr\\.)?salaries", "SELECT * FROM hr.salaries", "SELECT count(*) FROM hr.\"salaries\"", "SELECT who FROM people", "SELECT * FROM team",
+                     "SELECT amount FROM kept", "TABLE hr.salaries", "WITH s AS (SELECT * FROM hr.salaries) SELECT 1 FROM s", "SELECT (SELECT max(amount) FROM hr.salaries)",
+                     "INSERT INTO orders (customer) SELECT who FROM team", "CREATE TABLE mine AS SELECT * FROM kept",
+                     "UPDATE orders SET customer = (SELECT who FROM people LIMIT 1)", "EXPLAIN ANALYZE SELECT * FROM hr.salaries", "CREATE VIEW mine AS SELECT * FROM hr.salaries")
+        self.refused(s, "The user doesn't let you read customers\\.card", "SELECT card FROM customers", "SELECT * FROM customers", "SELECT c FROM customers c", "SELECT row_to_json(c) FROM customers c",
+                     "SELECT max(card) FROM customers", "SELECT count(*) FROM customers GROUP BY card", "WITH s AS MATERIALIZED (SELECT card AS x FROM customers) SELECT x FROM s",
+                     "SELECT name FROM customers UNION ALL SELECT card FROM customers", "INSERT INTO orders (customer) SELECT card FROM customers", "SELECT (SELECT card FROM customers LIMIT 1)",
+                     "SELECT count(*) FROM customers a, customers b WHERE a.card < b.card", "SELECT x.y FROM (SELECT card AS y, random() FROM customers OFFSET 0) x",
+                     "SELECT name FROM customers WHERE card = '4242'", "SELECT c.name FROM customers c JOIN orders o ON o.customer = c.card", "SELECT name FROM customers ORDER BY card")
+        self.refused(s, "The user doesn't let you read everything in this database", "SELECT pay('ada')", "SELECT pay_sql('ada')", "SELECT * FROM pg_stats", "SELECT most_common_vals FROM pg_catalog.pg_stats",
+                     "SELECT query_to_xml('select * from hr.salaries', true, true, '')", "DO $$ BEGIN PERFORM 1; END $$", "CREATE FUNCTION f() RETURNS integer LANGUAGE sql AS 'SELECT 1'",
+                     "CREATE OR REPLACE PROCEDURE p() LANGUAGE plpgsql AS 'BEGIN END'")
+        for fine in ("SELECT name FROM customers", "SELECT count(*) FROM customers", "SELECT c.name, 'card' FROM customers c WHERE c.name <> 'card'", "SELECT * FROM orders", "SELECT * FROM totals", "SELECT upper(name), now() FROM customers", "SHOW server_version",
+                     "SELECT table_name FROM information_schema.tables", "SELECT amount FROM sales"):
+            text, err = self.sql(s, fine)
+            self.assertFalse(err, fine + "\n" + text)
+        self.assertLessEqual({"sql:customers", "sql:orders", "sql:totals", "sql:sales"}, set(s.state["seen"]["labels"]))
+        # what it has staged itself can't show it either
+        self.assertFalse(self.sql(s, "CREATE TABLE log (x text)")[1])
+        self.assertFalse(self.sql(s, "INSERT INTO log VALUES ('a')")[1])
+        self.assertIn('["a"]', self.sql(s, "SELECT * FROM log")[0])
+        text, err = self.sql(s, "INSERT INTO log SELECT who FROM team")
+        self.assertTrue(err and "doesn't let you read salaries" in text, text)
+        self.assertEqual(s.units["u1"]["payload"]["statements"][-1]["kind"], "read")
+
+    def test_opa_is_asked_about_every_table_that_is_read(self):
+        """Whatever view the statement goes through, and before anything of it is shown."""
+        import test_engines
+        server = test_engines.Server()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        server.says = lambda q: {"decision": "deny", "reason": "HR only"} if q["action"] == "sql:select" and q["resource"]["id"] == "salaries" else None
+        s = self.limited({"policy": {"opa": server.url}})
+        for x in ("SELECT * FROM hr.salaries", "SELECT * FROM team", "SELECT amount FROM kept", "INSERT INTO orders (customer) SELECT who FROM team"):
+            text, err = self.sql(s, x)
+            self.assertTrue(err, x + "\n" + text)
+            self.assertIn('The rule "OPA" doesn\'t allow this: HR only.', text)
+        self.assertFalse(self.sql(s, "SELECT name FROM customers")[1])
+        self.assertEqual(s.units, {})
+
+    def test_only_these(self):
+        s = self.limited(only=["orders", "team", "sales"])
+        self.refused(s, "The user lets you read only orders, team and sales", "SELECT * FROM customers", "SELECT who FROM people", "SELECT * FROM hr.salaries", "SELECT t.who, s.amount FROM team t, hr.salaries s",
+                     "WITH team AS (SELECT amount AS who FROM hr.salaries) SELECT who FROM team", "WITH team AS (SELECT amount AS who FROM hr.salaries) SELECT who::text FROM team UNION SELECT who FROM public.team",
+                     "SELECT * FROM (WITH salaries AS (SELECT 1 AS x) SELECT * FROM salaries) a, team, hr.salaries b", "SELECT total FROM totals, kept", "SELECT total FROM totals")
+        for fine in ("SELECT * FROM orders", "SELECT who FROM team", "SELECT count(*) FROM team", "WITH r AS (SELECT * FROM orders) SELECT count(*) FROM r", "SELECT * FROM sales",
+                     "SELECT o.id FROM public.orders o, team", "SELECT 1", "SELECT relname FROM pg_class LIMIT 1"):
+            text, err = self.sql(s, fine)
+            self.assertFalse(err, fine + "\n" + text)
+
+    def test_a_statement_that_can_t_be_tried_yet(self):
+        api = FakeAPI()
+        self.addCleanup(api.close)
+        s = self.limited(never=["salaries"])
+        ref = re.search(r"rh-[a-z2-7]{8}", s.call("http_request", {"method": "POST", "url": api.url + "/tickets", "body": {"title": "t"}})["content"][0]["text"]).group(0)
+        text, err = self.sql(s, "INSERT INTO orders (customer, ticket) SELECT who, $1::integer FROM hr.salaries", [ref + ".id"])
+        self.assertTrue(err and "The user doesn't let you read" in text, text)
+
+    def test_a_rule_hears_which_tables_a_view_is_made_of(self):
+        os.makedirs(os.path.join(self.tmp, "home"), exist_ok=True)
+        with open(os.path.join(self.tmp, "home", "rules.json"), "w", encoding="utf-8") as f:
+            json.dump({"rules": [{"name": "Pay stays here", "on": "email", "do": "block", "when": "contains(carries, 'sql:salaries')"}]}, f)
+        s = self.session()
+        s.tier = lambda wait=True: "team"
+        self.real("UPDATE hr.salaries SET who = 'Ada Lovelace'")
+        self.assertIn("Ada Lovelace", self.sql(s, "SELECT * FROM team")[0])
+        out = s.call("send_email", {"to": "x@example.com", "subject": "Hi", "body": "Dear Ada Lovelace"})
+        self.assertTrue(out.get("isError") and 'The rule "Pay stays here" doesn\'t allow this' in out["content"][0]["text"], out)
+
+
 class NothingBeforeApproval(PostgresCase):
     """A rehearsal is a transaction that is rolled back. What would end it, or act outside it, isn't let through."""
 

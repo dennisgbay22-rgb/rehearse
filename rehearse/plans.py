@@ -4,6 +4,7 @@ Everything it takes to hold an agent's work until a person approves it is free. 
 
     budgets    Pro and up    one budget that every agent shares
     rules      Pro and up    rules about amounts, recipients, tables and rows, and a company's own checks
+    reading    Pro and up    limits on which files, tables, websites and tools an agent may read
     postgres   Pro and up    Postgres behind the sql tool
     undo       Team and up   taking back what has happened
     phone      Pro and up    alerts on a phone, and approving from it
@@ -13,9 +14,11 @@ Everything it takes to hold an agent's work until a person approves it is free. 
     websites   Pro and up    websites that a person names, for programs in a rehearsal
     inside     Pro and up    an AI app that works behind the wall itself, so that nothing goes around the approval
     merge      Pro and up    a pull request's changes happen when it is merged
+    passkeys   Pro and up    approving with a fingerprint or a face, and with nothing less
     wait       Team and up   time to change one's mind: what can't be taken back waits a while after the approval
     alerts     Team and up   Slack, Microsoft Teams and webhooks
     policies   Team and up   approval rules, GitHub teams and code owners
+    engines    Team and up   a company's own policies, in OPA or Cedar
     grants     Team and up   letting an agent do something by itself for a while
     escalation Team and up   other people may approve once something has waited too long
     advice     Team and up   a second opinion from an AI of the customer's own
@@ -36,10 +39,11 @@ import types
 from .core import WORDS, atomic_write, sha
 
 ORDER = ("free", "pro", "team", "enterprise")
-NEEDS = {"budgets": "pro", "postgres": "pro", "phones": "team", "undo": "team", "alerts": "team", "policies": "team",
-         "rules": "pro", "phone": "pro", "programs": "pro", "tests": "pro", "websites": "pro", "inside": "pro", "merge": "pro", "wait": "team", "grants": "team", "escalation": "team", "advice": "team"}
+NEEDS = {"budgets": "pro", "postgres": "pro", "phones": "team", "undo": "team", "alerts": "team", "policies": "team", "engines": "team",
+         "rules": "pro", "reading": "pro", "passkeys": "pro", "phone": "pro", "programs": "pro", "tests": "pro", "websites": "pro", "inside": "pro", "merge": "pro", "wait": "team", "grants": "team", "escalation": "team", "advice": "team"}
 NAMES = {"budgets": "A budget that every agent shares comes", "postgres": "Postgres comes", "undo": "Undo comes",
-         "alerts": "Alerts come", "policies": "Approval rules come", "rules": "Rules about what a change does come",
+         "alerts": "Alerts come", "policies": "Approval rules come", "engines": "Policies in OPA or Cedar come", "rules": "Rules about what a change does come",
+         "reading": "Limits on what an agent may read come", "passkeys": "Approving with your fingerprint or your face comes",
          "phone": "Approving from your phone, and alerts on it, come", "phones": "More than one phone comes", "programs": "Running programs and tests as often as you like comes",
          "tests": "Applying only what passes the tests comes", "websites": "Websites for programs come", "inside": "Starting your AI app so that nothing goes around your approval comes",
          "merge": "Applying on merge comes",

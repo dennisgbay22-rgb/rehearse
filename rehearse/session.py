@@ -23,7 +23,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import __version__, alerts, budgets, events, plans, plugins, services, updates, walls
+from . import __version__, alerts, budgets, events, plans, plugins, reading, services, updates, walls
 from .apis import Apis
 from .applying import Applying, gits_own
 from .bigfiles import BigFiles, about, from_base64, part_of
@@ -68,7 +68,7 @@ exist yet, you get a placeholder such as rh-k3j9xq2a. Use it exactly as given wh
 (rh-k3j9xq2a for its main ID, rh-k3j9xq2a.FIELD for a field such as .url, rh-k3j9xq2a._status for a web request's \
 HTTP status); it is replaced with the real value before anything that uses it is sent. To branch on a result you \
 can't see yet, give an action a condition, such as when="rh-k3j9xq2a.total > 100": it happens only if the condition \
-holds with the real values. If you truly need a real result before you can go on, call rehearse_apply_now. Secrets: \
+holds with the real values. If you staged something by mistake, take it back with rehearse_take_back. If you truly need a real result before you can go on, call rehearse_apply_now. Secrets: \
 write ${secret:NAME} where a key belongs; Rehearse fills it in only for the hosts it belongs to, and you never see it. \
 When you finish, tell the user to run `rehearse review` to see and approve the changes."""
 
@@ -151,6 +151,8 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
         self.upstream_failed = {}
         self._up_lock = threading.Lock()
         self.secrets = dict(secret_hosts or {})
+        self.marks = None if self.on_github else reading.Marks(os.environ, self.secrets)
+        self.told = not self.on_github and bool(workflow_run())  # what waits here goes into a pull request, where others can read it
         self.wall_given = wall or ""  # another wall than Rehearse's own, as it was named: see walls.py
         self.apply_now_enabled = apply_now
         self._events = {}
@@ -292,6 +294,7 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
 
     def _after_load(self):
         """A crash while applying leaves a change marked 'applying': find out what happened, or say we don't know."""
+        self._read_before()
         changed = False
         for u in self.state["units"].values():
             if u["status"] != APPLYING:
@@ -479,8 +482,8 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                                 "else, write it another way here, because only files can hold it." % r)
             u = self.units[uid]
             if u["status"] == DISCARDED:
-                raise ToolError("%s refers to change #%d, which the user discarded, so it will never have a real "
-                                "value." % (r, u["n"]))
+                raise ToolError("%s refers to change #%d, which %s, so it will never have a real "
+                                "value." % (r, u["n"], "you took back" if u.get("taken_back") else "the user discarded"))
             if u["status"] == SKIPPED:
                 raise ToolError("%s refers to change #%d, which was skipped because its condition did not hold."
                                 % (r, u["n"]))
@@ -516,11 +519,12 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
             self._shapes[u["id"]] = form  # not saved: some answers have a very long description
         return sorted(k for k in form if k != "*")[:60] if isinstance(form, dict) else None
 
-    def doubts(self, u):
-        """What the person should look at closely: the agent insisted, although a description says otherwise."""
+    def doubts(self, u, keys=True):
+        """What the person should look at closely: a key goes where it doesn't belong, or the agent insisted although a description says
+        otherwise."""
         said, used = self.state.get("doubted") or {}, self._refs_of(u)
         strange = self.look_alikes(u) if {split_ref(r)[0] for r in used} - set(self.state["tokens"]) else []
-        return (u.get("doubts") or []) + [said[r] for r in sorted(used) if r in said] + [
+        return (self._leaks(u["kind"], u["payload"], u.get("marks")) if keys else []) + (u.get("doubts") or []) + [said[r] for r in sorted(used) if r in said] + [
             "%s looks like a placeholder, but nothing here fills it in, so it stays in the file as it is" % b for b in strange]
 
     def doubt(self, ref):
@@ -573,6 +577,8 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                 default=str))[:16]
         if r["source"] == "file" and any(x["key"] == r["key"] for x in reads):
             return  # the first read is what the agent's view rests on
+        if r["source"] != "file" and self._told_keys([r.get(k) for k in ("url", "headers", "body", "args", "sql", "params")]):
+            r["private"] = True
         if "value" in r:  # kept beside the state, so the state file stays small
             r["value_blob"] = self.store.put_blob(json.dumps(r.pop("value"), ensure_ascii=False, default=str))
         reads[:] = [x for x in reads if x["key"] != r["key"]]
@@ -752,6 +758,10 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                           "pretend results, to check your conditions.",
                           {"assume": {"type": "object", "description": "Pretend results by change number, such as "
                                       "{\"1\": {\"total\": 50, \"_status\": 201}}."}}, read=True))
+        specs.append(tool("rehearse_take_back", "Take back changes that you staged by mistake, such as an email to a wrong address. They won't happen. The user "
+                          "sees that you took them back, and why. What has happened, or what the user has approved, can't be taken back here.",
+                          {"changes": {"type": "array", "items": {"type": "integer"}, "description": "The change numbers, such as [3]."},
+                           "why": {"type": "string", "description": "What was wrong, in a few words, for the user."}}, ["changes", "why"]))
         if self.programs:
             specs.append(tool("run_program", "Run a program, a build or the tests with a shell command. It runs in a copy of the workspace that has your staged "
                               "changes in it, behind a wall: %s, and nothing outside the copy can be changed. You get what it printed and its exit code. "
@@ -867,11 +877,14 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
         nr = os.path.normcase(real)
         return nr == home or nr.startswith(home.rstrip(os.sep) + os.sep)
 
-    @staticmethod
-    def _readable(rel):
+    def _readable(self, rel):
         name = os.path.basename(rel).lower()
         if name == ".git-credentials" or gits_own(rel) and re.match(r"config|credential", name):
             raise ToolError("%s can hold the password to the repository, so it isn't read" % rel)
+        no = self._not_readable(rel) if os.path.lexists(os.path.join(self.root, rel)) else None
+        if no:
+            events.emit("reading.refused", session=self.state["session"], reason=no)
+            raise ToolError(no)
 
     def _staged_file(self, rel):
         found = [u for u in self.units.values() if u["kind"] == "file" and u["payload"]["path"] == rel
@@ -938,11 +951,10 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
             blob = self.store.put_blob(text) if text is not None else None
             self._record_read({"source": "file", "path": rel, "hash": blob or file_hash(at), "blob": blob})
             self.save()
-        if text is None:
-            return self._read_big(rel, at, first_line, lines)
-        if first_line or lines:
-            return part_of(text.splitlines(True), rel, about(at, rel), first_line, lines)
-        return text
+        out = self._read_big(rel, at, first_line, lines) if text is None else part_of(text.splitlines(True), rel, about(at, rel), first_line, lines) if (
+            first_line or lines) else text
+        self.saw(["files:" + rel], out if isinstance(out, str) else "", "files:" + rel)
+        return out
 
     def tool_write_file(self, path, content, encoding=None):
         rel = self._rel(path)
@@ -1037,19 +1049,38 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
 
     def _probe(self, path, sql, params):
         """Run a statement on a read-only connection. If SQLite refuses because it writes, it is a write."""
-        conn = sqlite_ro(path)
+        conn, asked = sqlite_ro(path), reading.Asked()
+        conn.set_authorizer(asked)
         try:
             cols, rows, digest, n = read_rows(conn.execute(sql, params))
-            return "read", cols, rows, digest, n
+            self._may_read_tables(asked, sql, conn)
+            self._saw_rows(asked.tables(), cols, rows)
+            return "read", cols, rows, digest, n, asked.tables()
         except sqlite3.OperationalError as e:
             msg = str(e).lower()
             if "readonly" in msg or "read-only" in msg:
-                return "write", None, None, None, 0
+                return "write", None, None, None, 0, []
             raise ToolError("SQL error: %s" % e)
         except (sqlite3.DatabaseError, sqlite3.ProgrammingError, ValueError, OverflowError) as e:
             raise ToolError("SQL error: %s" % e)
         finally:
             conn.close()
+
+    def _may_read_tables(self, asked, sql, conn):
+        """Stop here if the person doesn't let the agent read what this statement reads."""
+        limits, found = self.limits(), list(asked.found)
+        if limits.about("sql") and found:
+            real = sqlite_ro(self.sqlite) if os.path.exists(self.sqlite) else sqlite3.connect(":memory:")
+            try:
+                no = reading.of_statement(limits, found, sql, reading.made(conn), reading.made(real))
+            finally:
+                real.close()
+            if no:
+                self.refuse_to_read(no)
+        self.may_read_from(asked.tables(), sql)
+
+    def _saw_rows(self, tables, cols, rows):
+        self.saw(["sql:" + t for t in tables] or ["sql:?"], [dict(zip(cols, r)) for r in rows[:ROWS_RETURN]])
 
     def _make_shadow(self):
         st = self.state["sql"]
@@ -1112,7 +1143,7 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
         if not st["shadow"] and not os.path.exists(self.sqlite):
             self._make_shadow()
         target = self._shadow() if st["shadow"] else self.sqlite
-        kind, cols, rows, digest, n = self._probe(target, sql, params)
+        kind, cols, rows, digest, n, tables = self._probe(target, sql, params)
         volatile = bool(VOLATILE_RE.search(sql))
         if kind == "read":
             stmt = {"kind": "read", "sql": sql, "params": params, "rows": rows if n <= ROWS_KEEP else None,
@@ -1124,21 +1155,22 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                 st["pending"].append(stmt)
                 if not st["shadow"]:
                     self._record_read({"source": "sql", "sql": sql, "params": params, "rows_hash": digest,
-                                       "nrows": n, "rows": rows[:50], "volatile": volatile})
+                                       "nrows": n, "rows": rows[:50], "volatile": volatile, "tables": tables})
             self.save()
             return self._rows_json(cols, rows, n)
         self._charge("sql")
         if not st["shadow"]:
             self._make_shadow()
-        conn = sqlite3.connect(self._shadow(), isolation_level=None, timeout=10)
-        conn.set_authorizer(sqlite_authorizer)
+        conn, asked = sqlite3.connect(self._shadow(), isolation_level=None, timeout=10), reading.Asked()
+        conn.set_authorizer(asked)
         try:
             conn.execute("BEGIN")
             before = conn.total_changes
             cur = conn.execute(sql, params)
+            self._may_read_tables(asked, sql, conn)
             cols, rows, digest, n = read_rows(cur)  # INSERT ... RETURNING gives rows back
             rowcount, lastrowid = rows_changed(conn, cur, sql, before), cur.lastrowid
-            self._may_stage_sql(sql, rowcount)
+            self._may_stage_sql(sql, rowcount, params)
             conn.execute("COMMIT")
         except (sqlite3.DatabaseError, sqlite3.ProgrammingError, ValueError, OverflowError) as e:
             raise ToolError("SQL error: %s" % e)
@@ -1155,6 +1187,7 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
         self.save()
         note = ("Staged as change #%d; the database's changes are applied together as one transaction." % u["n"])
         if cols:
+            self._saw_rows(asked.tables(), cols, rows)
             return self._rows_json(cols, rows, n) + "\n" + note
         text = "OK: %d row(s) changed" % max(rowcount, 0)
         if inserted is not None:
@@ -1237,8 +1270,7 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
         if accept_status is not None and (not isinstance(accept_status, list) or not all(
                 isinstance(x, int) and 400 <= x <= 599 for x in accept_status)):
             raise ToolError("accept_status is a list of HTTP statuses from 400 to 599, such as [404, 409]")
-        req = {"method": method, "url": url, "headers": {str(k): str(v) for k, v in (headers or {}).items()},
-               "body": body}
+        req, held = {"method": method, "url": url, "headers": {str(k): str(v) for k, v in (headers or {}).items()}, "body": body}, []
         self._check_refs(req)
         req = fill_request(req, self.resolver())[0]
         why = bad_address(req["url"])
@@ -1256,35 +1288,12 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
             pending = self._pending_bases(req)
             if pending:
                 return self._stage_answer(pending)
-            self._may_read("web", req)
-            sent = self._send_form(req)
-            try:
-                status, rh, text, parsed = fetch(method, sent["url"], sent["headers"], sent["body"], stay=bool(sent.get("stay")))
-            except (urllib.error.URLError, OSError, ValueError) as e:
-                raise ToolError("request failed: %s" % mask_secrets(str(e), self.secrets))
-            masked = mask_secrets(text, self.secrets)
-            if masked != text:
-                text = masked
-                try:
-                    parsed = json.loads(text) if parsed is not None else None
-                except ValueError:
-                    parsed = None
-            self._record_read({"source": "web", "method": method, "url": req["url"], "headers": req["headers"],
-                               "body": req["body"], "status": status,
-                               "value": parsed if parsed is not None else text[:100000]})
-            self.save()
-            out = "HTTP %d\n%s" % (status, text[:50000])
-            if 300 <= status < 400 and sent.get("stay"):
-                out += ("\n[Rehearse: this redirects to another site, %s. A request that carries a secret isn't followed "
-                        "there. Ask for that address on its own if you need it.]" % mask_secrets(
-                            next((v for k, v in rh.items() if k.lower() == "location"), "?"), self.secrets))
-            same = [u for u in self.units.values() if u["kind"] == "web" and u["status"] in PENDING
-                    and _origin(u["payload"]["url"]) == _origin(req["url"])]
-            if same:
-                out += ("\n\n[Rehearse: this answer is from the real world, so it does not include your %d staged "
-                        "change(s) to this site (%s). They happen when the user approves.]"
-                        % (len(same), ", ".join("#%d %s" % (u["n"], u["title"]) for u in same[:5])))
-            return out
+            held = self._may_read("web", req)
+            if not held:
+                return self._read_web(req)
+            waits = self._waits_already("web", req)
+            if waits:
+                return waits
         if not self._pending_bases(req):
             self._send_form(req)  # a secret that may not go there is refused now, not after approval
         req["when"] = self._condition(when)
@@ -1307,13 +1316,66 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                 req["undo_body"] = undo_body
         self._charge("web")
         u = self._new_unit("web", "%s %s" % (method, req["url"]), req, token=True)
-        text = self._staged_text(u, self._described(u, about[2] if about else None))
+        text = self._held_back(u, held) + self._staged_text(u, self._described(u, about[2] if about else None))
         if about and about[0]:
             u["doubts"] = ["it doesn't fit the API's description: " + x for x in about[0]]
         if about and about[1]:
             text += "\nNote: the service may refuse this: " + "; ".join(about[1])
         self.save()
         return text
+
+    def _read_web(self, req):
+        """A request that only reads, for real."""
+        sent, method, limited = self._send_form(req), req["method"], self.limits().about("web")
+        try:
+            status, rh, text, parsed = fetch(method, sent["url"], sent["headers"], sent["body"], stay=bool(sent.get("stay") or limited))
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            raise ToolError("request failed: %s" % mask_secrets(str(e), self.secrets))
+        masked = mask_secrets(text, self.secrets)
+        if masked != text:
+            text = masked
+            try:
+                parsed = json.loads(text) if parsed is not None else None
+            except ValueError:
+                parsed = None
+        self._record_read(dict({"source": "web", "method": method, "url": req["url"], "headers": req["headers"], "body": req["body"], "status": status,
+                                "value": parsed if parsed is not None else text[:100000]}, **({"stay": True} if limited else {})))
+        self._saw_site(req["url"], parsed if parsed is not None else text)
+        self.save()
+        out = "HTTP %d\n%s" % (status, text[:50000])
+        if 300 <= status < 400 and (sent.get("stay") or limited):
+            out += ("\n[Rehearse: this redirects to another site, %s. %s isn't followed "
+                    "there. Ask for that address on its own if you need it.]" % (mask_secrets(
+                        next((v for k, v in rh.items() if k.lower() == "location"), "?"), self.secrets),
+                        "A request that carries a secret" if sent.get("stay") else "The user has said which websites you may read, so a redirect"))
+        same = [u for u in self.units.values() if u["kind"] == "web" and u["status"] in PENDING
+                and _origin(u["payload"]["url"]) == _origin(req["url"])]
+        if same:
+            out += ("\n\n[Rehearse: this answer is from the real world, so it does not include your %d staged "
+                    "change(s) to this site (%s). They happen when the user approves.]"
+                    % (len(same), ", ".join("#%d %s" % (u["n"], u["title"]) for u in same[:5])))
+        return out
+
+    # reads that wait for the person, because they would take something along or go where the person hasn't said that the agent may read
+
+    def _waits_already(self, kind, p):
+        """What to answer if exactly this read waits already, or None."""
+        u = next((u for u in self.units.values() if u.get("read") and u["status"] in PENDING and u["kind"] == kind and
+                  self._same_read(kind, u["payload"]) == self._same_read(kind, p)), None)
+        return u and "This waits for the user already, as change #%d.%s" % (u["n"], self._how_to_wait(u))
+
+    def _how_to_wait(self, u):
+        return (" If you can't go on without the answer, call rehearse_apply_now with changes [%d]: once the user has approved it, make the same request again to "
+                "read all of it." % u["n"]) if self.apply_now_enabled else ""
+
+    def _held_back(self, u, why):
+        """Note why this read waits, and what the agent should know about that. Empty for a change, which always waits."""
+        if not why:
+            return ""
+        u["read"] = why
+        return "This only reads, but it is held back until the user approves it: %s.%s%s\n" % (
+            "; ".join(why), " If the key belongs there, the user can give it to Rehearse instead, with --secret NAME@host, and you write ${secret:NAME}." if u["kind"] == "web" and
+            self.marks.carried(*self._leaves("web", u["payload"])).keys else "", self._how_to_wait(u))
 
     # email
 
@@ -1371,6 +1433,31 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                          len(outside), ", ".join(o["path"] for o in outside[:5])))
         return text + ("\n" + waits if waits else "") + self.last_failed()
 
+    def tool_rehearse_take_back(self, changes, why):
+        by_n, why = {u["n"]: u for u in self.units.values()}, " ".join(str(why or "").split())[:300]
+        if not isinstance(changes, list) or not changes or not all(type(n) is int and n in by_n for n in changes):
+            raise ToolError("`changes` is a list of the numbers of changes in this rehearsal, such as [3]")
+        if not why:
+            raise ToolError("say in `why` what was wrong, for the user")
+        units, approved = [by_n[n] for n in dict.fromkeys(changes)], self.waiting_to_happen()
+        ids = {u["id"] for u in units}
+        for u in units:
+            if u["id"] in approved:
+                raise ToolError("The user has approved change #%d already, so only they can stop it now. Tell them what is wrong with it." % u["n"])
+            if u["status"] not in PENDING:
+                raise ToolError("Change #%d can't be taken back: %s." % (u["n"], {DISCARDED: "it is gone already", APPLIED: "it has happened", SKIPPED: "it was skipped"}.get(
+                    u["status"], "it may have happened")))
+        uses = sorted(u["n"] for u in self.units.values() if u["status"] in PENDING and u["id"] not in ids and ids & set(self.deps(u)))
+        if uses:
+            raise ToolError("%s use%s the result of what you want to take back. Take %s back as well, or write %s without it first." % (
+                ", ".join("#%d" % n for n in uses), "s" if len(uses) == 1 else "", *(("it", "it") if len(uses) == 1 else ("them", "them"))))
+        for u in units:
+            u["taken_back"], u["error"] = why, "the agent took it back: " + why
+        self.discard(list(ids), actor=events.AGENT)
+        return "Taken back: %s. %s won't happen, and the user sees your reason.%s" % (
+            ", ".join("#%d" % u["n"] for u in units), "It" if len(units) == 1 else "They",
+            " The database is as it really is again, without any change that you staged in it." if any(u["kind"] == "db" for u in units) else "")
+
     # any other server
 
     def _proxy(self, name, args):
@@ -1383,12 +1470,18 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
         clear = [m for kind, m in problems if kind in ("type", "required")]
         if clear:
             raise ToolError("These arguments don't fit %s: %s" % (entry["upstream_name"], "; ".join(clear)))
+        held, this = [], {"server": entry["server"], "tool": entry["upstream_name"], "args": args}
         if self._is_read_tool(entry, args):
             pending = self._pending_bases(args)
             if pending:
                 return self._stage_answer(pending)
-            self._may_read("tool", {"server": entry["server"], "tool": entry["upstream_name"], "args": args})
+            held = self._may_read("tool", this)
+            waits = self._waits_already("tool", this) if held else None
+            if waits:
+                return {"content": [{"type": "text", "text": waits}]}
+        if self._is_read_tool(entry, args) and not held:
             res = self.ask(entry["server"], entry["upstream_name"], args)
+            self._saw_tool(entry, result_value(res))
             if not res.get("isError"):
                 self._record_read({"source": "tool", "server": entry["server"], "tool": entry["upstream_name"],
                                    "args": args, "value": result_value(res)})
@@ -1404,11 +1497,9 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
             return res
         when = self._condition(when)
         self._charge("tools")
-        u = self._new_unit("tool", "%s %s" % (entry["upstream_name"], json.dumps(args, ensure_ascii=False)[:120]),
-                           {"server": entry["server"], "tool": entry["upstream_name"], "args": args, "when": when},
-                           token=True)
+        u = self._new_unit("tool", "%s %s" % (entry["upstream_name"], json.dumps(args, ensure_ascii=False)[:120]), dict(this, when=when), token=True)
+        text = self._held_back(u, held) + self._staged_text(u, self._described(u, entry["output"]))
         self.save()
-        text = self._staged_text(u, self._described(u, entry["output"]))
         loose = [m for kind, m in problems if kind == "limit"]
         if loose:
             text += "\nNote: the tool may refuse this when it is applied: " + "; ".join(loose)
@@ -1490,6 +1581,7 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                             "condition": u.get("condition"),
                             "result": u["result"] if u["status"] == APPLIED else None,
                             "undo": self.undo_plan(u) if u["status"] == APPLIED else self.undo_outlook(u),
+                            "takes_key": u["status"] in PENDING and u["kind"] in ("web", "tool", "email") and bool((u.get("marks") or {}).get("keys")),
                             "doubts": self.doubts(u) if u["status"] in PENDING else []})
             used = self._usage()
             budget = {cls: {"used": used.get(cls, 0), "limit": lim} for cls, lim in self.state["budget"].items()}
@@ -1506,6 +1598,10 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
             ruled, (noted, kinds) = self.rule_lines(), self.standing_out()
             for item in out:
                 item["rules"], item["by_rule"] = ruled.get(item["n"], []), self.units[item["id"]].get("by_rule")
+                item["rules_version"] = None if item["status"] in PENDING else self.units[item["id"]].get("rules")
+                item["policy"], item["signed"] = (None, None) if item["status"] in PENDING else (self.units[item["id"]].get("policy"), self.units[item["id"]].get("signed"))
+                item["read"] = self.units[item["id"]].get("read")
+                item["carries"] = self.has_from(self.units[item["id"]])
                 item["doubts"] += noted.get(item["n"], []) if item["status"] in PENDING else []
             requests = [dict(r, ns=[self.units[i]["n"] for i in r["units"] if i in self.units])
                         for r in self.state.get("requests", []) if r["status"] == "waiting"]
@@ -1517,6 +1613,8 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                     "undo_needs": None if plans.includes(self.tier(wait=False), "undo") else plans.offer("undo"),
                     "runs": self.runs(), "inside": self.inside_shown(), "over": self.over, "free_runs": self.free_runs(), "tests": self.tests_shown(), "now": time.time(), "wait": self.waits_shown(),
                     "graces": self.graces_shown(), "graced": self.state.get("graced"), "phones": bool(getattr(self, "phones", None)),
+                    "taken_back": [{"n": u["n"], "title": self._title(u), "why": u["taken_back"]} for u in sorted(
+                        self.units.values(), key=lambda u: u["n"]) if u["status"] == DISCARDED and u.get("taken_back")],
                     "update": updates.notice(self.home)}
 
     # asking for real results now
@@ -1575,6 +1673,9 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
             line = "#%d %s: %s" % (u["n"], self._title(u), u["status"])
             if u["status"] == APPLIED and u.get("result") is not None:
                 line += ". Real result: " + json.dumps(u["result"], ensure_ascii=False, default=str)[:1500]
+                self._saw_result(u)
+                if u.get("read"):
+                    line += " (You can make the same request again now, to read all of it.)"
             elif u.get("error"):
                 line += " (%s)" % u["error"][:300]
             lines.append(line)

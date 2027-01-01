@@ -104,12 +104,13 @@ class Copy:
         self.python = set()  # its environments for Python, which hold their own path
         self.known, self.beside, self.sources = {}, {}, {}  # {path: (what its content is, how it looked)}, {path: how it looked}, {path: file}
         self.left_out, self._sure, self._shares, self.made_of = [], set(), True, {}
+        self.forbids, self.forbidden = None, set()  # what the agent may not read (reading.py), and what of that there is
 
     # bringing it up to date
 
     def _wanted(self, staged, database):
         """{path: (what the content is, a file with it, its mode, its time)} and the folders, as the rehearsal has them now."""
-        want, folders = {}, []
+        want, folders, self.forbidden = {}, [], set()
         for name, st in look(self.root, self._leaves).items():
             at = os.path.join(self.root, name)
             if stat.S_ISREG(st.st_mode):
@@ -172,6 +173,9 @@ class Copy:
     def _leaves(self, name, st):
         base = name.rsplit("/", 1)[-1]
         if base == ".git" and stat.S_ISDIR(st.st_mode) or base.lower() == ".git-credentials":
+            return True
+        if self.forbids and self.forbids(name, st):
+            self.forbidden.add(name)
             return True
         return name in self.left_out or self.leave(name, st)
 
@@ -385,10 +389,9 @@ class Copy:
 
     def _git_ignores(self, names):
         """As git sees it. It works with an empty repository of its own beside the copy, so nothing that a program left there steers it."""
-        git = shutil.which("git")
-        if not git or wall.system() == "macos" and not os.path.exists("/Library/Developer/CommandLineTools/usr/bin/git") and not os.path.isdir("/Applications/Xcode.app"):
-            return None  # on a Mac without its developer tools, `git` opens a window that offers them
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        git, env = git_here()
+        if not git:
+            return None
         tmp = tempfile.mkdtemp(prefix="git-", dir=self.folder)
         try:
             common = dict(env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
@@ -400,6 +403,14 @@ class Copy:
             return None
         finally:
             throw_away(tmp)
+
+
+def git_here():
+    """(git, or None without one; the environment to start it in)"""
+    git = shutil.which("git")
+    if git and wall.system() == "macos" and not os.path.exists("/Library/Developer/CommandLineTools/usr/bin/git") and not os.path.isdir("/Applications/Xcode.app"):
+        git = None  # on a Mac without its developer tools, `git` opens a window that offers them
+    return git, {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 
 
 def plain(data):
@@ -484,6 +495,8 @@ class Programs:
             return None
         at = os.path.realpath(self.sqlite)
         name = os.path.relpath(at, self.root).replace(os.sep, "/")
+        if self.limits().about("sql"):  # a program could read all of it there
+            return None
         rehearsed = self.state["sql"]["shadow"] and (ids is None or any(self.units[i]["kind"] == "db" for i in ids))
         return None if name.startswith("../") or os.path.isabs(name) else (name, self._shadow() if rehearsed else at)
 
@@ -491,8 +504,21 @@ class Programs:
         """Changes whenever the waiting file changes do: whether a program ran on what is there now."""
         return sha(json.dumps(sorted((k, os.path.basename(v[0]) if v[0] else None) for k, v in self._as_staged(ids).items())))[:16]
 
+    def forbids(self):
+        """What isn't in a copy of the folder, because the agent may not read it: a test for (name, lstat), or None."""
+        limits = self.limits()
+        if not limits.about("files") and not (limits.about("sql") and self.sqlite):
+            return None
+        database = os.path.relpath(os.path.realpath(self.sqlite), self.root).replace(os.sep, "/") if limits.about("sql") and self.sqlite else None
+
+        def forbids(name, st):
+            no = limits.file(name)
+            return bool(no and (no.never or not stat.S_ISDIR(st.st_mode))) or database is not None and name in [database + x for x in SIDES]
+        return forbids
+
     def _refresh_copy(self, ids=None):
         """Bring the copy up to date without holding the page up. If something changes meanwhile, look again."""
+        self._stage_copy.forbids = self.forbids()
         for _ in range(5):
             with self.lock:
                 staged, mark, database = self._as_staged(ids), self.files_mark(ids), self._database_there(ids)
@@ -506,6 +532,8 @@ class Programs:
 
     def _git_folders(self):
         """The folders with the repository: the workspace's own first, and the one that it shares with others, if there is one."""
+        if self._history_tells():
+            return []
         git = os.path.join(self.root, ".git")
         if os.path.isfile(git):  # a second working folder, or a repository inside another: this file says where its .git is
             try:
@@ -521,6 +549,29 @@ class Programs:
             except (OSError, UnicodeDecodeError):
                 return []
         return [git, git] if os.path.isdir(git) and not os.path.islink(git) else []
+
+    def _history_tells(self):
+        """Whether Git's history holds a file that the agent may not read. Then no program in a copy gets to see the history."""
+        limits, at = self.limits(), os.path.join(self.root, ".git")
+        if not limits.about("files") or not os.path.lexists(at):
+            return False
+        git, env = git_here()
+        if not git:
+            return True
+        start = [git, "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "--no-optional-locks", "-C", self.root]
+        common = dict(env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, timeout=30)
+        try:
+            now = [subprocess.run(start + x, **common).stdout for x in (["for-each-ref", "--format=%(objectname)"], ["rev-parse", "HEAD"], ["ls-files", "-z"])]
+            key = sha(repr((now, limits.lines())))
+            if self.__dict__.get("_history", (None,))[0] != key:
+                r = subprocess.run(start + ["rev-list", "--all", "--reflog", "--objects"], check=True, **common)
+                names = {os.fsdecode(n) for n in now[2].split(b"\0") + [line.partition(b" ")[2] for line in r.stdout.split(b"\n")] if n}
+                folders = {"/".join(p[:k]) for p in (n.split("/") for n in names) for k in range(1, len(p))}
+                found = ((n, limits.file(n)) for n in names)
+                self._history = key, any(no and (no.never or n not in folders) for n, no in found)
+            return self._history[1]
+        except (OSError, subprocess.SubprocessError):  # it takes too long, or it can't be told
+            return True
 
     def _git_there(self, folder=None):
         """The repository, only to look things up in, and without the passwords that its settings can hold: [(file or folder, where a program sees it)]"""
@@ -734,6 +785,7 @@ class Programs:
             self._program = None
             raise ToolError(now.problem)
         ran, output = now.ran, plain(now.ran.output)
+        self.saw(["programs"], shortened(output))
         ended = "was stopped after %s" if ran.stopped else "was ended after %s, because its time was up (`seconds` gives it more)" if ran.late else (
             "ended well (exit code 0) after %s" if ran.code == 0 else "failed (exit code " + str(ran.code) + ") after %s")
         said = ["`%s` %s, in a copy of the workspace that has your staged changes in it." % (now.command, ended % lasted(ran.seconds)),
@@ -750,6 +802,9 @@ class Programs:
             said.append("On a Mac, /tmp is closed to programs in here. Their temporary folder is $TMPDIR.")
         if self._stage_copy.left_out:
             said.append("Not in the copy, because they are large and a program can make them again: %s." % ", ".join(self._stage_copy.left_out[:5]))
+        if self._stage_copy.forbidden:
+            said.append("Not in the copy, because the user doesn't let you read %s: %s." % ("it" if len(self._stage_copy.forbidden) == 1 else "them", ", ".join(
+                sorted(self._stage_copy.forbidden)[:10])))
         if now.left == 0:
             said.append("That was the last of today's %d runs without a plan. Tell the user: %s" % (TASTE, plans.missing("programs", in_a_run=bool(self.state.get("run")))))
         elif now.left:

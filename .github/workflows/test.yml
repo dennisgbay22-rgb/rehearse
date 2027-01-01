@@ -122,9 +122,33 @@ jobs:
         shell: bash
         working-directory: tests
         run: for b in chromium firefox webkit; do REHEARSE_TEST_BROWSER=$b python ci.py test_browser || exit 1; done
+      - name: A fingerprint on the computer and on the phone's page, with a device that Chrome plays
+        working-directory: tests
+        run: python ci.py test_passkeys
       - name: Real encrypted web services
         working-directory: tests
         run: python ci.py test_internet
+
+  engines:
+    name: the real OPA and Cedar
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Get both, each in a version that is known
+        run: |
+          mkdir -p "$RUNNER_TEMP/engines/bin" && cd "$RUNNER_TEMP/engines"
+          curl -fsSL -o bin/opa https://github.com/open-policy-agent/opa/releases/download/v1.23.3/opa_linux_amd64_static
+          echo "eb9f15fa31dcef64b0becae753dbd3e27ec6fe7641748614d4ea7903af50bd1c  bin/opa" | sha256sum -c
+          chmod +x bin/opa
+          cargo install cedar-policy-cli --version 4.16.0 --locked --quiet --root .
+          echo "REHEARSE_TEST_ENGINES=$RUNNER_TEMP/engines/bin" >> "$GITHUB_ENV"
+      - name: What they are asked, and what their answers mean
+        working-directory: tests
+        run: python ci.py test_engines
 
   awkward-folders:
     name: folder names with spaces, accents and Japanese (${{ matrix.os }})

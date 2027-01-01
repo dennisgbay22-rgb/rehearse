@@ -70,7 +70,7 @@ pre{font:14.5px/1.6 var(--mono);background:var(--stage);color:#F1F4F0;padding:18
   <ol>
     <li><strong>Add the key to your repository</strong> as a secret: open the repository on GitHub, then Settings → Secrets and variables → Actions → New repository secret. Name it <code>REHEARSE_LICENSE_KEY</code> and paste the key.</li>
     <li><strong>Add the workflow</strong> if you haven't yet. In your repository, run:
-      <pre>pipx install git+https://github.com/dennisgbay22-rgb/rehearse@v0
+      <pre>pipx install git+https://github.com/dennisgbay22-rgb/rehearse@v1
 rehearse github init</pre>
       Commit the file it writes, then end your agent's workflow with the Rehearse step in <code>publish</code> mode. <a href="https://github.com/dennisgbay22-rgb/rehearse#on-github-pull-requests">The full setup</a></li>
   </ol>

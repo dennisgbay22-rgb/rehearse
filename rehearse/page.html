@@ -37,7 +37,7 @@ h1{font:400 clamp(27px,4.4vw,40px)/1.12 var(--serif);margin:30px 0 8px;letter-sp
 .drift .what{font:13px/1.4 var(--mono);overflow-wrap:anywhere}
 .drift li p{margin:4px 0}
 .accept{display:flex;gap:8px;align-items:center;margin-top:10px;font-weight:600}
-.warn{color:var(--stop);margin-top:8px!important}
+.warn,.meta.warn{color:var(--stop);margin-top:8px!important}
 table.changes{border-collapse:collapse;width:100%;margin-top:6px;font-size:13px}
 table.changes th{text-align:left;font-weight:600;color:var(--muted);padding:4px 8px 4px 0}
 table.changes td{vertical-align:top;padding:4px 8px 4px 0;border-top:1px solid #E7CFCB;overflow-wrap:anywhere}
@@ -144,6 +144,7 @@ ol.sql .write .tag{color:var(--ink);font-weight:600}
 .empty{padding:28px 22px;color:var(--muted)}
 details.done{margin-top:22px}
 details.done summary{cursor:pointer;color:var(--muted);margin-bottom:10px}
+.back ul{list-style:none;margin:0;padding:6px 16px}.back li{padding:8px 0;overflow-wrap:anywhere}.back li+li{border-top:1px solid var(--line)}.back span{display:block;color:var(--muted)}
 .bar{position:fixed;left:0;right:0;bottom:0;background:var(--sheet);border-top:1px solid var(--rule)}
 .bar-in{display:flex;gap:10px 16px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding-top:12px;padding-bottom:14px}
 .note{margin:0;flex:1 1 320px;font-size:14px;color:var(--muted);min-height:1.5em}
@@ -160,11 +161,11 @@ button{font:inherit}
 .sides{display:flex;flex-wrap:wrap;gap:12px 24px;margin:8px 0}.sides figure{margin:0;min-width:0;max-width:100%}.sides figcaption{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
 .sides img{display:block;max-width:min(100%,360px);max-height:300px;margin-bottom:4px;border:1px solid var(--rule);border-radius:4px;background:repeating-conic-gradient(#e6eae8 0 25%,#fff 0 50%) 0 0/16px 16px}.sides img:not([src]){display:none}
 .ways{display:flex;gap:18px}
-#settings,#phones{width:min(680px,calc(100vw - 24px));max-height:calc(100vh - 40px);padding:0;border:1px solid var(--rule);border-radius:8px;background:var(--sheet);color:var(--ink)}
-#phones{width:min(520px,calc(100vw - 24px))}
-#settings::backdrop,#phones::backdrop{background:rgba(20,28,24,.45)}
-#settings h2:focus,#phones h2:focus{outline:none}
-#settings h2,#phones h2{font:400 26px/1.2 var(--serif);margin:0 0 6px}
+#settings,#phones,#keys,#press{width:min(680px,calc(100vw - 24px));max-height:calc(100vh - 40px);padding:0;border:1px solid var(--rule);border-radius:8px;background:var(--sheet);color:var(--ink)}
+#phones,#keys,#press{width:min(520px,calc(100vw - 24px))}
+#settings::backdrop,#phones::backdrop,#keys::backdrop,#press::backdrop{background:rgba(20,28,24,.45)}
+#settings h2:focus,#phones h2:focus,#keys h2:focus,#press h2:focus{outline:none}
+#settings h2,#phones h2,#keys h2,#press h2{font:400 26px/1.2 var(--serif);margin:0 0 6px}
 .set{padding:22px 24px 4px}.set>p{margin:0 0 18px;color:var(--muted)}
 .set label{display:block;font-weight:600;margin-bottom:3px}.set .one{margin:0 0 18px}.set .one p{margin:0 0 6px;color:var(--muted);font-size:13.5px}
 .set input:not([type=checkbox]),.set select{font:14px/1.4 var(--mono);padding:9px 11px;border:1px solid var(--rule);border-radius:6px;background:#fff;color:var(--ink);width:100%}
@@ -214,7 +215,7 @@ button{font:inherit}
 <header class="top">
   <div class="brand"><svg viewBox="0 0 64 64" width="22" height="22" aria-hidden="true"><defs><mask id="rh-cut"><rect width="64" height="64" fill="#fff"/><rect x="19" y="19" width="42" height="42" rx="12" fill="#000"/></mask></defs><rect x="5" y="5" width="36" height="36" rx="9" fill="none" stroke="#CF8D1C" stroke-width="5" stroke-dasharray="8.2 5.6" stroke-linecap="round" mask="url(#rh-cut)"/><rect x="23" y="23" width="36" height="36" rx="9" fill="#22A262"/></svg>Rehearse</div>
   <div class="where" id="where"></div>
-  <span class="ways"><button class="link" id="phonesOpen" hidden>On your phone</button><button class="link" id="settingsOpen" hidden>Settings</button></span>
+  <span class="ways"><button class="link" id="keysOpen" hidden>Fingerprint or face</button><button class="link" id="phonesOpen" hidden>On your phone</button><button class="link" id="settingsOpen" hidden>Settings</button></span>
 </header>
 <main>
   <p class="update" id="update" hidden></p>
@@ -236,9 +237,11 @@ button{font:inherit}
   <section class="runs" id="runs" aria-live="polite" hidden></section>
   <details class="done" id="whatif" hidden><summary>What if? Try pretend results and see what would happen</summary><div class="sheet wi"><p class="meta">Nothing is sent. Fill in what a change might answer; leave a box empty if you don't know.</p><div id="wiform"></div><ol class="list" id="wiout" aria-live="polite"></ol></div></details>
   <details class="done" id="donewrap" hidden><summary id="donesum"></summary><div class="sheet"><ol class="list" id="done"></ol></div></details>
+  <details class="done" id="backwrap" hidden><summary id="backsum"></summary><div class="sheet back"><ul id="back"></ul></div></details>
 </main>
 <dialog id="settings" aria-label="Settings"></dialog>
 <dialog id="phones" aria-label="Approve from your phone"></dialog>
+<dialog id="keys" aria-label="Approve with your fingerprint or your face"></dialog>
 <footer class="bar">
   <div class="bar-in">
     <p class="note" id="note" aria-live="polite"></p>
@@ -255,7 +258,8 @@ button{font:inherit}
 "use strict";
 // the key is in the page's address, or in the page itself where an address works just once: then it's kept for a reload of this tab
 let KEY = new URLSearchParams(location.search).get("key") || window.REHEARSE_KEY || "";
-let toSettings = location.hash === "#settings";  // the person has asked for them in the app
+let moving = false;  // to the address where this computer's passkeys are
+let toSettings = location.hash === "#settings", toKeys = location.hash === "#fingerprint";  // the person has asked for them
 try {
   if (window.REHEARSE_KEY) { history.replaceState(null, "", "/"); sessionStorage.setItem("rehearse-key", KEY); }
   else if (!KEY) KEY = sessionStorage.getItem("rehearse-key") || "";
@@ -270,7 +274,7 @@ const TOKEN = /rh-[a-z2-7]{8}(?:\.[A-Za-z0-9_\-]+)*/g;
 
 let data = null, lastJson = "", sig = "", checkedSig = "", checking = false, checkTimer = null, busy = false;
 let problems = {drift: [], units: {}}, fresh = false, armed = null;
-const ticked = new Set(), known = new Set(), opened = new Set(), forced = new Set();
+const ticked = new Set(), known = new Set(), opened = new Set(), forced = new Set(), takesKey = new Set();  // what would take a key along is only ticked by the person
 let changedAt = 0, versions = {};  // when the agent last added or changed something while this page was open
 let acceptAll = false, q = "", only = "all", undoing = null;
 const pictures = {};  // fetched once, when a change is opened
@@ -388,9 +392,15 @@ function detailHTML(u) {
   if (d.when) h += '<p class="meta">Only if <code>' + refs(esc(d.when)) + "</code>" + (u.condition ? (u.condition.held ? ": it held." : ": it did not hold.") : ". This is checked with the real values when its turn comes.") + "</p>";
   if (u.by_rule) h += '<p class="meta">Allowed in advance by "' + esc(u.by_rule) + '".</p>';
   for (const x of u.rules || []) h += '<p class="meta">' + esc(x) + ".</p>";
+  for (const x of u.doubts || []) h += '<p class="meta warn">Look closely: ' + esc(x) + ".</p>";
+  const why = (u.read || []).filter((x) => !(u.doubts || []).includes(x));
+  if (u.read && isPending(u)) h += '<p class="meta">This only reads, and nothing is changed by it.' + (why.length ? " It waits because " + esc(why.join("; and because ")) + "." : "") + "</p>";
+  if ((u.carries || []).length) h += '<p class="meta">Has something from: ' + esc(u.carries.join(", ")) + ".</p>";
+  const under = (u.rules_version ? ["your rules, version <code>" + esc(u.rules_version) + "</code>"] : []).concat(Object.entries(u.policy || {}).map(([k, v]) => "your policy in " + esc(k) + (v === "?" ? "" : ", version <code>" + esc(v) + "</code>")));
+  if (u.signed) h += '<p class="meta">Signed by ' + esc(u.signed) + " with a passkey.</p>";
+  if (under.length) h += '<p class="meta">Approved under ' + andList(under) + ".</p>";
   const said = data.advice && (data.advice.changes || {})[u.n];
   if (said && isPending(u)) h += '<p class="meta' + (said.say === "fine" ? "" : " warn") + '">Your AI judge says: ' + {fine: "looks fine", look: "look closely", reject: "leave it out"}[said.say] + (said.why ? ". " + esc(said.why) : "") + "</p>";
-  for (const x of u.doubts || []) h += '<p class="meta warn">Look closely: ' + esc(x) + ".</p>";
   if (d.accept_status && d.accept_status.length) h += '<p class="meta">Also counts as done if the answer is HTTP ' + esc(d.accept_status.join(" or ")) + ".</p>";
   const users = data.units.filter((x) => x.deps.includes(u.id));
   if (u.token && users.length) h += '<p class="meta">Its result is used by ' + andList(users.map((x) => '<button class="link" data-jump="' + x.id + '">#' + x.n + "</button>")) + (isPending(u) ? ', as <span class="ref">' + u.token + "</span>" : "") + ".</p>";
@@ -505,12 +515,18 @@ function renderHeld() {  // where the app refuses its AI everything else, until 
   const h = data.held;
   $("settingsOpen").hidden = !h || onPhone;
   $("phonesOpen").hidden = !data.phones || onPhone;
+  $("keysOpen").hidden = !data.passkeys;
+  if (data.passkeys && data.passkeys.here && !onPhone && !moving && location.hostname !== "localhost") {  // where this page is now, a browser has none of them
+    moving = true;
+    api("/api/passkey", {do: "move"}).then((r) => location.replace(r.to), () => {});
+  }
+  if (toKeys && data.passkeys) { toKeys = false; history.replaceState(null, "", location.pathname + location.search); openKeys(); }
   $("held").innerHTML = h && h.on && data.units.length && !pending().length && !(data.graces || []).length ?
     '<div class="ask"><p>The rehearsal is still on: what ' + esc(h.ai) + ' changes next waits here too.</p>' + (onPhone ? "" : '<div class="row2"><button class="quiet" id="endHeld">End the rehearsal</button></div>') + "</div>" : "";
 }
 async function endHeld() {
   try {
-    await api("/api/end", {});
+    await decide("/api/end", {});
     note("The rehearsal has ended. " + data.held.ai + " works as usual again.", "good");
   } catch (e) { note("Could not end it: " + e.message, "bad"); }
   await refresh(true);
@@ -544,6 +560,83 @@ function phonesHTML(p) {
     if (!p.missing && !p.one) buttons += '<button class="go" data-phone="pair">' + (p.phones.length ? "Pair another phone" : "Pair my phone") + "</button>";
   }
   return '<div class="set">' + h + '</div><div class="setbar">' + buttons + "</div>";
+}
+// Passkeys: every yes takes a finger, a face or the code that unlocks the device, once there is one. The browser asks for it, and signs what the person decides about
+const un64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const to64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const device = window.REHEARSE_DEVICE || (async (what, o) => {  // on a phone, the page around this one asks (docs/assets/phone.js)
+  if (!window.PublicKeyCredential) throw new Error("This browser has no passkeys. Chrome, Edge, Safari and Firefox have them.");
+  const same = {challenge: un64(o.challenge), timeout: o.seconds * 1000}, those = o.passkeys.map((p) => Object.assign({type: "public-key", id: un64(p.id)}, p.ways.length ? {transports: p.ways} : {}));
+  if (what === "sign") {
+    const c = await navigator.credentials.get({publicKey: Object.assign(same, {rpId: o.site, allowCredentials: those, userVerification: "required"})}), r = c.response;
+    return {id: to64(c.rawId), client: to64(r.clientDataJSON), device: to64(r.authenticatorData), signature: to64(r.signature)};
+  }
+  const c = await navigator.credentials.create({publicKey: Object.assign(same, {rp: {id: o.site, name: "Rehearse"}, user: {id: un64(o.user), name: o.person, displayName: o.person},
+    pubKeyCredParams: o.algorithms.map((alg) => ({type: "public-key", alg})), excludeCredentials: those, attestation: "none", authenticatorSelection: {userVerification: "required", residentKey: "discouraged"}})}), r = c.response;
+  return {id: to64(c.rawId), client: to64(r.clientDataJSON), device: to64(r.getAuthenticatorData()), alg: r.getPublicKeyAlgorithm(), key: to64(r.getPublicKey()), ways: r.getTransports ? r.getTransports() : []};
+});
+const press = () => new Promise((yes, no) => {  // an older Safari only asks right after a press, and this one is too long ago: one more does it
+  const d = document.createElement("dialog");
+  d.id = "press";
+  d.innerHTML = '<div class="set"><h2 tabindex="-1">Now it’s your turn</h2><p>Your browser asks for your finger or your face as soon as you press this, or for the code that unlocks this computer.</p></div><div class="setbar"><button class="quiet">Not now</button><button class="go">Go on</button></div>';
+  d.addEventListener("click", (e) => { if (e.target.tagName === "BUTTON") { const on = e.target.className === "go"; d.close(); on ? yes() : no(new DOMException("", "AbortError")); } });
+  d.addEventListener("close", () => { d.remove(); no(new DOMException("", "AbortError")); });
+  document.body.append(d);
+  d.showModal();
+});
+const asked = async (what, o) => {
+  const since = Date.now();
+  try {
+    return await device(what, o).catch(async (e) => {
+      if (onPhone || e.name !== "NotAllowedError" || Date.now() - since > 1000) throw e;  // nobody says no that fast
+      await press();
+      return device(what, o);
+    });
+  } catch (e) { throw new Error(/^(NotAllowed|Abort)Error/.test(e.name || "") || /not allowed|timed out/i.test(e.message) ? "your device didn’t confirm that it’s you. Nothing was approved" : e.name === "InvalidStateError" ? "this device has a passkey for Rehearse already" : e.message); }
+};
+async function decide(path, body) {  // whatever makes something happen goes this way
+  const k = data.passkeys;
+  if (!k || !k.needed) return api(path, body);
+  const was = $("note").textContent;
+  note("Now your finger or your face, or the code that unlocks this " + (onPhone ? "phone." : "computer."));
+  const proof = await asked("sign", await api("/api/passkey", {do: "ask", path, body}));
+  note(was);
+  return api(path, Object.assign({}, body, {proof}));
+}
+const thisOne = () => { const ua = navigator.userAgent; return (/Edg/.test(ua) ? "Edge" : /Firefox|FxiOS/.test(ua) ? "Firefox" : /Chrome|CriOS/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "A browser") + " on " + (/Android/.test(ua) ? "Android" : /iPhone/.test(ua) ? "an iPhone" : /iPad/.test(ua) ? "an iPad" : /Windows/.test(ua) ? "Windows" : /Mac/.test(ua) ? "a Mac" : "Linux"); };
+function openKeys(told, bad) {
+  const k = data.passkeys, here = onPhone ? "this phone" : "this computer";
+  let h = '<h2 tabindex="-1"' + (onPhone ? "" : " autofocus") + ">Approve with your fingerprint or your face</h2>";
+  h += k.needed ? "<p>Here, every yes takes a finger or a face, or the code that unlocks the device" + (k.here ? "." : ", and " + here + " has nothing set up for it yet. Approve where you have set it up, or set it up here as well.") + "</p>" :
+    "<p>Then nobody can approve in your place: not somebody who finds this page open, and not a program that gets hold of its address. From then on, " + here + " asks for your finger or your face each time, and signs exactly the changes that you have ticked.</p><p>Is neither set up in its settings? Then it asks for the code that unlocks it, which counts just as much.</p>";
+  h += k.all.map((p) => '<div class="phone"><div><p><strong>' + esc(p.person) + '</strong></p><p class="meta">' + esc(p.name) + '</p></div><button class="quiet small" data-unkey="' + esc(p.id) + '">Remove</button></div>').join("");
+  h += k.offer ? trial(k.offer, "This comes") : '<div class="one"><label for="keyPerson">' + (k.all.length ? "Who is it for?" : "Your name") + "</label><p>It stands on the receipt of what you approve" + (k.all.length ? ". Two people with a passkey each can give two approvals" : "") + '.</p><input id="keyPerson" autocomplete="name" spellcheck="false" value="' + esc((k.all[0] || {}).person || "") + '"></div>';
+  $("keys").innerHTML = '<div class="set">' + h + '</div><div class="setbar"><p class="note' + (bad ? " bad" : " good") + '" id="keyNote" aria-live="polite">' + esc(told || "") + '</p><button class="quiet" id="keysClose">Close</button>' + (k.offer ? "" : '<button class="go" id="keyNew">' + (k.here ? "Add one more here" : "Set it up on " + here) + "</button>") + "</div>";
+  if (!$("keys").open) $("keys").showModal();
+}
+async function newKey() {
+  const person = $("keyPerson").value;
+  $("keyNew").disabled = true;
+  try {
+    if (!onPhone && location.hostname !== "localhost") {  // a browser keeps none for 127.0.0.1
+      const to = (await api("/api/passkey", {do: "move"})).to;
+      location.replace(to + "#fingerprint");
+      return;
+    }
+    const made = await asked("make", await api("/api/passkey", {do: "new", person}));
+    data.passkeys = await api("/api/passkey", {do: "add", made, name: thisOne()});
+    openKeys(data.passkeys.waiting.length ? "Made. It counts once somebody who has one already allows it, on the review page." : "Done. From now on, every yes here takes it.");
+  } catch (e) { openKeys("That didn’t work: " + e.message + ".", true); }
+  refresh(true);
+}
+async function changeKey(what, id) {  // allow one that waits, or take one away
+  const body = {do: what, id}, inside = $("keys").open;
+  try {
+    const waits = data.passkeys.waiting.some((p) => p.id === id);
+    data.passkeys = await (what === "remove" && waits ? api : decide)("/api/passkey", body);
+    if (inside) openKeys("Done."); else note("Done.", "good");
+  } catch (e) { const said = "That didn’t work: " + e.message + "."; inside ? openKeys(said, true) : note(said, "bad"); }
+  refresh(true);
 }
 async function openPhones(ask) {
   clearTimeout(phoneTimer);
@@ -585,7 +678,7 @@ async function saveSettings() {
   for (const i of document.querySelectorAll("#settings [data-gone]")) if (i.checked) given[i.dataset.gone] = null;
   $("settingsSave").disabled = true;
   try {
-    const r = await api("/api/settings", given);
+    const r = await decide("/api/settings", given);
     await openSettings(r.said);
     fresh = false; checkedSig = "";
     await refresh(true);
@@ -665,6 +758,8 @@ function counts(units) {
 }
 
 function blocked() {
+  const k = data.passkeys;
+  if (k && k.needed && !k.here) return "A yes takes a passkey here, and this " + (onPhone ? "phone" : "computer") + " has none. Approve where you have one, or press “Fingerprint or face” at the top.";
   if (!fresh) return "";
   const drift = (problems.drift || []).filter((d) => !acceptAll);
   if (drift.length) return "Something the agent read " + (drift.every((d) => d.unread) ? "can't be read again" : "has changed") + ". Look at it above; if it doesn't matter, tick Apply anyway.";
@@ -691,9 +786,13 @@ function renderAsks() {
   const a = data.advice, ask = '<button class="quiet" id="advise"' + (busy ? " disabled" : "") + ">Ask your AI judge" + (a ? " again" : "") + "</button>";
   const kinds = (data.kinds || []).length ? '<div class="ask"><p><strong>In short</strong></p><ul>' + data.kinds.slice(0, 12).map((x) => "<li>" + esc(x) + "</li>").join("") + (data.kinds.length > 12 ? "<li>and " + (data.kinds.length - 12) + " more kinds</li>" : "") + "</ul></div>" : "";
   const judge = data.judge && pending().length ? '<div class="ask"><p><strong>A second opinion.</strong> ' + (a ? esc(a.problem ? "Your AI judge couldn't say anything: " + a.problem : a.summary || "See each change below.") + " It can be wrong, and the agent's own words can sway it. You decide." : "Your AI judge can look through these first. It only advises.") + '</p><div class="row2">' + ask + "</div></div>" : "";
-  $("asks").innerHTML = partwayHTML() + kinds + judge + asks.map((r) => {
-    const which = andList(r.ns.map((n) => "#" + n));
-    return '<div class="ask"><p><strong>The agent is waiting for ' + esc(which) + " to happen now.</strong> It needs the real result" + (r.ns.length > 1 ? "s" : "") + ' to carry on. Its reason: <span class="why">' + esc(r.reason) + '</span></p><div class="row2"><button class="go" data-ask="' + esc(r.id) + '"' + (busy ? " disabled" : "") + ">Apply " + esc(which) + ' now</button><button class="quiet" data-decline="' + esc(r.id) + '"' + (busy ? " disabled" : "") + ">Not now</button></div></div>";
+  const k = data.passkeys || {waiting: []}, keys = (k.ended ? '<div class="ask partway"><p><strong>A yes takes no passkey here any more.</strong> That was switched off in a terminal on this computer, at ' + esc(new Date(k.ended * 1000).toLocaleString()) + ". If it wasn’t you, don’t approve anything, and find out who it was.</p></div>" : "") +
+    k.waiting.map((p) => '<div class="ask"><p><strong>' + esc(p.name) + " wants to approve with a passkey" + (p.person ? ", as " + esc(p.person) : "") + ".</strong> Only allow it if that is you, or somebody whom you trust with this.</p>" + '<div class="row2">' + (k.here ? '<button class="go" data-allowkey="' + esc(p.id) + '">Allow it</button>' : "<p>Allow it where you have set up a passkey already.</p>") + '<button class="quiet" data-unkey="' + esc(p.id) + '">No</button></div></div>').join("");
+  const along = pending().filter((u) => u.takes_key && !ticked.has(u.id));
+  const left = along.length ? '<div class="ask partway"><p><strong>' + esc(andList(along.map((u) => "#" + u.n))) + (along.length > 1 ? " would each take a key along, so they aren't ticked." : " would take a key along, so it isn't ticked.") + "</strong> Look at where " + (along.length > 1 ? "each of them" : "it") + " goes before you tick it.</p></div>" : "";
+  $("asks").innerHTML = keys + partwayHTML() + kinds + judge + left + asks.map((r) => {
+    const which = andList(r.ns.map((n) => "#" + n)), risky = pending().filter((u) => u.takes_key && r.ns.includes(u.n)).map((u) => '<p class="warn"><strong>Look closely' + (r.ns.length > 1 ? " at #" + u.n : "") + ":</strong> " + esc((u.doubts || []).join("; ")) + ".</p>").join("");
+    return '<div class="ask"><p><strong>The agent is waiting for ' + esc(which) + " to happen now.</strong> It needs the real result" + (r.ns.length > 1 ? "s" : "") + ' to carry on. Its reason: <span class="why">' + esc(r.reason) + '</span></p>' + risky + '<div class="row2"><button class="go" data-ask="' + esc(r.id) + '"' + (busy ? " disabled" : "") + ">Apply " + esc(which) + ' now</button><button class="quiet" data-decline="' + esc(r.id) + '"' + (busy ? " disabled" : "") + ">Not now</button></div></div>";
   }).join("");
 }
 
@@ -775,6 +874,10 @@ function render(forceRender) {
   $("donewrap").hidden = !done.length;
   $("donesum").textContent = "Done (" + done.length + ")";
   $("done").innerHTML = done.slice().reverse().map((u) => itemHTML(u, true)).join("");
+  const back = data.taken_back || [];
+  $("backwrap").hidden = !back.length;
+  $("backsum").textContent = (data.inside ? data.inside.title : "The agent") + " took back " + plural(back.length, "step of its own", "steps of its own");
+  $("back").innerHTML = back.map((x) => "<li>#" + x.n + " " + esc(x.title) + "<span>" + esc(x.why) + "</span></li>").join("");
   loadPictures();
   renderRuns();
   const n = pend.filter((u) => ticked.has(u.id)).length, rest = pend.length - n, why = blocked();
@@ -837,7 +940,7 @@ async function openRun(n) {
 }
 // tests can take minutes, longer than a browser waits for one answer
 async function patiently(body) {
-  let r = body.path ? await api(body.path, {}) : await api("/api/apply", Object.assign({patient: true, tests: gates().runs}, waitOn === null ? {} : {wait: waitOn}, body));
+  let r = body.path ? await decide(body.path, {}) : await decide("/api/apply", Object.assign({patient: true, tests: gates().runs}, waitOn === null ? {} : {wait: waitOn}, body));
   while (r.working) {
     if (r.testing) note("Running " + r.testing.command + " on exactly " + (r.testing.changes > 1 ? "these " + r.testing.changes + " changes" : "this change") + " first: " + lasted(Math.max(1, Math.round(Date.now() / 1000 - r.testing.since))) + ".");
     r = await api("/api/working?id=" + encodeURIComponent(r.working));
@@ -892,7 +995,9 @@ async function refresh(forceRender) {
   for (const u of pending()) if (sig && versions[u.id] !== u.version) changedAt = Date.now();
   versions = seenNow();
   for (const u of data.units) {
-    if (!known.has(u.id)) { known.add(u.id); if (isPending(u)) ticked.add(u.id); }
+    if (!known.has(u.id)) { known.add(u.id); if (isPending(u) && !u.takes_key) ticked.add(u.id); }
+    else if (u.takes_key && !takesKey.has(u.id)) ticked.delete(u.id);
+    u.takes_key ? takesKey.add(u.id) : takesKey.delete(u.id);
     if (!isPending(u)) { ticked.delete(u.id); forced.delete(u.id); }
   }
   for (const u of pending()) if (ticked.has(u.id)) for (const d of needs(u.id)) if (!ticked.has(d)) ticked.delete(u.id);
@@ -1041,7 +1146,7 @@ async function doUndo(id) {
   }
   undoing = null; busy = true; render(true);
   try {
-    const r = await api("/api/undo", {ids});
+    const r = await decide("/api/undo", {ids});
     const did = r.undone.length ? "Undid " + andList(r.undone.map((i) => "#" + byId(i).n)) + "." : "";
     note((did + (r.stopped ? " #" + r.stopped.n + " could not be undone: " + r.stopped.error : "")).trim(), r.stopped ? "bad" : "good");
   } catch (e) { note("Could not undo: " + e.message, "bad"); }
@@ -1124,6 +1229,11 @@ document.addEventListener("click", (e) => {
   if (t.id === "endHeld") { endHeld(); return; }
   if (t.id === "settingsOpen" || t.dataset.settings !== undefined) { openSettings(); return; }
   if (t.id === "phonesOpen") { openPhones(); return; }
+  if (t.id === "keysOpen") { openKeys(); return; }
+  if (t.id === "keysClose") { $("keys").close(); return; }
+  if (t.id === "keyNew") { newKey(); return; }
+  if (t.dataset.allowkey) { changeKey("allow", t.dataset.allowkey); return; }
+  if (t.dataset.unkey) { changeKey("remove", t.dataset.unkey); return; }
   if (t.id === "phonesClose") { $("phones").close(); return; }
   if (t.dataset.phone) { openPhones({do: t.dataset.phone}); return; }
   if (t.dataset.copy) {

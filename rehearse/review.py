@@ -25,6 +25,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler
 
 from . import events
+from .passkeys import DECIDES, NotSigned, Passkeys
 from .plans import NotIncluded
 from .core import WORDS, NoLookupHTTPServer
 
@@ -53,11 +54,20 @@ class ReviewServer:
         self.scheme = "https" if tls is not None else "http"
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
-        base = getattr(guard, "public_url", None)
-        base = base.rstrip("/") if base else "%s://127.0.0.1:%d" % (self.scheme, self.port)
-        self.url = base + "/" if once else "%s/?key=%s" % (base, self.key)
+        self.passkeys = Passkeys(session) if guard is None else None  # where a company signs its people in, it says who they are
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True, name="rehearse-review")
         self.thread.start()
+
+    @property
+    def url(self):
+        return self._at()
+
+    def _at(self, name=None):
+        """The page's address. A browser keeps passkeys for localhost, and none for 127.0.0.1."""
+        base = getattr(self.guard, "public_url", None)
+        name = name or ("localhost" if self.passkeys and any(p["site"] == "localhost" for p in self.passkeys.trusted()) else "127.0.0.1")
+        base = base.rstrip("/") if base else "%s://%s:%d" % (self.scheme, name, self.port)
+        return base + "/" if self.once else "%s/?key=%s" % (base, self.key)
 
     def watched(self, on=None):
         """Whether somebody has the page in front of them (on="phone": on a phone): it asks for news every few seconds then."""
@@ -71,15 +81,15 @@ class ReviewServer:
                 time.sleep(0.05)
             time.sleep(1.5 if self.watched("phone") else 0.3)  # for the answer to get there
 
-    def address(self, seconds=120):
+    def address(self, seconds=120, name=None):
         """Where a browser opens the page. With once it is a new address each time, which works one time and for a while."""
         if not self.once:
-            return self.url
+            return self._at(name)
         code, now = secrets.token_urlsafe(18), time.time()
         with self._lock:
             self._codes = {c: until for c, until in self._codes.items() if until > now}
             self._codes[code] = now + seconds
-        return "%s?open=%s" % (self.url, code)
+        return "%s?open=%s" % (self._at(name), code)
 
     def _opens(self, code):
         with self._lock:
@@ -213,12 +223,13 @@ class ReviewServer:
                 s = server.session
                 if url.path == "/":
                     return self._page()
+                phone = bool(self.headers.get("X-Rehearse-Phone"))
                 if url.path == "/api/ping":
                     return self._send(200, {"ok": True, "session": s.state["session"]})
                 if url.path == "/api/changes":
                     server._looked["phone" if self.headers.get("X-Rehearse-Phone") else "computer"] = time.time()
                     if server.guard is None:
-                        return self._run(s.changes)
+                        return self._run(lambda: dict(s.changes(), passkeys=server.passkeys.shown(phone)))
                     return self._run(lambda: dict(s.changes(), viewer=self._actor(), may_act=self._may_act()))
                 if url.path == "/api/check":
                     return self._run(s.check)
@@ -268,7 +279,15 @@ class ReviewServer:
                     v = body.get(name) or []
                     return [str(x) for x in v] if isinstance(v, list) else []
 
-                actor = self._actor()
+                actor, phone = self._actor(), bool(self.headers.get("X-Rehearse-Phone"))
+                nothing = url.path == "/api/undo" and bool(body.get("keep"))  # to leave everything as it is takes nobody's finger
+                if server.passkeys and (url.path == "/api/passkey" or url.path in DECIDES and not nothing and server.passkeys.needed()):
+                    try:
+                        if url.path == "/api/passkey":
+                            return self._send(200, server.passkeys.do(body, phone, actor))
+                        actor = server.passkeys.check(url.path, body)
+                    except (NotSigned, NotIncluded) as e:
+                        return self._denied(str(e))
                 if url.path == "/api/apply":
                     req = str(body.get("request") or "") or None
                     seen = body.get("seen") if isinstance(body.get("seen"), dict) else None

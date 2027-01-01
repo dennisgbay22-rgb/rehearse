@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.0
+
+Everything that Rehearse did, it still does, in the same way. What is new is about who says yes, what an agent may read, and whose rules count.
+
+- **Approve with your fingerprint or your face** (Pro and up). Press **Fingerprint or face** on the review page, on the computer or on your paired phone. From then on, every yes takes
+  your finger, your face or the code that unlocks your device, which signs exactly what you have ticked. Nobody who finds the page open can say yes for you, and no program that gets hold of its
+  address. Your name stands on the receipt. [How it works](README.md#with-your-fingerprint-or-your-face)
+- **A key that an agent has read leaves only with your yes** (for everybody). Rehearse knows the keys in your project's files, in your computer's environment and in what the agent reads.
+  Each may go to its own service. On its way to anywhere else it is held back like a change, also in a request that only reads, and also in base64, in hex, backwards or with dots in
+  between, and it isn't ticked until you tick it. On GitHub, a change with a key in it never gets into the pull request. And under each request and email stands what it has in it from your tables and files. [How it works](README.md#what-the-agent-may-read)
+- **Limits on what an agent may read** (Pro and up): files, tables and their columns, websites and tools. What you name as `never` is refused, whichever way it asks. With Team you can
+  lend it something for a while: `rehearse grant web --read docs.stripe.com --for 1h`.
+- **A link to OPA and Cedar** (Team and up). If your company keeps its rules in one of these two programs, Rehearse asks it about every change, and the stricter answer wins. You can try
+  it on your earlier changes before it counts. [How it works](README.md#opa-and-cedar)
+- **Each receipt says which version of your rules applied,** so that you can find the file in your Git history that was in force. `rehearse rules FILE` checks a file and says its version.
+- **An agent can take back a step of its own,** such as an email to a wrong address. The review page shows what it took back, and why.
+- **A pairing link leads you back.** It works once, and a paired phone that opened it again was only told that the code was gone. Now it shows the computer and its changes.
+- **`@v1` is the name for your workflows** from now on. `@v0` leads to the same version, so nothing needs to change.
+- For new customers, Team is $499 a month. Pro stays at $69. Whoever has a plan already keeps its price.
+
 ## 0.3.18
 
 - **Repaired: amounts from Postgres.** Reading a number with digits after the point (`numeric`, such as 40.50) ended in an error. It is read as it is written now, so that

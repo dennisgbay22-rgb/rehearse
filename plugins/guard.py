@@ -16,7 +16,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-LOOKS = ("read_file", "list_directory", "search_files", "http_read", "rehearse_status", "rehearse_review")  # Rehearse's tools that change nothing
+LOOKS = ("read_file", "list_directory", "search_files", "http_read", "rehearse_status", "rehearse_take_back", "rehearse_review")  # Rehearse's tools that change nothing
 KEEP = 30 * 86400
 
 

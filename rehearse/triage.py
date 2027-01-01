@@ -65,7 +65,7 @@ def notes(units, rules=()):
         for f in parts:
             groups.setdefault(_shape(f), []).append((n, f))
         if parts and parts[0]["kind"] != "files":
-            what = json.dumps(parts, sort_keys=True, default=str)
+            what = json.dumps([{k: v for k, v in f.items() if k not in ("carries", "outside")} for f in parts], sort_keys=True, default=str)
             if what in same:
                 note(n, "it is the same as #%d" % same[what])
             same.setdefault(what, n)

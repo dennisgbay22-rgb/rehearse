@@ -89,7 +89,7 @@ def how_to_upgrade(prefix=None):
     where = (sys.prefix if prefix is None else prefix).replace("\\", "/").lower()
     if "/pipx/" in where or "/pipx_" in where or where.endswith("/pipx"):
         return "pipx upgrade rehearse"
-    return 'pip install --upgrade "https://github.com/dennisgbay22-rgb/rehearse/archive/refs/heads/v0.zip"'
+    return 'pip install --upgrade "https://github.com/dennisgbay22-rgb/rehearse/archive/refs/heads/v1.zip"'
 
 
 def notice(home):

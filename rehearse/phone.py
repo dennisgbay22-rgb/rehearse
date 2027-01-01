@@ -44,7 +44,7 @@ NOW = re.compile(rb'"now": [0-9.]+')  # the clock in what the page is told, whic
 WATCHED = 12  # seconds until an alert looks again whether somebody still has the page open
 QUIET = 45  # seconds without a word, before asking whether the relay is still there
 MAY = {"GET": ("/api/changes", "/api/check", "/api/working", "/api/run", "/api/picture"),
-       "POST": ("/api/apply", "/api/decline", "/api/discard", "/api/undo", "/api/stop", "/api/hurry", "/api/advise", "/api/whatif")}
+       "POST": ("/api/apply", "/api/decline", "/api/discard", "/api/undo", "/api/stop", "/api/hurry", "/api/advise", "/api/whatif", "/api/passkey")}
 
 
 def b64(data):

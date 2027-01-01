@@ -23,8 +23,8 @@ PRO, TEAM, ENTERPRISE = (github.BENEFITS[p] for p in ("pro", "team", "enterprise
 
 class WhatEachPlanHas(unittest.TestCase):
     def test_the_table(self):
-        pro = "budgets postgres rules phone programs tests websites inside merge"
-        everything = pro + " phones undo wait alerts policies grants escalation advice"
+        pro = "budgets postgres rules reading passkeys phone programs tests websites inside merge"
+        everything = pro + " phones undo wait alerts policies engines grants escalation advice"
         for plan, has in (("free", ""), (None, ""), ("pro", pro), ("team", everything), ("enterprise", everything),
                           ("unverified", everything)):
             self.assertEqual([f for f in plans.NEEDS if plans.includes(plan, f)], [f for f in plans.NEEDS if f in has.split()], plan)
@@ -240,7 +240,8 @@ class TheWords(unittest.TestCase):
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
             rows = {m.group(1).strip(): [bool(c.strip()) for c in m.group(2).split("|")[:4]] for m in re.finditer(r"^\| ([^|]+)\|(.+)\|$", f.read(), re.M)}
         for name, feature in (("Budgets across agents", "budgets"), ("Postgres", "postgres"), ("Undo", "undo"), ("Alerts in Slack", "alerts"), ("Approval policies", "policies"),
-                              ("Approve from your phone", "phone"), ("More than one phone", "phones"), ("Rules", "rules"), ("Escalation, grants", "escalation"), ("Escalation, grants", "grants"),
+                              ("Approve from your phone", "phone"), ("More than one phone", "phones"), ("Rules", "rules"), ("Your company's own policies", "engines"),
+                              ("Limits on what your agent may read", "reading"), ("Approve with your fingerprint", "passkeys"), ("Escalation, grants", "escalation"), ("Escalation, grants", "grants"),
                               ("Escalation, grants", "advice")):
             row = next(v for k, v in rows.items() if k.startswith(name))
             self.assertEqual(row, [plans.includes(p, feature) for p in plans.ORDER], name)

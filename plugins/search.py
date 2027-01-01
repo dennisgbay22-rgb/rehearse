@@ -27,6 +27,8 @@ class Searching:
         for name in self._names(rel):
             if names and not fnmatch.fnmatch(os.path.basename(name), names):
                 continue
+            if not self._staged_file(name) and self._not_readable(name):
+                continue
             try:
                 at, text = self._file_view(name)
             except (ToolError, OSError):
@@ -37,6 +39,8 @@ class Searching:
             if here and not self._staged_file(name):
                 blob = self.store.put_blob(text)
                 self._record_read({"source": "file", "path": name, "hash": blob, "blob": blob})
+            if here:
+                self.saw(["files:" + name], "\n".join(line.partition(": ")[2] for line in here), "files:" + name)
             found += here
             if len(found) > MOST:
                 more = True

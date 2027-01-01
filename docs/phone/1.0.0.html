@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-bMT/NkEJe9Xb1YH5gKWYDg81IPBjxtNbzy0WBs4G/VU=' 'sha256-hmGticZOuM86EyCCl3szUDqkBVIpWrwZHMHVUg+9gjs='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-bMT/NkEJe9Xb1YH5gKWYDg81IPBjxtNbzy0WBs4G/VU=' 'sha256-jFg3UtPmb6eH2EINbd7RYHLMywuZinqNSye0LxwT+4c='; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <title>Rehearse: review the changes</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3Cmask id='c'%3E%3Crect width='64' height='64' fill='%23fff'/%3E%3Crect x='19' y='19' width='42' height='42' rx='12' fill='%23000'/%3E%3C/mask%3E%3C/defs%3E%3Crect x='5' y='5' width='36' height='36' rx='9' fill='none' stroke='%23CF8D1C' stroke-width='5' stroke-dasharray='8.2 5.6' stroke-linecap='round' mask='url(%23c)'/%3E%3Crect x='23' y='23' width='36' height='36' rx='9' fill='%2322A262'/%3E%3C/svg%3E">
@@ -582,7 +582,7 @@ function phonesHTML(p) {
   }
   return '<div class="set">' + h + '</div><div class="setbar">' + buttons + "</div>";
 }
-// Passkeys: every yes takes a finger, a face or a PIN, once there is one. The browser asks for it, and signs what the person decides about
+// Passkeys: every yes takes a finger, a face or the code that unlocks the device, once there is one. The browser asks for it, and signs what the person decides about
 const un64 = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 const to64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const device = window.REHEARSE_DEVICE || (async (what, o) => {  // on a phone, the page around this one asks (docs/assets/phone.js)
@@ -599,7 +599,7 @@ const device = window.REHEARSE_DEVICE || (async (what, o) => {  // on a phone, t
 const press = () => new Promise((yes, no) => {  // an older Safari only asks right after a press, and this one is too long ago: one more does it
   const d = document.createElement("dialog");
   d.id = "press";
-  d.innerHTML = '<div class="set"><h2 tabindex="-1">Now it’s your turn</h2><p>Your browser asks for your finger, your face or your PIN as soon as you press this.</p></div><div class="setbar"><button class="quiet">Not now</button><button class="go">Go on</button></div>';
+  d.innerHTML = '<div class="set"><h2 tabindex="-1">Now it’s your turn</h2><p>Your browser asks for your finger or your face as soon as you press this, or for the code that unlocks this computer.</p></div><div class="setbar"><button class="quiet">Not now</button><button class="go">Go on</button></div>';
   d.addEventListener("click", (e) => { if (e.target.tagName === "BUTTON") { const on = e.target.className === "go"; d.close(); on ? yes() : no(new DOMException("", "AbortError")); } });
   d.addEventListener("close", () => { d.remove(); no(new DOMException("", "AbortError")); });
   document.body.append(d);
@@ -619,7 +619,7 @@ async function decide(path, body) {  // whatever makes something happen goes thi
   const k = data.passkeys;
   if (!k || !k.needed) return api(path, body);
   const was = $("note").textContent;
-  note("Now your fingerprint, your face or your PIN.");
+  note("Now your finger or your face, or the code that unlocks this " + (onPhone ? "phone." : "computer."));
   const proof = await asked("sign", await api("/api/passkey", {do: "ask", path, body}));
   note(was);
   return api(path, Object.assign({}, body, {proof}));
@@ -628,8 +628,8 @@ const thisOne = () => { const ua = navigator.userAgent; return (/Edg/.test(ua) ?
 function openKeys(told, bad) {
   const k = data.passkeys, here = onPhone ? "this phone" : "this computer";
   let h = '<h2 tabindex="-1"' + (onPhone ? "" : " autofocus") + ">Approve with your fingerprint or your face</h2>";
-  h += k.needed ? "<p>Here, every yes takes a finger, a face or a PIN" + (k.here ? "." : ", and " + here + " has nothing set up for it yet. Approve where you have set it up, or set it up here as well.") + "</p>" :
-    "<p>Then nobody can approve in your place: not somebody who finds this page open, and not a program that gets hold of its address. Your device asks for your finger, your face or your PIN each time, and signs exactly the changes that you have ticked.</p>";
+  h += k.needed ? "<p>Here, every yes takes a finger or a face, or the code that unlocks the device" + (k.here ? "." : ", and " + here + " has nothing set up for it yet. Approve where you have set it up, or set it up here as well.") + "</p>" :
+    "<p>Then nobody can approve in your place: not somebody who finds this page open, and not a program that gets hold of its address. From then on, " + here + " asks for your finger or your face each time, and signs exactly the changes that you have ticked.</p><p>Is neither set up in its settings? Then it asks for the code that unlocks it, which counts just as much.</p>";
   h += k.all.map((p) => '<div class="phone"><div><p><strong>' + esc(p.person) + '</strong></p><p class="meta">' + esc(p.name) + '</p></div><button class="quiet small" data-unkey="' + esc(p.id) + '">Remove</button></div>').join("");
   h += k.offer ? trial(k.offer, "This comes") : '<div class="one"><label for="keyPerson">' + (k.all.length ? "Who is it for?" : "Your name") + "</label><p>It stands on the receipt of what you approve" + (k.all.length ? ". Two people with a passkey each can give two approvals" : "") + '.</p><input id="keyPerson" autocomplete="name" spellcheck="false" value="' + esc((k.all[0] || {}).person || "") + '"></div>';
   $("keys").innerHTML = '<div class="set">' + h + '</div><div class="setbar"><p class="note' + (bad ? " bad" : " good") + '" id="keyNote" aria-live="polite">' + esc(told || "") + '</p><button class="quiet" id="keysClose">Close</button>' + (k.offer ? "" : '<button class="go" id="keyNew">' + (k.here ? "Add one more here" : "Set it up on " + here) + "</button>") + "</div>";

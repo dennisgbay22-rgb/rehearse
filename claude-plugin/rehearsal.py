@@ -38,7 +38,7 @@ TITLES = {"read_file": "Read file", "write_file": "Write file (held back)", "cop
           "delete_file": "Delete file (held back)", "search_files": "Search the files", "sql": "Database (changes held back)", "http_read": "Read from the web",
           "http_request": "Web request (held back)", "send_email": "Email (held back)", "rehearse_status": "What is waiting",
           "run_program": "Run in a copy (changes held back)",
-          "rehearse_apply_now": "Ask for approval now", "rehearse_review": "Open the review page"}
+          "rehearse_take_back": "Take back a step of its own", "rehearse_apply_now": "Ask for approval now", "rehearse_review": "Open the review page"}
 READS = ("read_file", "list_directory", "search_files", "http_read", "rehearse_status", "rehearse_review")
 OUTSIDE = ("http_read", "rehearse_apply_now")  # these can reach beyond this computer while they run; what the others would send waits here
 

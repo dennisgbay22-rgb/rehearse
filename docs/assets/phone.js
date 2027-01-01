@@ -84,6 +84,7 @@ const iPhone = /iPhone|iPad/.test(UA) || (/Macintosh/.test(UA) && navigator.maxT
 const elsewhere = iPhone && !homeScreen ? "home" : /; wv\)|FBA[NV]|Instagram|Line\//.test(UA) ? "browser" : "";
 const computers = [];  // {name, keys, line, found, state}
 let shown = null, wanted = "";  // the rehearsal in the frame: {computer, line, folder, kept, frame}
+let had = [], said = "";  // the computers that this phone knew when a link with a code brought it here, and why that code didn't work
 
 let written = "";
 addEventListener("beforeinstallprompt", (e) => e.preventDefault());  // the browser would lay its own "install this" over the changes. Its menu still has it
@@ -159,7 +160,7 @@ function home() {
       "<p>Nothing is open there right now. When Rehearse runs on it, and the computer is awake, its changes appear here by themselves.</p>";
     return h + '<div class="row">' + alertsButton(c, i) + '<button class="link" data-forget="' + i + '">Forget this computer</button></div></section>';
   });
-  room(small() + "<h1>" + (computers.some((c) => (c.found || []).some((f) => f.waiting)) ? "Waiting for you" : "All quiet") + "</h1>" + parts.join("") + '<p><button class="link" data-more>Pair another computer</button></p>');
+  room(small() + (said ? '<div class="told"><p>' + said + "</p></div>" : "") + "<h1>" + (computers.some((c) => (c.found || []).some((f) => f.waiting)) ? "Waiting for you" : "All quiet") + "</h1>" + parts.join("") + '<p><button class="link" data-more>Pair another computer</button></p>');
 }
 
 const canAlert = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -237,8 +238,46 @@ async function answer(s, {id, path, body}) {
     if (s === shown) { lost("Your computer can’t be reached right now. Nothing is lost: it all waits there."); s.c.line.nudge(); }
   }
 }
+// Passkeys belong to this page's address, so this page asks for the finger. What it signs is what the computer has asked about: exactly the changes that
+// the person has ticked there. The computer checks it, and this page keeps nothing of it. The key can stay in this phone alone: nobody signs in with it
+const to64 = (b) => b64(new Uint8Array(b));
+async function device(what, o) {
+  if (!window.PublicKeyCredential) throw new Error("This browser has no passkeys. Chrome, Safari, Edge and Firefox have them.");
+  // It is this phone itself that is meant. An Android phone that doesn't hear that asks for a separate key, held to its back
+  const same = {challenge: unb64(o.challenge), timeout: o.seconds * 1000, hints: ["client-device"]}, those = o.passkeys.map((p) => ({type: "public-key", id: unb64(p.id), transports: ["internal"]}));
+  if (what === "sign") {
+    const c = await navigator.credentials.get({publicKey: Object.assign(same, {rpId: o.site, allowCredentials: those, userVerification: "required"})}), r = c.response;
+    return {id: to64(c.rawId), client: to64(r.clientDataJSON), device: to64(r.authenticatorData), signature: to64(r.signature)};
+  }
+  const c = await navigator.credentials.create({publicKey: Object.assign(same, {rp: {id: o.site, name: "Rehearse"}, user: {id: unb64(o.user), name: o.person, displayName: o.person},
+    pubKeyCredParams: o.algorithms.map((alg) => ({type: "public-key", alg})), excludeCredentials: those, attestation: "none",
+    authenticatorSelection: {authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged"}})}), r = c.response;
+  return {id: to64(c.rawId), client: to64(r.clientDataJSON), device: to64(r.getAuthenticatorData()), alg: r.getPublicKeyAlgorithm(), key: to64(r.getPublicKey()), ways: ["internal"]};
+}
+// Older iPhones and iPads only ask for the finger right after a press on the page that asks, and this press was in the frame. One more press does it
+const press = () => new Promise((yes, no) => {
+  const d = document.createElement("dialog");
+  d.innerHTML = '<h1>Now it’s your turn</h1><p>Your phone asks for your finger or your face as soon as you press this, or for the code that unlocks it.</p><button class="go">Go on</button><button class="link">Not now</button>';
+  d.addEventListener("click", (e) => { if (e.target.tagName === "BUTTON") { const on = e.target.className === "go"; d.close(); on ? yes() : no(new DOMException("", "AbortError")); } });
+  d.addEventListener("close", () => { d.remove(); no(new DOMException("", "AbortError")); });
+  document.body.append(d);
+  d.showModal();
+});
+async function finger(what, o) {
+  const since = Date.now();
+  try { return await device(what, o); } catch (x) {
+    if (x.name !== "NotAllowedError" || Date.now() - since > 1000) throw x;  // nobody says no that fast
+    await press();
+    return device(what, o);
+  }
+}
 addEventListener("message", (e) => {
-  if (shown && e.source === shown.frame.contentWindow && e.data && typeof e.data.path === "string") answer(shown, e.data);
+  if (!shown || e.source !== shown.frame.contentWindow || !e.data) return;
+  if (typeof e.data.path === "string") answer(shown, e.data);
+  else if (e.data.device === "sign" || e.data.device === "make") {
+    const say = (status, j) => e.source.postMessage({id: e.data.id, status, text: JSON.stringify(j)}, "*");
+    finger(e.data.device, e.data.about).then((j) => say(200, j), (x) => say(0, {error: {InvalidStateError: "this device has a passkey for Rehearse already", NotAllowedError: "not allowed", AbortError: "not allowed"}[x.name] || x.message}));
+  }
 });
 
 // one paired computer
@@ -292,7 +331,15 @@ async function pair(code) {
   room("<h1>One moment</h1><p>Looking for your computer.</p>");
   const keys = await Sealed.keys(await Sealed.fromCode(code)), me = await Sealed.mine(), id = newId();
   let line, begun = false, ended = false, c = null;
-  const fail = (text) => { if (ended) return; ended = true; line.close(); welcome(text); };
+  const fail = (text) => {
+    if (ended) return;
+    ended = true;
+    line.close();
+    if (computers.length || !had.length) return welcome(text);
+    said = text + " This phone is still paired with the " + (had.length > 1 ? "computers" : "computer") + " below.";  // such a link works once, and people press it again to come back
+    had.forEach(join);
+    home();
+  };
   const start = async () => {
     if (begun || ended) return;
     begun = true;
@@ -334,6 +381,7 @@ document.addEventListener("click", (e) => {
   const t = e.target.closest("button");
   if (!t) return;
   const d = t.dataset;
+  said = "";
   if (t.id === "paste") return paste();
   if (t.id === "back") { adding = false; $("stage").querySelectorAll("iframe").forEach((x) => x.remove()); shown = null; home(); computers.forEach(look); return; }
   if (d.open) { const [i, line] = d.open.split(" "), c = computers[+i]; show(c, c.found.find((f) => f.line === line)); return; }
@@ -366,10 +414,9 @@ addEventListener("hashchange", () => /^#(1|open)\./.test(location.hash) && locat
   let kept;
   try { kept = await book.all(); } catch { return welcome("This browser keeps nothing, which it has to for this. Is it a private window?"); }
   if (kind === "open") wanted = what;
-  if (kind === "1") return elsewhere ? better(what) : pair(what);
+  kept = kept.filter((x) => !x.number || Date.now() - x.added < 3600000 || void book.drop(x.room)).sort((a, b) => a.added - b.added);  // nobody said yes for an hour
+  if (kind === "1") { had = kept; return elsewhere ? better(what) : pair(what); }
   if (!kept.length) return welcome();
-  kept = kept.filter((x) => !x.number || Date.now() - x.added < 3600000 || void book.drop(x.room));  // nobody said yes for an hour
-  if (!kept.length) return welcome();
-  kept.sort((a, b) => a.added - b.added).forEach(join);
+  kept.forEach(join);
   home();
 })();

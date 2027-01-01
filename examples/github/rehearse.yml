@@ -27,7 +27,7 @@ jobs:
     if: ${{ github.event.pull_request || (github.event.issue.pull_request && contains(github.event.comment.body, 'rehearse')) || github.event.schedule || github.event.workflow_run }}
     runs-on: ubuntu-latest
     steps:
-      - uses: dennisgbay22-rgb/rehearse@v0
+      - uses: dennisgbay22-rgb/rehearse@v1
         with:
           # The key of your plan. Without one, a public repository has what is free for noncommercial use: https://dennisgbay22-rgb.github.io/rehearse/
           license-key: ${{ secrets.REHEARSE_LICENSE_KEY }}

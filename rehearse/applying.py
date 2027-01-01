@@ -311,7 +311,7 @@ class Applying:
 
                 def get():
                     status, _, text, parsed = fetch(r["method"], sent["url"], sent["headers"], sent["body"],
-                                                    stay=bool(sent.get("stay")))
+                                                    stay=bool(sent.get("stay") or r.get("stay")))
                     text = mask_secrets(text, self.secrets)
                     if parsed is not None:
                         parsed = json.loads(text)
@@ -613,6 +613,9 @@ class Applying:
                 report["not_applied"] = list(order)
                 return report
             self.state.pop("partway", None)
+            who = events.current() or {}
+            for i in order:
+                self.units[i].update(rules=self.rules_version(), policy=self.policy_versions() or None, signed=who["name"] if who.get("via") == "passkey" else None)
             later = self._later(order) if seconds else []
             for i in later:  # no transaction stays open meanwhile: everything is checked once more when the time is up
                 conn = conns.pop(i, None)
@@ -756,6 +759,7 @@ class Applying:
             u["error"] = "%s: %s" % (type(e).__name__, e) + (" (it may or may not have happened)" if started else "")
         else:
             u["status"], u["result"], u["applied_at"] = APPLIED, result, time.time()
+            self._has_gone(u)
         u["error"] = mask_secrets(u["error"], self.secrets)
         self.save()
         self._receipt(u)
@@ -1069,7 +1073,7 @@ class Applying:
                     sent = fill_secrets({"url": r["url"], "headers": r.get("headers"), "body": r.get("body")},
                                         self.secrets)
                     status, _, text, parsed = fetch(r["method"], sent["url"], sent["headers"], sent["body"],
-                                                    stay=bool(sent.get("stay")))
+                                                    stay=bool(sent.get("stay") or r.get("stay")))
                     text = mask_secrets(text, self.secrets)
                     parsed = json.loads(text) if parsed is not None else None
                     r["status"] = status
@@ -1118,7 +1122,10 @@ class Applying:
             line += "  (" + " ".join(u["error"].split())[:300] + ")"
         if u.get("reference"):
             line += "  [%s]" % " ".join(str(u["reference"]).split())
+        under = (["signed by " + u["signed"]] if u.get("signed") else []) + (["rules " + u["rules"]] if u.get("rules") else []) + ["%s %s" % x for x in sorted((u.get("policy") or {}).items())]
+        if under and u["status"] != DISCARDED:
+            line += "  [%s]" % "; ".join(under)
         self._receipt_line(line)
-        events.emit("change." + u["status"], session=self.state["session"], change=self.notice_change(u),
+        events.emit("change." + u["status"], session=self.state["session"], change=self.notice_change(u), rules=u.get("rules"), policy=u.get("policy"),
                     error=(u.get("error") or "")[:300] or None,
                     result=_short_result(u["result"]) if u["status"] == APPLIED else None)

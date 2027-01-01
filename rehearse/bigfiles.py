@@ -174,6 +174,7 @@ class BigFiles:
         if not staged and not real.startswith(drop + os.sep):  # what is copied rests on what the source holds now
             self._record_read({"source": "file", "path": name, "hash": file_hash(path), "blob": None})
         text = text_in(path) if not (staged and staged["payload"].get("raw")) else None
+        self.saw(["files:" + name], text or "", "files:" + name)
         origin = staged["payload"].get("from") if staged and staged["payload"]["base"] is None else None
         origin = origin or name  # a copy of a new copy is a copy of the first one
         u = self._file_unit(rel)

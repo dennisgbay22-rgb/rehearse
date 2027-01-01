@@ -182,12 +182,12 @@ class WhatThePlansCost(unittest.TestCase):
 
 class TheVersion(unittest.TestCase):
     def test_it_is_the_same_everywhere_and_fits_the_enterprise_download(self):
-        """The Enterprise download that customers have works with Rehearse 0.3.x and stops at anything else, and v0 brings every new version to them."""
+        """The Enterprise download that customers have works with Rehearse 1.x and stops at anything else, and v1 brings every new version to them."""
         with open(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8") as f:
             self.assertEqual(re.search('^version = "(.+)"$', f.read(), re.M).group(1), __version__)
         with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
             self.assertEqual(re.search("^## (.+)$", f.read(), re.M).group(1), __version__)
-        self.assertEqual(__version__.split(".")[:2], ["0", "3"], "first give Enterprise customers a download that works with it")
+        self.assertEqual(__version__.split(".")[0], "1", "first give Enterprise customers a download that works with it")
 
 
 class Asked(MCPClient):

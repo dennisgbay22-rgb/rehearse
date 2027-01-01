@@ -15,7 +15,7 @@ import webbrowser
 from . import __version__
 from . import budgets, plans, plugins, updates
 from .core import APPLYING, PENDING, file_title, parse_secrets, ping_review, strip_password, visible
-from .ready import budget as _budget, covered, governed, needs, servers, wait, websites
+from .ready import budget as _budget, covered, governance, governed, needs, servers, wait, websites, within_plan
 
 def _home():
     from .session import default_home
@@ -50,7 +50,7 @@ def cmd_key(args):
                           ("inside", "Nothing goes around your approval"), ("postgres", "Postgres"),
                           ("rules", "Rules and checks of your own"), ("budgets", "A budget for every agent together"), ("wait", "Time to change your mind"), ("undo", "Undo"),
                           ("grants", "Grants for a while"), ("escalation", "Escalation"), ("advice", "Advice from an AI of your own"),
-                          ("policies", "Approval policies on pull requests"), ("alerts", "Alerts in Slack, Teams or a webhook")):
+                          ("policies", "Approval policies on pull requests"), ("engines", "Your own policies in OPA or Cedar"), ("alerts", "Alerts in Slack, Teams or a webhook")):
         print("  %-42s %s%s" % (name, "yes" if plans.includes(plan, feature) else "comes with %s" % plans.called(plans.NEEDS[feature]),
                                 ". Until then they run %d times a day" % running.TASTE if feature == "programs" and not plans.includes(plan, feature) else ""))
     return 0
@@ -88,6 +88,34 @@ def cmd_phone(args):
         time.sleep(1.5)  # for what that phone is told
     print("Paired. Keep Rehearse open on this computer, and approve from there." if p.state == "done" else p.why or "Nothing was paired.")
     return 0 if p.state == "done" else 1
+
+
+def cmd_passkey(args):
+    """Show whose fingerprint or face a yes takes here, or end that when a device is lost."""
+    from . import passkeys
+    home = _home()
+    try:
+        with open(os.path.join(home, passkeys.FILE), encoding="utf-8") as f:
+            found = [p for p in json.load(f)["passkeys"] if p.get("since")]
+    except (OSError, ValueError, KeyError, TypeError):
+        found = []
+    if args.passkey == "remove":
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):  # an agent with a shell can't say that a yes takes nobody any more
+            raise SystemExit("rehearse: this needs a person at the terminal")
+        if not found:
+            print("There is none on this computer.")
+            return 0
+        if input("From then on, a yes takes no fingerprint on this computer, and the review page says for a week that this was done. Type remove to go on: ").strip().lower() != "remove":
+            print("Nothing was changed.")
+            return 1
+        passkeys.end_all(home)
+        print("Done. To set one up again, press \"Fingerprint or face\" on the review page.")
+        return 0
+    for p in found:
+        print("%s, with %s, since %s" % (p["person"], p["name"], time.strftime("%d %B %Y", time.localtime(p["added"]))))
+    print("Every yes on this computer takes one of these. Lost the device? `rehearse passkey remove` ends that." if found else
+          "A yes takes no passkey here. To set one up, press \"Fingerprint or face\" on the review page (rehearse review).")
+    return 0
 
 
 def cmd_budget(args):
@@ -128,7 +156,9 @@ def cmd_budget(args):
 
 
 def _says_rule(r):
-    from . import alerts
+    from . import alerts, rules
+    if not isinstance(r, rules.Rule):
+        return "lends   %s: may read %s (%s)" % (r.name, ", ".join(r.list.patterns), r.kind)
     limits = ["%s a %s" % (n if k.endswith("\nmost") else "%s %s" % (k.split("\n")[1], n), p) for k, n, p in r.limits()] if r.do == "allow" else []
     return "%s  %s%s%s%s" % ({"allow": "allows", "ask": "asks  ", "block": "blocks"}[r.do], r.name, " (%s)" % ", ".join(limits) if limits else "",
                              ", %d approvals" % r.approvals if r.approvals > 1 else "", " from " + ", ".join(r.approvers) if r.approvers else "") + "".join(
@@ -136,33 +166,80 @@ def _says_rule(r):
 
 
 def cmd_rules(args):
-    """Show and check this computer's rules, or see what they would have said about what agents did before."""
-    from . import rules
-    g = governed()
-    path = os.environ.get("REHEARSE_RULES") or os.path.join(_home(), rules.RULES)
+    """Show and check this computer's rules, or a file with rules, or see what they would have said about what agents did before."""
+    from . import engines, hooks, reading, rules
+    path = args.file or os.environ.get("REHEARSE_RULES") or os.path.join(_home(), rules.RULES)
+    if args.file:  # before it is in force, such as in a test of the repository that holds it
+        try:
+            found = rules._load(args.file)
+            if found is None:
+                raise rules.RuleError("%s isn't there" % args.file)
+            allowed = rules.read(found.pop("grants", []), True) if isinstance(found, dict) else []
+            g = rules.Governance(grants=allowed, version=rules.version_of(rules._load(args.file)), **rules.settings(found, args.file, os.path.dirname(os.path.abspath(args.file))))
+        except rules.RuleError as e:
+            raise SystemExit("rehearse: %s" % e)
+        within_plan(g)
+    else:
+        g = governed()
     if not g:
         print("There are no rules. Put them in %s. How to write them: https://github.com/dennisgbay22-rgb/rehearse#rules" % path)
         return 0
-    print("The rules in %s can be read. The strictest one that fits decides, and what none mentions waits for you." % path)
-    for r in g.all():
-        print("  " + _says_rule(r) + (" until %s" % time.strftime("%H:%M on %d %B", time.localtime(r.until)) if r.until else ""))
-        for x in r.advice():
-            print("          Look again: %s." % x)
-    if not args.replay:
+    if args.questions:
+        for _, _, asked in _earlier():
+            print("\n".join(json.dumps(q, ensure_ascii=False, sort_keys=True, default=str) for q in asked))
         return 0
-    n, counts = 0, {}
-    print("\nWhat they would have said about earlier changes:")
+    print("The rules in %s can be read. The strictest one that fits decides, and what none mentions waits for you." % path)
+    if g.version:
+        print("They are version %s, which stands on the receipt of everything that is approved under them." % g.version)
+    for line in reading.Limits(g.reading).lines():
+        print("  " + line)
+    for p in g.policies:
+        print("  asks    %s: %s%s" % (p.name, p.at, "" if p.enforce else ", only to try it out (enforce is false)"))
+        try:
+            p.ask(engines.questions(rules.facts_of("web", {"method": "POST", "url": "https://example.com/", "headers": {}, "body": {}}, "trial", {"carries": [], "outside": []}), {"reads": False}),
+                  hooks.environment(()))
+            print("          It answers. Its version is %s." % (p.version() or "not known, because the server doesn't say it"))
+        except engines.PolicyError as e:
+            raise SystemExit("rehearse: %s can't be asked: %s" % (p.name, e))
+    for r in g.all() + g.to_read:
+        print("  " + _says_rule(r) + (" until %s" % time.strftime("%H:%M on %d %B", time.localtime(r.until)) if r.until else ""))
+        for x in r.advice() if isinstance(r, rules.Rule) else ():
+            print("          Look again: %s." % x)
+    if args.replay:
+        _replay(g)
+    return 0
+
+
+def _earlier():
+    """(a changeset, a change in it, what OPA or Cedar would be asked about it) for the changes that agents made before on this computer."""
+    from . import engines, rules
     for _, st in _sessions(_home())[:200]:
         for u in sorted(st.get("units", {}).values(), key=lambda u: u["n"]):
-            v = rules.judge(g.all(), rules.facts_of(u["kind"], u["payload"], st.get("agent")))
-            said = "block" if v.blocked else "ask" if v.asks or v.later or not v.allowed else "allow"
-            who = v.blocked or (v.asks + v.later + v.allowed + [None])[0]
-            n, counts[said] = n + 1, counts.get(said, 0) + 1
-            if n <= 200:
-                print("  %-5s  %s #%d %s%s" % (said, st["session"], u["n"], visible(" ".join(str(u["title"]).split()))[:70], "  (%s)" % who.name if who else ""))
+            yield st, u, engines.questions(rules.facts_of(u["kind"], u["payload"], st.get("agent"), u.get("marks")), {"session": st["session"], "change": u["n"], "reads": bool(u.get("read"))})
+
+
+def _replay(g):
+    from . import engines, hooks, rules
+    n, counts = 0, {}
+    print("\nWhat they would have said about earlier changes:")
+    for st, u, asked in _earlier():
+        heard = []
+        for p in g.policies:
+            try:
+                answers = p.ask(asked, hooks.environment(()))
+            except engines.PolicyError as e:
+                answers = e
+            heard.append((p, answers, not any(q["context"]["unknown"] for q in asked)))
+        v = rules.judge(g.all(), rules.facts_of(u["kind"], u["payload"], st.get("agent"), u.get("marks")), heard=heard)
+        said = "block" if v.blocked else "allow" if v.allowed else "ask"
+        who = v.blocked or (v.asks + v.later + v.allowed + [None])[0]
+        n, counts[said] = n + 1, counts.get(said, 0) + 1
+        if n <= 200:
+            print("  %-5s  %s #%d %s%s" % (said, st["session"], u["n"], visible(" ".join(str(u["title"]).split()))[:70], "  (%s)" % who.name if who else ""))
+            for x in v.notes:
+                print("           " + x)
     print("%d change%s: %s. Limits such as `most` aren't counted here." % (n, "" if n == 1 else "s", ", ".join("%d %s" % (counts.get(k, 0), w) for k, w in (
         ("allow", "allowed"), ("ask", "waiting for a person"), ("block", "blocked")))) if n else "  There are none on this computer.")
-    return 0
 
 
 def cmd_grant(args):
@@ -172,7 +249,7 @@ def cmd_grant(args):
     path = os.path.join(home, rules.GRANTS)
     now = time.time()
     try:
-        found = [x for x in rules._load(path) or [] if rules.Rule(x, True).until > now]
+        found = [x for x in rules._load(path) or [] if rules.read([x], True)[0].until > now]
     except rules.RuleError as e:
         raise SystemExit("rehearse: %s" % e)
     if args.end:
@@ -187,14 +264,17 @@ def cmd_grant(args):
         needs("grants")
         if os.environ.get("REHEARSE_RULES"):
             raise SystemExit("rehearse: your organization's rules (%s) decide what may be allowed here" % os.environ["REHEARSE_RULES"])
-        if not args.time or not args.most:
-            raise SystemExit("rehearse: say for how long and how much, such as: rehearse grant email --for 2h --most 20/hour")
+        if not args.time or not args.most and not args.read:
+            raise SystemExit("rehearse: say for how long and how much, such as: rehearse grant email --for 2h --most 20/hour, or what may be read, such as: "
+                             "rehearse grant web --read api.github.com --for 1h")
+        if args.read and (args.most or args.when or args.total):
+            raise SystemExit("rehearse: --read says what may be read, and has no --most, --when or --total")
         try:
             until = now + rules.duration(args.time)
             k = 1 + max([int(x["name"][6:]) for x in found if re.fullmatch(r"grant-\d+", x["name"])] or [0])
-            one = {"name": args.name or "grant-%d" % k, "on": args.on.split(","), "most": args.most, "from": time.strftime(
+            one = {"name": args.name or "grant-%d" % k, "on": args.on.split(","), "from": time.strftime(
                 "%Y-%m-%dT%H:%MZ", time.gmtime(now)), "until": time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(until)), "by": events.person()["name"]}
-            one.update({k: v for k, v in (("when", args.when), ("agent", args.agent), ("why", args.why)) if v})
+            one.update({k: v for k, v in (("read", args.read), ("most", args.most), ("when", args.when), ("agent", args.agent), ("why", args.why)) if v})
             if args.total:
                 one["total"] = dict([args.total.split("=", 1)]) if "=" in args.total else args.total
             rule = rules.read(found + [one], True)[-1]
@@ -203,15 +283,17 @@ def cmd_grant(args):
         _write_json(path, found + [one])
         events.emit("grant.given", rule=rule.name, until=one["until"], reason=args.why, actor=events.person(via="command line"))
         print("Until %s, agents on this computer may do this without asking: %s." % (time.strftime("%H:%M on %d %B", time.localtime(rule.until)), _says_rule(rule)[8:]))
-        for x in rule.advice():
+        for x in rule.advice() if not args.read else ():
             print("Look again: %s." % x)
-        print("A rule that asks or blocks still wins. Take it back with: rehearse grant --end %s" % rule.name)
+        if args.read and not governance().reading:
+            print("Nothing limits what agents may read here, so this changes nothing. Limits go in %s, as `reading`." % os.path.join(home, rules.RULES))
+        print("%s Take it back with: rehearse grant --end %s" % ("What is never read stays so." if args.read else "A rule that asks or blocks still wins.", rule.name))
         return 0
     if not found:
         print("No grants. Give one with, for example: rehearse grant email --for 2h --most 20/hour --when \"within(domains, ['example.com'])\"")
     for x in found:
-        r = rules.Rule(x, True)
-        print("%s until %s%s" % (_says_rule(r)[8:], time.strftime("%H:%M on %d %B", time.localtime(r.until)), ": " + r.why if r.why else ""))
+        r = rules.read([x], True)[0]
+        print("%s until %s%s" % (_says_rule(r)[8:], time.strftime("%H:%M on %d %B", time.localtime(r.until)), ": " + x["why"] if x.get("why") else ""))
     return 0
 
 
@@ -685,15 +767,22 @@ def main(argv=None):
                         description="Pair your phone with this computer. It opens the review page wherever you are, for as long as Rehearse is open here. "
                                     "Everything between the two is sealed, so nobody on the way can read it. With the Pro plan and up; more than one phone with Team.")
     ph.add_argument("phone", nargs="?", choices=("pair", "remove"), help="pair one more, or take them all off")
+    pk = sub.add_parser("passkey", help="approve with your fingerprint or your face",
+                        description="Shows whose fingerprint or face a yes takes on this computer. It is set up on the review page. A lost device is taken off here.")
+    pk.add_argument("passkey", nargs="?", choices=("remove",), help="a yes takes none of them any more, for when a device is lost")
     ru = sub.add_parser("rules", help="show and check this computer's rules",
-                        description="Show and check the rules in rules.json in your Rehearse home.")
+                        description="Show and check the rules in rules.json in your Rehearse home, or in a file before it is in force.")
+    ru.add_argument("file", nargs="?", metavar="FILE", help="check this file instead. It ends with 1 if the rules in it can't be used")
     ru.add_argument("--replay", action="store_true", help="also show what they would have said about earlier changes on this computer")
+    ru.add_argument("--questions", action="store_true", help="only print what OPA or Cedar would be asked about those, one in each line, to test a policy with")
     gr = sub.add_parser("grant", help="let agents do something by themselves for a while",
                         description="Let agents on this computer do something without asking, for a limited time and a limited number. "
                                     "Without arguments it lists what is granted. Rules that ask or block still win.")
     gr.add_argument("on", nargs="?", metavar="KIND", help="files, sql, web, email or tools (several with commas)")
     gr.add_argument("--for", dest="time", metavar="TIME", help="such as 30m, 2h or 1d")
     gr.add_argument("--most", metavar="N/PERIOD", help="such as 20/hour")
+    gr.add_argument("--read", metavar="WHAT", action="append", help="let agents read this for a while, where your rules limit what they may read: a file or a folder, a "
+                                                                    "table, a website or a tool")
     gr.add_argument("--total", metavar="FIELD=N/PERIOD", help="such as args.amount=50000/day")
     gr.add_argument("--when", metavar="CONDITION", help="such as \"within(domains, ['example.com'])\"")
     gr.add_argument("--agent", metavar="NAME", help="only for the agent that is started with this --agent")
@@ -744,6 +833,8 @@ def main(argv=None):
         return cmd_key(args)
     if args.cmd == "phone":
         return cmd_phone(args)
+    if args.cmd == "passkey":
+        return cmd_passkey(args)
     if args.cmd == "rules":
         return cmd_rules(args)
     if args.cmd == "grant":

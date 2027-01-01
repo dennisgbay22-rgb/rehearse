@@ -75,7 +75,7 @@ def texts(me):
 
 
 HOLDS_BACK = ("read_file", "write_file", "copy_file", "move_file", "edit_file", "list_directory", "delete_file", "sql", "http_request", "send_email",
-              "run_program", "rehearse_status", "rehearse_apply_now", "rehearse_review")  # http_read isn't among them: what it reads from the web is real
+              "run_program", "rehearse_status", "rehearse_take_back", "rehearse_apply_now", "rehearse_review")  # http_read isn't among them: what it reads from the web is real
 
 
 def skills(out, me):

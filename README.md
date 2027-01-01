@@ -68,8 +68,9 @@ moved underneath, then does exactly that, **once, in the right order**. Reject i
 | **Where your AI works** | [Claude Code](#in-claude-code), [Grok Build](#in-grok-build), [Codex](#in-codex), [Copilot CLI](#in-copilot-cli) and [Antigravity CLI](#in-antigravity-cli) with a plugin, Cursor and Claude Desktop [with one command](#use-it-with-your-agent), any app that uses MCP tools, and [GitHub pull requests](#on-github-pull-requests) |
 | **What waits for your yes** | [Files](#files-and-email) of any kind, [web requests and APIs](#what-happens-to-each-kind-of-change), email, SQLite and [Postgres](#postgres), your other tools, and whatever [programs and tests](#programs-and-tests) change |
 | **What can't get past you** | Your AI app itself, if you start it with [`rehearse run`](#nothing-goes-around-your-approval): all its tools work in a copy of your project, and there is no way around your yes |
-| **How you decide** | On one page, [on your phone](#approve-from-your-phone) or on the pull request, with ["what if"](#how-it-works), [approval policies](#approval-policies), [a second opinion](#rules) from an AI of your own, and escalation when nobody answers |
-| **What you needn't look at** | What your [rules](#rules) let through or block, inside a [budget](#budgets) for all agents, or with a grant for a while. [Slack, Teams or a webhook](#alerts) tells you when something needs you |
+| **How you decide** | On one page, [on your phone](#approve-from-your-phone) or on the pull request, [with your fingerprint or your face](#with-your-fingerprint-or-your-face), with ["what if"](#how-it-works), [approval policies](#approval-policies), [a second opinion](#rules) from an AI of your own, and escalation when nobody answers |
+| **What you needn't look at** | What your [rules](#rules) let through or block, or your company's own policies in [OPA and Cedar](#opa-and-cedar), inside a [budget](#budgets) for all agents, or with a grant for a while. [Slack, Teams or a webhook](#alerts) tells you when something needs you |
+| **What stays where it is** | [A key that the agent has read](#what-the-agent-may-read) leaves only with your yes, and there can be files, tables, websites and tools that it may not read at all |
 | **After your yes** | [One more look](#more-than-an-approval-button), then everything in the right order, once, and on record. Your tests can have to [pass first](#programs-and-tests), what can't be taken back can [wait a while](#time-to-change-your-mind), and the rest can be [undone](#undo) |
 | **For your company** | [Your own sign-in](#rehearse-enterprise), an audit trail for your SIEM, and all of it inside your network |
 
@@ -96,6 +97,10 @@ they run on every push.
 - **Every secret is bound to the hosts it may go to.** The agent never sees the value. It travels over HTTPS, it never follows a
   redirect to another site, and it's masked in whatever comes back.
   <sub>[`SecretsStayHome`, `OtherServersAndSecrets`](tests/test_security.py)</sub>
+- **Another key that the agent comes across leaves only with your yes,** also in a request that only reads, and also in disguise: base64, hex, backwards, or with dots in between.
+  <sub>[`AKeyLeavesOnlyWithAYes`](tests/test_reading.py)</sub>
+- **A yes can take your finger or your face.** What the device then signs is exactly what you ticked, as it stood on the screen. It's good for that, once, and for nothing else.
+  <sub>[`test_passkeys.py`](tests/test_passkeys.py)</sub>
 - **Programs run behind a wall that the operating system builds.** They see a copy of the project and the tools they need, and no key, no other project and no
   network. If the wall can't be built, nothing runs. And what a program leaves in the copy is never trusted: no link in it is followed.
   <sub>[`Attacks`, `Tricks`](tests/test_running.py)</sub>
@@ -103,12 +108,12 @@ they run on every push.
   unticked box, a stranger's comment, a change made after you looked, a branch that was tampered with, and two approvals at the same
   moment. <sub>[`test_security.py`](tests/test_security.py)</sub>
 
-Every step is put on record before it happens and again afterwards, with who approved it.
+Every step is put on record before it happens and again afterwards, with who approved it, and under which version of your [rules](#rules).
 
 ## Try it in two minutes
 
 ```
-pipx install git+https://github.com/dennisgbay22-rgb/rehearse@v0
+pipx install git+https://github.com/dennisgbay22-rgb/rehearse@v1
 rehearse demo
 ```
 
@@ -118,8 +123,8 @@ over $100. It also repairs the program that writes the invoices, and tests it in
 notes before you approve and watch Rehearse stop. Apply, and watch the placeholders turn into the real ticket link
 and refund number. Nothing leaves your computer.
 
-To update later, run `pipx upgrade rehearse`. `@v0` is the tested release: the same version GitHub Action users
-get. Rehearse looks for a newer release at most once a day (one request to GitHub) and says so in one line on the
+To update later, run `pipx upgrade rehearse`. `@v1` is the tested release: the same version GitHub Action users
+get. `@v0`, its name before 1.0, leads to the same one. Rehearse looks for a newer release at most once a day (one request to GitHub) and says so in one line on the
 review page and in the terminal. It never installs anything itself. `REHEARSE_NO_UPDATE_CHECK=1` turns the look
 off; it's off on CI, and with a signed Enterprise licence.
 
@@ -269,8 +274,25 @@ Then leave Rehearse open on the computer, and go.
 - **On Android,** it rings through your browser. **On an iPhone,** add the page to your Home Screen first, and type the code there.
 
 With the [Team plan](#pricing) and up, several phones can be paired with one computer. All of them ring, and **the first answer counts. It isn't a vote:** one yes is
-enough, and the others then see what was decided. If nobody answers, your [escalation](#rules) reminds them all. Where several people have to say yes, use
-[approval policies](#approval-policies) on pull requests. A company can also [run the relay itself](tools/phone_relay).
+enough, and the others then see what was decided. If nobody answers, your [escalation](#rules) reminds them all. Where several people have to say yes, a [rule](#rules)
+can ask for that, or an [approval policy](#approval-policies) on pull requests. A company can also [run the relay itself](tools/phone_relay).
+
+### With your fingerprint or your face
+
+Whoever has the review page open can say yes there. If that has to be **you,** press **Fingerprint or face** on the page, on the computer or on your paired phone, and give your name.
+From then on your device asks for your finger or your face each time, before anything happens. Where neither is set up, it asks for the code that unlocks it, which counts just as much.
+With the [Pro plan](#pricing) and up.
+
+- **It signs exactly what you ticked,** as it stood on the screen. A program that gets hold of the page's address can't say yes for you, and an old yes is good for nothing else.
+- **Your name is on the receipt,** and the signature is kept beside the changes, so that it can be checked later who approved what.
+- **Everybody has their own.** A second one, for a colleague or for your phone, counts only when somebody who has one already allows it. With Team, a [rule](#rules) can ask for two
+  approvals, and then it takes two people.
+- **You lost the device?** Use another one that you have set up, or run `rehearse passkey remove` in a terminal. It asks you at the keyboard, and the review page says for a week that it was
+  done, so that it can't happen behind your back.
+- **Your finger and your face stay in your device.** So does the key, unless your system keeps passkeys in a password manager of your own, such as iCloud Keychain. Rehearse gets a
+  signature and nothing else. These are passkeys, by the open standard WebAuthn (FIDO2), so a security key works too.
+
+On pull requests it's GitHub that knows who you are, with Enterprise it's your own sign-in, and both can ask for a passkey themselves.
 
 ## On GitHub pull requests
 
@@ -320,7 +342,7 @@ jobs:
     if: ${{ github.event.pull_request || (github.event.issue.pull_request && contains(github.event.comment.body, 'rehearse')) || github.event.schedule || github.event.workflow_run }}
     runs-on: ubuntu-latest
     steps:
-      - uses: dennisgbay22-rgb/rehearse@v0
+      - uses: dennisgbay22-rgb/rehearse@v1
         with:
           license-key: ${{ secrets.REHEARSE_LICENSE_KEY }}   # the key of your plan; the free plan has none
 ```
@@ -328,7 +350,7 @@ jobs:
 2. End your agent's workflow with the publish step ([a full example](examples/github/agent.yml)):
 
 ```yaml
-      - uses: dennisgbay22-rgb/rehearse@v0
+      - uses: dennisgbay22-rgb/rehearse@v1
         with:
           mode: publish
 ```
@@ -395,6 +417,7 @@ earlier changes.
 | `sql` | `verbs`, `tables`, `rows` (how many it really changed in the rehearsal), `whole_table`, `text` |
 | `email` | `recipients` and `domains` (to, cc and bcc together), `subject`, `body` |
 | `files` | `path`, `deleted`, `new` |
+| all of them | `agent`, `carries` (what it has in it [of what the agent has read](#what-the-agent-may-read)), `outside` (websites it has read that you haven't named) |
 
 - **The strictest rule wins:** `block`, then `ask`, then `allow`. Nobody can apply what a rule blocks, also not with "apply anyway".
 - **What a rule can't tell counts against the change.** An amount that is missing, sent twice or written as "$50" is never "under 50". When
@@ -439,6 +462,77 @@ page). [`examples/judge.py`](examples/judge.py) asks Claude with your key. It on
 What stands out by arithmetic (an odd amount, a repeat, many just under a limit) is marked without any AI.
 
 **One rules file for the whole company** (Pro and up): `REHEARSE_RULES` names it on every computer, and then only that file can allow anything.
+
+**Which rules applied** stands on the receipt of everything that happens: `[rules k3j9-xq2a-7mnp]`. The same rules always have the same version, so you can find the file in your
+Git history that was in force. `rehearse rules FILE` checks a file before it counts, in CI for example, and says its version.
+
+### OPA and Cedar
+
+Larger companies often keep their rules in one of these two programs. Rehearse asks it about every change, beside the rules above, and the stricter answer wins. With the
+[Team plan](#pricing) and up, in the same file:
+
+```json
+{ "policy": { "opa": "https://opa.acme.com/v1/data/rehearse/decision", "most": "50/day" } }
+```
+
+| | |
+|---|---|
+| OPA on a server | `{"opa": "https://opa.acme.com/v1/data/rehearse/decision"}`, or `http://localhost:8181/…` |
+| OPA, from files | `{"opa": "policy/", "query": "data.rehearse.decision"}`, with the program `opa` on the computer |
+| Cedar | `{"cedar": "policy.cedar", "entities": "entities.json", "schema": "schema.cedarschema"}`, with the program `cedar`. The last two can be left out |
+
+It gets a question for each part of a change: who (`principal`) does what (`action`) to what (`resource`), and everything else that is known (`context`).
+
+```json
+{ "principal": {"type": "Agent", "id": "support"}, "action": "web:POST", "resource": {"type": "Website", "id": "api.stripe.com"},
+  "context": {"path": "/v1/refunds", "args": {"amount": 4000}, "carries": ["sql:customers"], "unknown": [], "reads": false, "…": "…"} }
+```
+
+- **Three answers.** With `deny`, nobody can approve it. With `allow`, it may happen without you, as often as `most` says, and not at all without `most`. Anything else, such as
+  `escalate` or no answer, leaves it to a person, and OPA can say to whom: `{"decision": "escalate", "reason": "More than $500", "approvers": ["finance@acme.com"]}`.
+- **Nothing gets through on a guess.** What can't be known yet is named in `unknown`, and then a person decides. If the program doesn't answer, nothing is approved until it does.
+- **It's asked before the agent reads, too:** from a database (`sql:select`), the web (`web:GET`) and other tools. That is real at once, so there only a clear no stops it, or an answer that names a reason or people to ask.
+- **Try it first.** With `"enforce": false` it only shows what it would have said. `rehearse rules --replay` asks it about your earlier changes, and `rehearse rules --questions` writes
+  the questions down, one on each line, for the tests of your policy.
+- **Its version stands on the receipt as well:** `[rules k3j9-xq2a-7mnp; OPA acme r41]`.
+
+There is a policy for each to start from in [`examples/policy`](examples/policy). On GitHub, only the one that your default branch names counts, and a step
+before Rehearse's has to install `opa` or `cedar` if your policy is in files.
+
+### What the agent may read
+
+Reading happens at once. That is how an agent learns how things are, and it is also the one way in which something could get out without your yes: an address can carry a key that the
+agent has found in a file a moment ago. So Rehearse watches what leaves.
+
+**A key leaves only with your yes.** This is for everybody, on the free plan too. Rehearse knows the keys in your project's own files and in your computer's environment, and those that the
+agent comes across in a table, a file or an answer. Each may go where it belongs: a Stripe key to Stripe, and a key that came from a website back to that website. On its way to anywhere
+else, it's held back like a change, also in a request that only reads. What waits for you says so: *"Look closely: it would send a Stripe key (sk_liv…) that stands in .env to
+evil.example."* It isn't ticked until you tick it yourself. You say yes once, and in that rehearsal the key may go there again. On GitHub, a change with a key in it never gets into the
+pull request, where others could read it: the agent hears how to write `${secret:NAME}` in its place.
+
+The company that runs your AI sees what the AI reads, as always. A key that it must never see, you keep out of its reach: name its file under `never` below, and give the key to Rehearse
+[as a secret](#safe-by-default).
+
+**You see where something comes from.** Under each request and email stands what it has in it from your tables and files: *"Has something from: the table customers."* Rules can ask about
+that, and then they count for what only reads, too:
+
+```json
+{ "rules": [
+    { "name": "Customers stay here", "on": ["web", "email"], "do": "block", "when": "contains(carries, 'sql:customers')" } ] }
+```
+
+**Limits,** with the [Pro plan](#pricing) and up. They stand in the same file as your rules:
+
+```json
+{ "reading": { "files": {"never": [".env*", "secrets/"]},          "sql":   {"never": ["salaries", "customers.card"]},
+               "web":   {"only": ["api.github.com", "*.acme.com"]}, "tools": {"never": ["crm.export"]} } }
+```
+
+- **`never` is refused,** whichever way the agent asks: a table also through a view, and a file also to programs and tests, whose copy of the project comes without it.
+- **`only` names what may be read.** Another website or tool waits for your yes, like a change. Another file or table is refused, and the agent hears how you can lend it.
+- **For a while,** with Team: `rehearse grant web --read docs.stripe.com --for 1h`.
+
+What this can't do stands in the [limits of this version](#limits-of-this-version).
 
 ### A check before merging, and applying on merge
 
@@ -489,6 +583,8 @@ send_email(to="log@example.com", ..., when="else #2, #3")                       
 **What if?** On the review page, type a pretend result ("the refund is 50") and see at once which changes would happen,
 which would be skipped, why, and exactly what would be sent. Nothing is. The agent can check its own branches the same
 way, with `rehearse_status(assume={"1": {"amount": 50}})`.
+
+When an agent notices a mistake of its own, such as an email to a wrong address, it takes that step back with `rehearse_take_back`. The page shows you what it took back, and why.
 
 When an agent truly needs a real value to carry on, it calls `rehearse_apply_now` with its reason. You see the
 request at the top of the review page, apply that change early (or decline), and the agent continues with the real
@@ -543,6 +639,7 @@ insist, and you see the warning.
   HTTPS, and it never follows a redirect to another site. The agent never sees it, it's masked in answers, and it's
   never written to disk or committed. Where it may go isn't saved either, so if you open `rehearse review` after the
   agent's app is closed, give it the same `--secret`.
+- **Other keys stay where they are.** One that the agent comes across in a file, a table or an answer [leaves only with your yes](#what-the-agent-may-read).
 - **You approve what you saw.** If the agent changes something after you last looked, nothing is applied and you're
   shown how it is now. Text from the agent is shown exactly as it is, with hidden characters written out.
 - **Typed tools take placeholders.** Other servers' tools accept a placeholder wherever their schema would refuse one
@@ -575,7 +672,7 @@ rehearse serve --workspace . --database "postgres://agent@db.example.com/shop?ss
 ```
 
 Put the password in `PGPASSWORD`, where Rehearse finds it; it's never stored. Give the agent a database user of its own, with
-only the rights that the task needs. If the connection breaks at the very moment Postgres commits, Rehearse asks the database
+only the rights that the task needs. That is also the firmest limit on [what it may read](#what-the-agent-may-read). If the connection breaks at the very moment Postgres commits, Rehearse asks the database
 whether that happened, so nothing is done twice.
 
 On GitHub, two steps need the database. The approval workflow connects to the one that you name there and to no other, whatever the
@@ -587,7 +684,7 @@ branch says:
           PGPASSWORD: ${{ secrets.AGENT_DB_PASSWORD }}
           REHEARSE_LICENSE_KEY: ${{ secrets.REHEARSE_LICENSE_KEY }}     # Postgres comes with your plan
 
-      - uses: dennisgbay22-rgb/rehearse@v0            # in the approval workflow
+      - uses: dennisgbay22-rgb/rehearse@v1            # in the approval workflow
         with:
           license-key: ${{ secrets.REHEARSE_LICENSE_KEY }}
           database: ${{ secrets.DATABASE_URL }}       # the same URL, this time with its password
@@ -619,7 +716,7 @@ On GitHub, set them in the `env` of both Rehearse steps. The one that publishes 
 workflow says when something was stopped or failed. The publish step needs your key for this too:
 
 ```yaml
-      - uses: dennisgbay22-rgb/rehearse@v0
+      - uses: dennisgbay22-rgb/rehearse@v1
         with:
           mode: publish
           license-key: ${{ secrets.REHEARSE_LICENSE_KEY }}
@@ -695,6 +792,9 @@ more with `--max-file`. Moving a file deletes the old one only once the new one 
 | `rehearse status` | List the changes waiting for review |
 | `rehearse budget` | Show or set the budget every agent on the computer shares, such as `email=20/day` |
 | `rehearse phone` | Pair your phone, so that you can approve from there; `rehearse phone remove` shuts it out |
+| `rehearse passkey` | List who approves with a [fingerprint or a face](#with-your-fingerprint-or-your-face); `rehearse passkey remove` ends that when a device is lost |
+| `rehearse rules` | Check your [rules](#rules) and say their version; `--replay` shows what they would have said about earlier changes |
+| `rehearse grant` | Let agents do or read something [for a while](#rules) |
 | `rehearse key` | Save your licence key on this computer, and show what your plan has |
 | `rehearse demo` | Try it with a made-up task |
 | `rehearse github init` | Add the approval workflow to a repository |
@@ -736,21 +836,25 @@ the 14 days end unless you cancel first. Without a trial, the first month is cha
 
 | | Free | Pro | Team | Production Control |
 |---|---|---|---|---|
-| Price | $0 | **$69** a month | **$399** a month | From **$2,000** a month |
+| Price | $0 | **$69** a month | **$499** a month | From **$2,000** a month |
 | Who | Personal and noncommercial use | Up to 5 people | Up to 25 people | Your whole company, inside your own network |
 | Local tool and review page | ✅ | ✅ commercial use | ✅ commercial use | ✅ commercial use |
 | Files of any kind, conditions, "what if", checks against an API's own description | ✅ | ✅ | ✅ | ✅ |
+| A key that your agent has read leaves only with your yes | ✅ | ✅ | ✅ | ✅ |
 | GitHub on public repositories: the list on the pull request, and a check you can require | ✅ | ✅ | ✅ | ✅ |
 | The same on private repositories, and apply on merge | | ✅ | ✅ | ✅ |
 | Postgres: the agent's SQL is rehearsed, then applied in one checked transaction | | ✅ | ✅ | ✅ |
 | Budgets across agents, such as 20 emails a day | | ✅ | ✅ | ✅ |
 | Rules about amounts, recipients, tables and rows, your own checks, and one rules file for the whole company | | ✅ | ✅ | ✅ |
+| Limits on what your agent may read: files, tables, websites and tools | | ✅ | ✅ | ✅ |
+| Approve with your fingerprint or your face, and every yes is signed | | ✅ | ✅ | ✅ |
 | Programs and tests in a rehearsal | 5 runs a day | ✅ no limit | ✅ no limit | ✅ no limit |
 | Nothing happens unless the tests pass, and internet for the websites you name | | ✅ | ✅ | ✅ |
 | Nothing goes around your approval: your AI app works with all its tools behind a wall | | ✅ | ✅ | ✅ |
 | Approve from your phone, which rings when something waits | | ✅ | ✅ | ✅ |
 | More than one phone for a computer: the first answer counts | | | ✅ | ✅ |
 | Approval policies, with GitHub teams and code owners | | | ✅ | ✅ |
+| Your company's own policies in OPA or Cedar | | | ✅ | ✅ |
 | Undo: take back what has happened | | | ✅ | ✅ |
 | Time to change your mind: what can't be taken back waits 10 minutes after your yes, or as long as you set, and can still be stopped | | | ✅ | ✅ |
 | Alerts in Slack, Microsoft Teams or any webhook | | | ✅ | ✅ |
@@ -804,8 +908,13 @@ along there, so never post keys or customers' data.
 - **Idempotency depends on the service.** A service that ignores `Idempotency-Key` can still do a change twice if you
   retry one marked "may or may not have happened". Check before you retry.
 - **Only what goes through Rehearse is staged and re-checked.** Changes made around it are shown, not prevented, unless the app was started with `rehearse run`.
-- **Reads are real.** An agent can put what it has read into the address of a page it asks for. For work with private
-  data, use `--no-http`, or a network that only reaches the hosts you choose.
+- **Rehearse finds words again, not what they mean.** In what leaves, it finds keys, numbers, names and passages that the agent has read, in the usual disguises too. It doesn't find what
+  the agent says in words of its own, or in a code that it makes up. Where you have to be certain, name the only websites that it may reach (`reading.web.only`), or use `--no-http`.
+- **A website that you name for programs** gets what a program sends there, at once. That can be a key that stands in the project. So name only sites that you trust, or keep the key's
+  file out of the copy (`reading.files.never`).
+- **Limits on files hold for what goes through Rehearse,** and with `rehearse run` for everything that the app does. In the Claude Code plugin, Claude's own search still looks into every
+  file of the project.
+- **A passkey shows that it was you, and not that you have read it all.** And whoever can change files as you on your computer, outside Rehearse, can also change Rehearse.
 
 ## Tests
 
@@ -815,7 +924,7 @@ with Apple silicon or one with an Intel chip, whichever GitHub has free.
 
 Also on every push: the review page in Chrome's, Firefox's and Safari's engines, real encrypted web services, every test inside folders
 named like "Dennis Brown ü 名前 (José)", and a fresh install with the command above, used the way an agent app uses it, demo included. And
-Postgres 14 to 18, directly and through a connection pooler.
+Postgres 14 to 18, directly and through a connection pooler, and the real OPA and Cedar.
 
 ```
 cd tests && python -m unittest -v

@@ -16,8 +16,10 @@ just before the change is sent. Or it isn't there, or can be read in two ways: t
 from __future__ import annotations
 
 import ast
+import base64
 import calendar
 import email.utils
+import hashlib
 import json
 import math
 import os
@@ -26,7 +28,7 @@ import re
 import time
 import urllib.parse
 
-from . import budgets, hooks as checks
+from . import budgets, engines, hooks as checks, reading
 from .conditions import ALLOWED, FUNCTIONS
 from .core import TOKEN_RE, bad_address, refs_in, sql_parts
 
@@ -34,6 +36,7 @@ OF_UNIT = {"file": "files", "db": "sql", "web": "web", "email": "email", "tool":
 LONGEST_GRANT = 30 * 24 * 3600
 FIELDS = {"name", "on", "when", "do", "approvals", "approvers", "escalate", "most", "total", "agent", "why"}
 GRANT = {"name", "on", "when", "most", "total", "agent", "why", "from", "until", "by"}
+READING_GRANT = {"name", "on", "read", "agent", "why", "from", "until", "by"}
 
 
 class RuleError(ValueError):
@@ -61,7 +64,7 @@ def _open(v):
 NAMES = {"files": ("path", "deleted", "new"), "sql": ("verbs", "tables", "rows", "whole_table", "text"),
          "web": ("method", "url", "host", "path", "args", "fields", "headers"),
          "email": ("recipients", "domains", "subject", "body"), "tools": ("server", "tool", "args", "fields")}
-EVERYWHERE = ("kind", "agent")
+EVERYWHERE = ("kind", "agent", "carries", "outside")
 CONSTANTS = {"true": True, "false": False, "null": None, "True": True, "False": False, "None": None}
 CALLS = dict({k: v[0] for k, v in FUNCTIONS.items()}, within=2)
 NUMBER = re.compile(r"-?[0-9]{1,30}(\.[0-9]{1,30})?\Z")
@@ -264,10 +267,21 @@ def _value(node, facts):
 
 # what a change would really do
 
-def facts_of(kind, payload, agent=None):
+def _labels(marks, name):
+    """What a change carries, or what was read from outside, as Rehearse noted it (reading.py): "sql:customers", and "sql" for anything
+    from the database."""
+    if not isinstance(marks, dict) or not isinstance(marks.get(name), list):
+        return CANT
+    out = []
+    for x in marks[name]:
+        out += [Fixed(x.partition(":")[0]), CANT if x in ("?", "sql:?") else Fixed(x)]
+    return list(dict.fromkeys(out)) + ([Fixed("keys")] if name == "carries" and marks.get("keys") else [])
+
+
+def facts_of(kind, payload, agent=None, marks=None):
     """The facts a rule can ask about: one set for each part of a change. A database change has a part for each statement
-    that writes. The secrets in it are still ${secret:NAME}."""
-    base = {"kind": OF_UNIT[kind], "agent": agent or CANT}
+    that writes. The secrets in it are still ${secret:NAME}. marks: what it carries of what the agent has read."""
+    base = {"kind": OF_UNIT[kind], "agent": agent or CANT, "carries": _labels(marks, "carries"), "outside": _labels(marks, "outside")}
     if kind == "file":
         moved = [payload[k] for k in ("from", "to") if isinstance(payload.get(k), str)]
         return [dict(base, path=Fixed(p), deleted=payload.get("final_blob") is None, new=payload.get("base") is None)
@@ -361,9 +375,44 @@ BEFORE_NAME = {"only", "if", "not", "exists", "lateral", "or", "table", "into", 
 
 
 def _sql(s, payload):
-    postgres = "://" in str(payload.get("database") or "")
+    words, names, verbs = _statement(s["sql"], "://" in str(payload.get("database") or ""))
+    tables = _tables(words, names)
+    if OPAQUE & set(verbs) or not verbs or not tables:
+        tables = CANT
+    rows = s.get("rowcount")
+    return {"verbs": verbs or CANT, "tables": tables, "rows": rows if type(rows) is int and rows >= 0 else LATER if rows is None else CANT,
+            "whole_table": bool({"update", "delete", "truncate"} & set(verbs)) and "where" not in [w.lower() for w in words],
+            "text": s["sql"]}
+
+
+def tables_in(sql, postgres=False):
+    """Every table that a statement names."""
+    words, names, _ = _statement(sql, postgres)
+    return _tables(words, names)
+
+
+def named_with(sql, postgres=False):
+    """The names that a statement gives to parts of itself: WITH name AS (...)."""
+    words, names, _ = _statement(sql, postgres)
+    out, depth, opened = set(), 0, {}
+    for k, w in enumerate(words):
+        if w == "(":
+            opened[depth], depth = k, depth + 1
+        elif w == ")":
+            depth -= 1
+        elif w.lower() == "as" and k:
+            after = [x.lower() for x in words[k + 1:k + 4]]
+            if "(" in after and set(after[:after.index("(")]) <= {"not", "materialized"}:
+                at = k - 1 if words[k - 1] != ")" else opened.get(depth, 0) - 1
+                if at >= 0:
+                    out.add(names[int(words[at][1:-1])] if words[at][0] == "\x01" else words[at].lower())
+    return out
+
+
+def _statement(sql, postgres):
+    """(its words, the names in quotes that stand between them as numbers, its verbs)"""
     names, text = [], ""
-    for what, part in sql_parts(s["sql"], postgres):
+    for what, part in sql_parts(sql, postgres):
         if what == "code":
             text += TOKEN_RE.sub("0", part)  # a placeholder stands for one value there, and never for a table
         elif what == "name" or what == "closed" and not postgres:
@@ -375,13 +424,7 @@ def _sql(s, payload):
     verbs = list(dict.fromkeys(v.lower() for v in VERBS.findall(text)))
     if {"update", "alter"} & set(verbs):  # UPDATE ... SET isn't a SET of its own
         verbs = [v for v in verbs if v != "set"]
-    tables = _tables(words, names)
-    if OPAQUE & set(verbs) or not verbs or not tables:
-        tables = CANT
-    rows = s.get("rowcount")
-    return {"verbs": verbs or CANT, "tables": tables, "rows": rows if type(rows) is int and rows >= 0 else LATER if rows is None else CANT,
-            "whole_table": bool({"update", "delete", "truncate"} & set(verbs)) and "where" not in [w.lower() for w in words],
-            "text": s["sql"]}
+    return words, names, verbs
 
 
 def _tables(words, names):
@@ -470,6 +513,8 @@ def steps(value):
 
 
 class Rule:
+    engine = False  # whether this is what OPA or Cedar has said
+
     def __init__(self, found, grant=False):
         if not isinstance(found, dict):
             raise RuleError("it isn't an object")
@@ -506,9 +551,7 @@ class Rule:
         elif {"most", "total"} & set(found):
             raise RuleError("`most` and `total` belong to a rule that allows")
         if grant:
-            self.until, self.start = moment(found.get("until")), moment(found["from"]) if "from" in found else 0
-            if self.start and not 0 < self.until - self.start <= LONGEST_GRANT:
-                raise RuleError("a grant ends after it starts, and lasts 30 days at most")
+            self.start, self.until = span(found)
 
     def _limits(self, found):
         if "most" not in found:
@@ -576,6 +619,28 @@ class Rule:
         return out
 
 
+def span(found):
+    """(when a grant starts, when it ends)"""
+    until, start = moment(found.get("until")), moment(found["from"]) if "from" in found else 0
+    if start and not 0 < until - start <= LONGEST_GRANT:
+        raise RuleError("a grant ends after it starts, and lasts 30 days at most")
+    return start, until
+
+
+def _grant(found):
+    """A grant: a rule that allows, or, with `read`, something that may be read for a while."""
+    if not isinstance(found, dict) or "read" not in found:
+        return Rule(found, True)
+    found = {k: v for k, v in found.items() if k[:1] not in ("$", "_", "/")}
+    wrong = sorted(set(found) - READING_GRANT)
+    if wrong:
+        raise RuleError("`%s` isn't a setting for a grant to read" % wrong[0][:40])
+    found["name"] = " ".join(str(found.get("name") or "").split())
+    if not found["name"] or len(found["name"]) > 80 or not found.get("on"):
+        raise RuleError("it needs a `name` of at most 80 characters, and `on`")
+    return reading.Grant(found, *span(found))
+
+
 def read(found, grants=False):
     """[Rule], or RuleError naming the one that can't be used."""
     what = "grant" if grants else "rule"
@@ -584,11 +649,11 @@ def read(found, grants=False):
     out = []
     for k, one in enumerate(found, 1):
         try:
-            rule = Rule(one, grants)
+            rule = _grant(one) if grants else Rule(one)
             if any(r.name == rule.name for r in out):
                 raise RuleError("another has the same name, and limits are counted by name")
             out.append(rule)
-        except RuleError as e:
+        except ValueError as e:
             name = one.get("name") if isinstance(one, dict) else None
             raise RuleError("%s %s: %s" % (what, '"%s"' % name if name else k, e))
     return out
@@ -606,6 +671,8 @@ class Verdict:
         self.later = []    # rules that may still forbid it, once its real values are known
         self.asks = []     # rules that ask for someone
         self.allowed = []  # rules and grants that let it happen without a person, within their limits
+        self.problem = None  # why a policy (engines.py) can't be asked: then nothing happens
+        self.notes = []    # what one would have said that is only tried out
 
     def why(self):
         r = self.blocked
@@ -613,7 +680,32 @@ class Verdict:
                                                                ". It can't tell whether this is what it is about, so it counts as if it is")
 
 
-def judge(rules, parts, now=None):
+def _hear(out, policy, answers):
+    """Take in what OPA or Cedar says about a change, as if a rule of that name had said it. Returns whether it would let all of it happen."""
+    if isinstance(answers, engines.PolicyError):
+        out.problem = "%s can't be asked, so nothing can happen until it answers: %s" % (policy.name, str(answers).rstrip("."))
+        return False
+    for do, why, approvers, approvals in dict.fromkeys((a.do, a.why, tuple(a.approvers), a.approvals) for a in answers):
+        if do == "block" and not (out.blocked and out.sure):
+            out.blocked, out.sure = Rule({"name": policy.name, "on": "everything", "do": "block", "why": why}), True
+        elif do == "ask" and (why or approvers or approvals > 1):
+            out.asks.append(Rule(dict({"name": policy.name, "on": "everything", "do": "ask", "why": why, "approvals": approvals}, **({"approvers": list(approvers)} if approvers else {}))))
+    return all(a.do == "allow" for a in answers)
+
+
+def _would(policy, answers, known):
+    """What a policy would have said that is only tried out."""
+    trial = Verdict()
+    agreed = _hear(trial, policy, answers)
+    if trial.problem:
+        return "can't be asked: %s" % str(answers).rstrip(".")
+    if trial.blocked:
+        return "would forbid this" + (": " + trial.blocked.why.rstrip(".") if trial.blocked.why else "")
+    return "would allow this" if agreed and known else "would leave this to a person"
+
+
+def judge(rules, parts, now=None, heard=()):
+    """heard: [(a policy, its answers about these parts or why it gave none, whether everything was known that it asks for)]"""
     now, out, allows = now or time.time(), Verdict(), []
     for rule in rules:
         if not rule.live(now):
@@ -631,8 +723,16 @@ def judge(rules, parts, now=None):
                 out.blocked, out.sure = rule, sure
         elif any(a is LATER for a in answers):
             out.later.append(rule)
+    for policy, answers, known in heard:
+        if not policy.enforce:
+            out.notes.append("%s is only being tried out. It %s" % (policy.name, _would(policy, answers, known)))
+        elif not _hear(out, policy, answers) or not known:
+            allows = []
+        elif policy.limits:
+            allows.append(Rule(dict({"name": policy.name, "on": "everything", "do": "allow"}, **policy.limits)))
+            allows[-1].engine = True
     own = any(f["kind"] == "files" and OWN.search(f["path"]) for f in parts)
-    if not (out.blocked or out.later or out.asks or own):
+    if not (out.blocked or out.later or out.asks or out.problem or own):
         out.allowed = allows
     return out
 
@@ -661,21 +761,46 @@ def reached(escalate, since, now=None):
 # where they are kept
 
 RULES, GRANTS = "rules.json", "grants.json"
-SETTINGS = ("rules", "escalate", "hooks", "judge", "calls", "tests", "wait")
+SETTINGS = ("rules", "escalate", "hooks", "judge", "calls", "tests", "wait", "reading", "policy")
 
 
 class Governance:
     """Everything that decides here: this computer's rules, or a pull request's policy."""
 
-    def __init__(self, rules=(), grants=(), escalate=(), hooks=None, judge=None, calls=None, tests=(), wait=0):
-        self.rules, self.grants, self.escalate = list(rules), list(grants), list(escalate)
+    def __init__(self, rules=(), grants=(), escalate=(), hooks=None, judge=None, calls=None, tests=(), wait=0, reading=(), policies=(), version=None):
+        self.rules, self.grants, self.escalate = list(rules), [g for g in grants if isinstance(g, Rule)], list(escalate)
         self.hooks, self.judge, self.calls, self.tests, self.wait = hooks or {}, judge, calls, list(tests), wait
+        self.reading, self.to_read = list(reading), [g for g in grants if not isinstance(g, Rule)]  # limits on reading, and what may be read for a while
+        self.policies = list(policies)  # what OPA and Cedar are asked (engines.py)
+        self.version = version  # which settings these are: it is on the receipt of everything that was approved under them
 
     def all(self):
         return self.rules + self.grants
 
+    def decides(self):
+        """Whether anything here has a say in single changes."""
+        return bool(self.rules or self.grants or self.policies)
+
     def __bool__(self):
-        return bool(self.rules or self.grants or self.escalate or self.hooks or self.judge or self.calls or self.tests or self.wait)
+        return bool(self.rules or self.grants or self.escalate or self.hooks or self.judge or self.calls or self.tests or self.wait or self.reading or self.to_read or self.policies)
+
+
+def _bare(found):
+    if isinstance(found, dict):
+        return {k: _bare(v) for k, v in found.items() if str(k)[:1] not in ("$", "_", "/")}
+    return [_bare(v) for v in found] if isinstance(found, list) else found
+
+
+def version_of(*found):
+    """A short name for these settings, such as k3j9-xq2a-7mnp. The same settings always have the same one, whatever the order they are
+    written in, and other settings have another: so a receipt leads to the file, in Git for example, that was in force. It doesn't look
+    like the number of a commit, which GitHub would make a link of."""
+    found = [_bare(x) for x in found if x]
+    if not found:
+        return None
+    text = json.dumps(found, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    name = base64.b32encode(hashlib.sha256(text).digest()).decode("ascii").lower()
+    return "-".join(name[i:i + 4] for i in (0, 4, 8))
 
 
 def _load(path):
@@ -688,8 +813,8 @@ def _load(path):
         raise RuleError("%s can't be read (%s)" % (path, e))
 
 
-def settings(found, where):
-    """What such a file says, checked: a setting that is misspelt must never pass for none."""
+def settings(found, where, base=None):
+    """What such a file says, checked: a setting that is misspelt must never pass for none. base: the folder that files in it are named from."""
     if not isinstance(found, dict):
         raise RuleError("%s must hold an object with `rules`" % where)
     found = {k: v for k, v in found.items() if k[:1] not in ("$", "_", "/")}
@@ -703,13 +828,19 @@ def settings(found, where):
             raise RuleError("`calls` is such as \"60/minute\"")
         try:
             hooks, judge_ = checks.checked(found.get("hooks", {})), checks.one(found["judge"], "judge") if "judge" in found else None
+            limits = [reading.read(found["reading"])] if "reading" in found else []
+            policies = [engines.policy(found["policy"], base)] if "policy" in found else []
+            for p in policies:
+                if p.limits:
+                    Rule(dict({"name": p.name, "on": "everything", "do": "allow"}, **p.limits))
         except ValueError as e:
             raise RuleError(str(e))
         tests = found.get("tests", [])
         if not isinstance(tests, list) or not all(isinstance(t, str) and t.strip() for t in tests):
             raise RuleError("`tests` is a list of commands, such as [\"npm test\"]")
         return {"rules": read(found.get("rules", [])), "escalate": steps(found.get("escalate", [])), "hooks": hooks,
-                "judge": judge_, "calls": calls, "tests": tests, "wait": waiting(found["wait"], "`wait`") if "wait" in found else 0}
+                "judge": judge_, "calls": calls, "tests": tests, "wait": waiting(found["wait"], "`wait`") if "wait" in found else 0, "reading": limits,
+                "policies": policies}
     except RuleError as e:
         raise RuleError("%s: %s" % (where, e))
 
@@ -719,19 +850,22 @@ def for_computer(home, environ=None):
     may allow anything, and the computer's own rules can only be stricter."""
     whole = ((os.environ if environ is None else environ).get("REHEARSE_RULES") or "").strip()
     path = os.path.join(home, RULES)
-    own = _load(path)
-    own = settings(own, path) if own is not None else {}
+    written = _load(path)
+    own = settings(written, path, os.path.abspath(home)) if written is not None else {}
     if not whole:
-        return Governance(grants=read(_load(os.path.join(home, GRANTS)) or [], True), **own)
+        return Governance(grants=read(_load(os.path.join(home, GRANTS)) or [], True), version=version_of(written), **own)
     given = _load(whole)
     if not isinstance(given, dict):
         raise RuleError("REHEARSE_RULES names %s, which isn't there, or holds no object" % whole)
+    version = version_of(given, written)
     try:
         grants = read(given.pop("grants", []), True)
     except RuleError as e:
         raise RuleError("%s: %s" % (whole, e))
-    theirs = settings(given, whole)
+    theirs = settings(given, whole, os.path.dirname(os.path.abspath(whole)))
     theirs["rules"] += [r for r in own.get("rules", []) if r.do != "allow"]
     theirs["tests"] += [t for t in own.get("tests", []) if t not in theirs["tests"]]
     theirs["wait"] = max(theirs["wait"], own.get("wait", 0))
-    return Governance(grants=grants, **theirs)
+    theirs["reading"] += own.get("reading", [])
+    theirs["policies"] += [p.only_stricter() for p in own.get("policies", [])]
+    return Governance(grants=grants, version=version, **theirs)

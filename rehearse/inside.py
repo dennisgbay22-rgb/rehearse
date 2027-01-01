@@ -43,7 +43,8 @@ whatever lies outside the folder (databases, web requests, email, other services
 staged: you see them as done, but they happen only after the user's approval. When a staged action's result does not exist yet, you get a \
 placeholder such as rh-k3j9xq2a. Use it exactly as given wherever you need that result, in a file too (rh-k3j9xq2a for its main ID, \
 rh-k3j9xq2a.FIELD for a field such as .url); it is replaced with the real value before anything that uses it happens. To branch on a result \
-you can't see yet, give an action a condition, such as when="rh-k3j9xq2a.total > 100". %sSecrets: write ${secret:NAME} where a key belongs in a web request; Rehearse fills it in only for the hosts it belongs \
+you can't see yet, give an action a condition, such as when="rh-k3j9xq2a.total > 100". If you staged something by mistake, take it back with \
+rehearse_take_back. %sSecrets: write ${secret:NAME} where a key belongs in a web request; Rehearse fills it in only for the hosts it belongs \
 to, and you never see it. When you finish, tell the user that the changes wait on Rehearse's review page."""
 APPLY_NOW = "If you truly need a real result before you can go on, call rehearse_apply_now. "  # not in forks, where nobody can be asked
 
@@ -501,7 +502,7 @@ class Inside:
         s, copy = self.s, self.copy
         throw_away(copy.folder)
         with s.lock:
-            staged, database = s._as_staged(), s._database_there()
+            staged, database, copy.forbids = s._as_staged(), s._database_there(), s.forbids()
         copy.update(staged, database and database[0])
         if database:
             copy.put_database(*database)
@@ -513,6 +514,9 @@ class Inside:
             s.state["inside"] = {"title": self.app.title, "wall": self.w.name, "forks": self.w.forks, "began": time.time(), "others": []}
             s.save()
         self.live = Live(s, copy, self.app.title, database and database[0])
+        if copy.forbidden:
+            self.live.tell.append("Not in this copy, because the user doesn't let you read %s: %s." % ("it" if len(copy.forbidden) == 1 else "them", ", ".join(
+                n if _speakable(n) else ascii(n) for n in sorted(copy.forbidden)[:10])))
 
     def run(self, attend=terminal.attend):
         """Run the app until it ends. Returns how."""

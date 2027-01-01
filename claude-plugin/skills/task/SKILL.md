@@ -18,6 +18,7 @@ allowed-tools:
   - mcp__plugin_rehearse_rehearse__send_email
   - mcp__plugin_rehearse_rehearse__run_program
   - mcp__plugin_rehearse_rehearse__rehearse_status
+  - mcp__plugin_rehearse_rehearse__rehearse_take_back
   - mcp__plugin_rehearse_rehearse__rehearse_apply_now
   - mcp__plugin_rehearse_rehearse__rehearse_review
 disallowed-tools: Bash, PowerShell, Write, Edit, NotebookEdit, Agent

@@ -27,6 +27,8 @@ window.REHEARSE_DEMO = (() => {
     try { j = JSON.parse(e.data.text); } catch (x) { /* it stays an error */ }
     e.data.status === 200 ? q.yes(j) : q.no(new Error(j.error || "HTTP " + e.data.status));
   });
+  // it also asks for the finger: a page in a frame like this one may not
+  window.REHEARSE_DEVICE = (what, o) => new Promise((yes, no) => { asked[++n] = {yes, no}; parent.postMessage({id: n, device: what, about: o}, "*"); });
   return (path, body) => new Promise((yes, no) => { asked[++n] = {yes, no}; parent.postMessage({id: n, path, body}, "*"); });
 })();
 """

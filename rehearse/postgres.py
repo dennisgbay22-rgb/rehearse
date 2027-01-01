@@ -13,7 +13,7 @@ import json
 import re
 import time
 
-from . import pg
+from . import pg, reading, rules
 from .core import (PENDING, ROWS_KEEP, NoAnswer, ToolError, Unresolved, as_text, comment_end, fill_sql, lookup, new_token,
                    read_rows, refs_in, rows_hash, split_ref, sql_parts)
 
@@ -99,11 +99,28 @@ def refused(sql):
     return None
 
 
+# what a relation is made from: a view from its tables, a part of a table from the whole; and the other way round
+_SOURCES = """WITH RECURSIVE t(oid) AS (
+  SELECT c.oid FROM json_array_elements($1::json) x JOIN pg_catalog.pg_class c ON c.relname = x->>1 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = coalesce(x->>0, n.nspname)
+  UNION SELECT p.oid FROM t CROSS JOIN LATERAL (
+    SELECT %s FROM pg_catalog.pg_inherits i WHERE %s = t.oid
+    UNION SELECT d.refobjid FROM pg_catalog.pg_rewrite w JOIN pg_catalog.pg_depend d ON d.classid = 'pg_catalog.pg_rewrite'::regclass AND d.objid = w.oid
+      AND d.refclassid = 'pg_catalog.pg_class'::regclass WHERE w.ev_class = t.oid AND d.refobjid <> t.oid) p(oid))
+SELECT DISTINCT n.nspname::text, c.relname::text FROM t JOIN pg_catalog.pg_class c ON c.oid = t.oid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace"""
+ABOVE, BELOW = _SOURCES % ("i.inhparent", "i.inhrelid"), _SOURCES % ("i.inhrelid", "i.inhparent")
+CATALOGS = ("pg_catalog", "information_schema")
+HANDS_ON = ("Append", "Merge Append", "Recursive Union", "ModifyTable")  # steps of a plan that don't say themselves which columns they take
+ASKS_ITSELF = re.compile(r"(query|table|schema|database|cursor)_to_xml\w*|ts_stat|pg_read_\w+|lo_\w+|pg_ls_\w+")  # functions of Postgres' own that read what their text says
+MAKES_CODE = re.compile(r"\s*(do|call|(create|alter)\s+(or\s+replace\s+)?(trusted\s+|procedural\s+|constraint\s+|event\s+)*"
+                        r"(function|procedure|trigger|rule|language|extension|aggregate|operator|cast|policy|transform))\b", re.I)
+
+
 class PostgresBackend:
     postgres = True  # how its statements are written
 
     def __init__(self, session, url):
-        self.s, self.url = session, url  # None in a workflow that doesn't name this database
+        self.s, self.url, self.tables = session, url, []  # None in a workflow that doesn't name this database; what the last statement read
         self.shown = session.database
         try:
             pg.parse_url(url or self.shown)
@@ -163,7 +180,8 @@ class PostgresBackend:
                         "rows_hash": digest, "nrows": n, "volatile": volatile}
                 st["pending"].append(stmt)
                 s._record_read({"source": "sql", "sql": sql, "params": params, "rows_hash": digest, "nrows": n,
-                                "rows": rows[:50], "volatile": volatile})
+                                "rows": rows[:50], "volatile": volatile, "tables": self.tables})
+                s._saw_rows(self.tables, cols, rows)
                 s.save()
                 return s._rows_json(cols, rows, n)
             if kind == "read":
@@ -173,6 +191,7 @@ class PostgresBackend:
                 stmt = {"kind": "read", "sql": sql, "params": params, "rows": rows if n <= ROWS_KEEP else None,
                         "rows_hash": rows_hash(rows), "nrows": n, "volatile": volatile}
                 unit["payload"]["statements"].append(stmt)
+                s._saw_rows(self.tables, cols, rows)
                 s.save()
                 return s._rows_json(cols, rows[:ROWS_KEEP], n)
             s._charge("sql")
@@ -180,7 +199,9 @@ class PostgresBackend:
             res = None if deferred else self._rehearse(conn, staged, sql, params)[0]
         finally:
             conn.close()
-        s._may_stage_sql(sql, None if deferred else res.rowcount)
+        if deferred:
+            self._may_name(sql)
+        s._may_stage_sql(sql, None if deferred else res.rowcount, params)
         unit = s._db_unit()
         stmt = {"kind": "write", "sql": sql, "params": params, "rowcount": None if deferred else res.rowcount,
                 "lastrowid": None, "volatile": volatile}
@@ -217,6 +238,91 @@ class PostgresBackend:
                 out.add(ref)
         return out
 
+    def _reads(self, conn, sql, params):
+        """Stop here if the person doesn't let the agent read what this statement reads. Returns the tables and views that it reads, by the
+        database's own plan for it, which goes through every view."""
+        s, limits = self.s, self.s.limits()
+        named = rules.tables_in(sql, True)
+        if not limits.about("sql") and not s.looks_deeper():
+            return named
+        conn.simple("SAVEPOINT rehearse_look")
+        try:
+            plan = conn.query("EXPLAIN (VERBOSE, FORMAT JSON) " + sql, params).rows[0][0]
+        except pg.PgError:  # there is no plan for SHOW or CREATE TABLE, and none for what is wrong
+            plan = None
+        conn.simple("ROLLBACK TO rehearse_look")
+        found, texts, alias = [], [], {}
+        todo = [(json.loads(plan) if isinstance(plan, str) else plan, None)]
+        while todo:
+            x, above = todo.pop()
+            if isinstance(x, dict):
+                if x.get("Relation Name"):
+                    found.append((x.get("Schema"), x["Relation Name"]))
+                    alias.setdefault(found[-1], set()).add(x.get("Alias") or x["Relation Name"])
+                # what a step hands on to the next one can be more than is used: what is used of it stands in that one
+                more = x.get("Parent Relationship") in ("Outer", "Inner") and above not in HANDS_ON
+                todo += [(v, x.get("Node Type") or above) for k, v in x.items() if k != "Output" or not more]
+            elif isinstance(x, list):
+                todo += [(v, above) for v in x]
+            elif isinstance(x, str):
+                texts.append(re.sub(r"'(?:[^']|'')*'", "''", x))
+        found = list(dict.fromkeys(found))
+        sources = [tuple(r) for r in conn.query(ABOVE, [found + [(None, n.rpartition(".")[2]) for n in named]]).rows] if found or named else []
+        if limits.about("sql"):
+            no = self._no(limits, conn, sql, plan is not None, found, sources, named, "\n".join(texts), alias)
+            if no:
+                s.refuse_to_read(no)
+        tables = list(dict.fromkeys([t for _, t in sources] + named))
+        s.may_read_from(tables, sql)
+        return tables
+
+    def _may_name(self, sql):
+        """For a statement that can't be tried yet: the tables in its text."""
+        limits = self.s.limits()
+        for n in rules.tables_in(sql, True) if limits.about("sql") else ():
+            no = limits.table([n]) or limits.named_table([n.rpartition(".")[2], n])
+            if no:
+                self.s.refuse_to_read(no)
+
+    def _no(self, limits, conn, sql, planned, found, sources, named, texts, alias):
+        def names(schema, table):
+            return [table.lower(), "%s.%s" % (schema, table.lower())] if schema else [table.lower()]
+        if MAKES_CODE.match(without_comments(sql)):
+            return reading.No("The user doesn't let you read everything in this database, and it can't be told what a program in it reads", True)
+        for schema, table in sources + [(None, n) for n in named]:
+            if reading.HOLDS_ALL.fullmatch(table.lower()):
+                return reading.No("The user doesn't let you read everything in this database, and %s can show it" % table, True)
+            no = limits.table(names(schema, table))
+            if no:
+                return no
+            for column in limits.columns_of(names(schema, table)) if found else ():
+                here = re.compile(r'(?:"?([^\s".()]+)"?\.)?(?:"?\b%s\b"?|\*)' % re.escape(column).replace(r"\*", r"\w*"), re.I)
+                by = alias.get((schema, table))  # with more than one table in a plan, each column stands there with the name of its own
+                if any(by is None or (m.group(1) or next(iter(by))) in by for m in here.finditer(texts) if m.group(1) or m.group(0) != "*"):
+                    return reading.No("The user doesn't let you read %s.%s" % (table, column), True)
+        called = sorted(set(re.findall(r"([A-Za-z_][\w$]*)\"?\s*\(", texts if planned else without_comments(sql))))
+        own = [n for n in called if ASKS_ITSELF.fullmatch(n.lower())] or [r[0] for r in conn.query(
+            "SELECT p.proname::text FROM json_array_elements_text($1::json) x JOIN pg_catalog.pg_proc p ON p.proname = x JOIN pg_catalog.pg_language l ON l.oid = p.prolang "
+            "WHERE l.lanname NOT IN ('internal', 'c') AND p.pronamespace <> 'pg_catalog'::regnamespace LIMIT 1", [called]).rows if called]
+        if own:
+            return reading.No("The user doesn't let you read everything in this database, and it can't be told what %s() reads" % own[0], True)
+        if not limits.has_only("sql"):
+            return None
+        planned = {t.lower() for _, t in found}
+        given = [n for n in named if n not in rules.named_with(sql, True) or n.rpartition(".")[2] in planned]
+        for n in given:
+            if "." not in n and (any(x.endswith("." + n) for x in given) or {s for s, t in found if t.lower() == n} and {s for s, t in found if t.lower() == n} <= set(CATALOGS)):
+                continue  # it stands there with its schema too, or it is one of Postgres' own
+            no = None if n.split(".")[0] in CATALOGS else limits.named_table([n.rpartition(".")[2], n])
+            if no:
+                return no
+        below = {tuple(r) for r in conn.query(BELOW, [[(n.rpartition(".")[0] or None, n.rpartition(".")[2]) for n in given]]).rows} if given else set()
+        for schema, table in found:
+            no = None if schema in CATALOGS or (schema, table) in below else limits.named_table(names(schema, table))
+            if no:
+                return no
+        return None
+
     def _classify(self, conn, sql, params, later):
         """Read or write: a statement that runs in a read-only transaction is a read. later: something that it may need is only
         there in the rehearsal (a placeholder, a table that is staged), so an error here doesn't say that it's wrong."""
@@ -224,6 +330,7 @@ class PostgresBackend:
         only_reads = READ_FIRST.match(plain[_begins(plain):]) and not WRITES_INSIDE.search(plain)
         conn.simple("BEGIN READ ONLY; " + REHEARSAL_SETTINGS)
         try:
+            self.tables = self._reads(conn, sql, params)
             return "read", conn.query(sql, params)
         except pg.PgError as e:
             if e.code == "25006":
@@ -255,6 +362,7 @@ class PostgresBackend:
                 if w.get("token") and r.columns:
                     bindings[w["token"]] = _bound(r)
             fsql, fparams, missing = self._fill({"sql": sql, "params": params}, bindings)
+            self.tables = self._reads(conn, fsql, fparams)
             try:
                 res = conn.query(fsql, fparams)
             except pg.PgError as e:

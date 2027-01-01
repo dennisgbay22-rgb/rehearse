@@ -1,10 +1,16 @@
 import os
+import shutil
 import sqlite3
 import sys
+import tempfile
+import threading
+import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from rehearse import core  # noqa: E402
 from rehearse.applying import differences  # noqa: E402
 from rehearse.core import (TOKEN_RE, bases_in, fill_email, fill_request, fill_sql, lookup, new_token,  # noqa: E402
                            substitute)
@@ -138,6 +144,63 @@ class Differences(unittest.TestCase):
         self.assertEqual(differences(old, moved, dict(moved), dict(later, balance=50)), [["balance", "100", "50"]])
 
 
+class SomebodyElseHasTheFileInHand(unittest.TestCase):
+    """Windows refuses to replace a file while another program reads it. On GitHub's computer that stopped the alerts on 1 January 2027: one thread
+    looked at the list of phones in the very moment in which another one wrote it."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(prefix="rehearse-test-")
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.path = os.path.join(self.folder, "phones.json")
+
+    def refusing(self, do, times):
+        """do, but it is refused so many times first, as Windows refuses it."""
+        self.asked = 0
+
+        def maybe(*args):
+            self.asked += 1
+            if self.asked <= times:
+                raise PermissionError(13, "Access is denied")
+            return do(*args)
+        return maybe
+
+    def test_on_windows_it_waits_a_moment(self):
+        core.atomic_write(self.path, b"old")
+        with mock.patch.object(core, "WINDOWS", True), mock.patch.object(core.os, "replace", self.refusing(os.replace, 5)):
+            core.atomic_write(self.path, b"new")
+        self.assertEqual((core.patiently(open, self.path, "rb").read(), os.listdir(self.folder), self.asked), (b"new", ["phones.json"], 6))
+
+    def test_what_stays_refused_is_told(self):
+        for windows, often in ((True, 3), (False, 1)):  # nowhere else does a refusal go away by itself
+            with mock.patch.object(core, "WINDOWS", windows), self.assertRaises(PermissionError):
+                core.patiently(self.refusing(len, 10 ** 9), "x", seconds=0.1)
+            self.assertTrue(self.asked == 1 if often == 1 else self.asked >= often, self.asked)
+
+    def test_one_reads_while_another_writes(self):
+        """For real, and on Windows in earnest."""
+        core.atomic_write(self.path, b"0" * 2000)
+        over, torn = threading.Event(), []
+
+        def read():
+            while not over.is_set():
+                with core.patiently(open, self.path, "rb") as f:
+                    found = f.read()
+                if len(found) != 2000 or len(set(found)) != 1:
+                    torn.append(found)
+                time.sleep(0.0005)
+        readers = [threading.Thread(target=read) for _ in range(3)]
+        for r in readers:
+            r.start()
+        try:
+            for n in range(300):
+                core.atomic_write(self.path, str(n % 10).encode() * 2000)
+        finally:
+            over.set()
+            for r in readers:
+                r.join()
+        self.assertEqual((torn, os.listdir(self.folder)), ([], ["phones.json"]))
+
+
 class TrustedCertificates(unittest.TestCase):
     def test_certificates_are_always_checked(self):
         import ssl
@@ -149,8 +212,6 @@ class TrustedCertificates(unittest.TestCase):
     def test_a_python_that_trusts_nothing_uses_the_systems_own_list(self):
         import importlib.util
         import ssl
-        from unittest import mock
-        from rehearse import core
         if not any(os.path.isfile(p) for p in core.CA_FILES) and importlib.util.find_spec("certifi") is None:
             self.skipTest("this system keeps its certificates elsewhere (on Windows, in the certificate store)")
         bare = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # what python.org's Python on a Mac starts with

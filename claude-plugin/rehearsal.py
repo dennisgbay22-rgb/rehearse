@@ -45,7 +45,8 @@ OUTSIDE = ("http_read", "rehearse_apply_now")  # these can reach beyond this com
 REVIEW = {"name": "rehearse_review", "inputSchema": {"type": "object", "properties": {"user_asked": {
     "type": "boolean", "description": "true only when the user has just asked to see the page"}}, "required": []}, "description": (
     "Open the review page in the user's browser. There the user sees every waiting change in full, and approves or discards it. Only the "
-    "user can do that, on that page. If nothing is waiting, it says what has happened to the changes so far.")}
+    "user can do that, on that page. If nothing is waiting, it says what has happened to the changes so far, and opens the page only if the "
+    "user asked for it.")}
 if APP["name"] != "claude-code":  # which has a place of its own for a plugin's settings
     REVIEW["inputSchema"]["properties"]["settings"] = {
         "type": "boolean", "description": "true when the user wants to see or change Rehearse's settings, which open on the same page"}
@@ -268,7 +269,8 @@ class Rehearsal(Session, Searching):
             listed = "\n".join("#%d %s" % (u["n"], core.visible(" ".join(self._title(u).split()))[:160]) for u in waiting)
         if not waiting:
             there = sum(n for _, n, is_open in self._others() if is_open)
-            return (self.approved_and_waiting() + "\n" if approved else "") + "Nothing is waiting for the user%s." % (
+            opened = asked and not there and os.environ.get("CLAUDE_CODE_ENTRYPOINT") != "sdk-cli" and self._open()  # to pair a phone there, before the first job
+            return (opened + " " if opened else "") + (self.approved_and_waiting() + "\n" if approved else "") + "Nothing is waiting for the user%s." % (
                 " here, but another window of %s has %d change%s waiting in this folder: %s opens them there" % (
                     APP["app"], there, "" if there == 1 else "s", do("review")) if there else "") + (
                 "\n" + self._decided() if self._decided() else "")

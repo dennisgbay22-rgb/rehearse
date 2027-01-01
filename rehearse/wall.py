@@ -323,13 +323,16 @@ def _can(option):
     return re.search(r"^\s*%s\b" % re.escape(option), _known["options"], re.M) is not None
 
 
-# system calls that no build or test needs, and that reach past the wall or deep into the kernel: the person's key ring, sockets to the
-# computer that hosts this one, and three that have often had holes. (x86-64, arm64, the answer)
-ENOSYS, EPERM, SOCKET = 38, 1, (41, 198)
+# system calls that no build or test needs, and that reach past the wall or deep into the kernel: the person's key ring, and some that
+# have often had holes. (x86-64, arm64, the answer)
+ENOSYS, EPERM, EAFNOSUPPORT, SOCKET, SOCKETPAIR = 38, 1, 97, (41, 198), (53, 199)
 REFUSED = ((248, 217, EPERM), (249, 218, EPERM), (250, 219, EPERM),   # add_key, request_key, keyctl
            (425, 425, ENOSYS), (426, 426, ENOSYS), (427, 427, ENOSYS),  # io_uring, for which programs have another way
            (321, 280, EPERM), (298, 241, EPERM), (323, 282, EPERM))     # bpf, perf_event_open, userfaultfd
-VSOCK = 40
+# The kinds of sockets that programs use: to each other on this computer, and the internet's two. Netlink only to ask about the network, which
+# every language does. All others lead into seldom-used parts of the kernel, or to the computer that hosts this one, and are refused as if
+# this kernel didn't have them.
+SOCKETS, NETLINK = (1, 2, 10), 16
 
 
 def _syscalls():
@@ -345,7 +348,10 @@ def _syscalls():
         steps += [(at_least, 0, 1, 0x40000000), (answer, 0, 0, no | ENOSYS)]
     for call in REFUSED:
         steps += [(equal, 0, 1, call[k]), (answer, 0, 0, no | call[2])]
-    steps += [(equal, 0, 3, SOCKET[k]), (load, 0, 0, 16), (equal, 0, 1, VSOCK), (answer, 0, 0, no | EPERM), (answer, 0, 0, allow)]
+    other = (answer, 0, 0, no | EAFNOSUPPORT)
+    steps += [(equal, 2, 0, SOCKET[k]), (equal, 1, 0, SOCKETPAIR[k]), (answer, 0, 0, allow), (load, 0, 0, 16)]  # which kind is it?
+    steps += [(equal, 7 - i, 0, kind) for i, kind in enumerate(SOCKETS)] + [(equal, 1, 0, NETLINK), other]
+    steps += [(load, 0, 0, 32), (equal, 1, 0, 0), other, (answer, 0, 0, allow)]  # and which part of netlink?
     return b"".join(struct.pack("<HBBI", *s) for s in steps)
 
 

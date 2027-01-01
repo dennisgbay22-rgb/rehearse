@@ -800,6 +800,22 @@ def fetch(method, url, headers=None, body=None, timeout=30, stay=False):
 
 # disk
 
+WINDOWS = os.name == "nt"
+
+
+def patiently(do, *args, seconds=3):
+    """do(*args). Windows refuses to open or replace a file as long as somebody else has it in hand: a virus scanner, or another part of Rehearse that
+    reads it. That is over in a moment, so there it is tried again before it counts."""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            return do(*args)
+        except PermissionError:
+            if not WINDOWS or time.monotonic() > end:
+                raise
+            time.sleep(0.01)
+
+
 def atomic_write(path, data, mode=0o600, name=None):
     """Write a file so that a crash leaves either the old content or the new, never a mix. data is bytes, or a file to
     copy; with name(sha256) given, that says where it goes, None for nowhere. Returns the content's SHA-256."""
@@ -815,7 +831,7 @@ def atomic_write(path, data, mode=0o600, name=None):
             os.fsync(f.fileno())
         os.chmod(tmp, mode)
         to = name(digest.hexdigest()) if name else path
-        os.replace(tmp, to) if to else os.unlink(tmp)
+        patiently(os.replace, tmp, to) if to else os.unlink(tmp)
         return digest.hexdigest()
     except BaseException:
         try:
@@ -894,5 +910,5 @@ class Store:
         atomic_write(self.state_path, json.dumps(state, indent=1, ensure_ascii=False).encode("utf-8"))
 
     def load(self):
-        with open(self.state_path, "rb") as f:
+        with patiently(open, self.state_path, "rb") as f:
             return json.loads(f.read().decode("utf-8"))

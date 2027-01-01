@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.15
+
+- **`/rehearse:review` opens the page at any time.** Until now it opened only while something was waiting, so nobody could pair a phone before the first job.
+- **The wall around programs is tighter on Linux.** Programs in a rehearsal can open the kinds of sockets that builds and tests use, and no others. The rest
+  lead into seldom-used parts of the kernel, where holes have been found again and again.
+- **Repaired on Windows:** Windows refuses to replace a file while a virus scanner or another window is looking at it. That could end a step with "Access is
+  denied", or stop the alerts to phones until the next start. Rehearse now waits for that moment to pass. And when two things change the list of phones at
+  the same time, on any system, both are kept.
+- **Two weeks to try a plan.** A free trial lasts 14 days now, for each paid plan. And a company may use the free version at work for up to 31 days to find
+  out whether it fits, without a plan: [TRIAL.md](TRIAL.md).
+- **The largest plan is called Production Control,** and its package, Rehearse Enterprise 0.5.0, does two things more: agents are offered only the tools that
+  you approved, as they were then, and secrets can come straight from your own vault.
+
 ## 0.3.14
 
 - **Rehearse is a plugin for Copilot CLI and Antigravity CLI too.** As in Claude Code, Grok Build and Codex: type `/rehearse:task` and a job, your AI does all of it, and every change

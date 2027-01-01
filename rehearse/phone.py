@@ -33,7 +33,7 @@ import urllib.parse
 import urllib.request
 
 from . import __version__, plans, push
-from .core import LOCAL_HOSTS, atomic_write, tls_context, visible
+from .core import LOCAL_HOSTS, atomic_write, patiently, tls_context, visible
 
 SITE = "https://dennisgbay22-rgb.github.io/rehearse/"
 RELAY = "wss://rehearse-phone.dennisgbay22.workers.dev"
@@ -299,7 +299,7 @@ class Book:
     """The phones that this computer trusts, in a file that only this user may read."""
 
     def __init__(self, home):
-        self.path = os.path.join(home, "phones.json")
+        self.path, self._lock = os.path.join(home, "phones.json"), threading.RLock()
 
     def mark(self):
         try:
@@ -310,7 +310,7 @@ class Book:
 
     def read(self):
         try:
-            with open(self.path, "rb") as f:
+            with patiently(open, self.path, "rb") as f:
                 found = json.loads(f.read().decode("utf-8"))
             return found if isinstance(found, dict) and isinstance(found.get("phones"), list) else {"phones": []}
         except (OSError, ValueError):
@@ -324,34 +324,38 @@ class Book:
         return self.read()["phones"]
 
     def add(self, name, key):
-        found = self.read()
         phone = {"id": secrets.token_hex(4), "name": name, "key": b64(key), "added": time.time()}
-        found["phones"].append(phone)
-        self._write(found)
+        with self._lock:
+            found = self.read()
+            found["phones"].append(phone)
+            self._write(found)
         return phone
 
     def change(self, id_, **new):
-        found = self.read()
-        for p in found["phones"]:
-            if p["id"] == id_:
-                p.update(new)
-                self._write(found)
-                return p
+        with self._lock:
+            found = self.read()
+            for p in found["phones"]:
+                if p["id"] == id_:
+                    p.update(new)
+                    self._write(found)
+                    return p
         return None
 
     def remove(self, id_):
-        found = self.read()
-        gone = [p for p in found["phones"] if p["id"] == id_]
-        found["phones"] = [p for p in found["phones"] if p["id"] != id_]
-        self._write(found)
+        with self._lock:
+            found = self.read()
+            gone = [p for p in found["phones"] if p["id"] == id_]
+            found["phones"] = [p for p in found["phones"] if p["id"] != id_]
+            self._write(found)
         return gone[0] if gone else None
 
     def push_key(self):
         """This computer's own key for sending alerts, by which a phone's push service knows it."""
-        found = self.read()
-        if not found.get("push_key"):
-            found["push_key"] = b64(push.new_key())
-            self._write(found)
+        with self._lock:
+            found = self.read()
+            if not found.get("push_key"):
+                found["push_key"] = b64(push.new_key())
+                self._write(found)
         return unb64(found["push_key"])
 
 
@@ -628,10 +632,10 @@ class Phones:
             try:
                 gone = push.send(p["push"], (seal.room + b64(seal.close(text, b"alert"))).encode("ascii"), self.book.push_key(), soon=alert["event"] in (
                     "asked", "escalated", "failed", "unknown", "approved"))
+                if gone:
+                    self.book.change(p["id"], push=None)
             except (OSError, ValueError):
                 continue
-            if gone:
-                self.book.change(p["id"], push=None)
 
     # what the review page's own part about phones asks
 

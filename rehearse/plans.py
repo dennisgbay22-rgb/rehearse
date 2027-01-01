@@ -50,6 +50,11 @@ class NotIncluded(Exception):
     """A feature that this plan doesn't have. The text says which plan does, and how to get it."""
 
 
+def called(plan):
+    """A plan's name for people. Production Control brings the package Rehearse Enterprise, and its keys begin with RH-ENT."""
+    return "Production Control" if plan == "enterprise" else plan.capitalize()
+
+
 def includes(plan, feature):
     """Whether a plan has a feature. "public" is a public repository; "unverified" is a key that couldn't be checked."""
     return plan in ("public", "unverified") or ORDER.index(plan or "free") >= ORDER.index(NEEDS[feature])
@@ -58,12 +63,12 @@ def includes(plan, feature):
 def offer(feature):
     """The plan a feature comes with, and where to get it."""
     from .licence import CHECKOUT, SITE
-    return {"plan": NEEDS[feature].capitalize(), "url": CHECKOUT.get(NEEDS[feature]) or SITE}
+    return {"plan": called(NEEDS[feature]), "url": CHECKOUT.get(NEEDS[feature]) or SITE}
 
 
 def missing(feature, on_github=False, in_a_run=False):
     it = offer(feature)
-    return "%s with the %s plan. Start its 7-day free trial at %s%s" % (
+    return "%s with the %s plan. Start its 14-day free trial at %s%s" % (
         NAMES[feature], it["plan"], it["url"], "." if on_github else ", then give this step your key in its env: REHEARSE_LICENSE_KEY: ${{ "
         "secrets.REHEARSE_LICENSE_KEY }}" if in_a_run else ", then %s." % WORDS["key"])
 

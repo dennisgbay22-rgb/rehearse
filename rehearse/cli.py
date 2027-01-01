@@ -36,19 +36,19 @@ def cmd_key(args):
             from .licence import PORTAL
             print("That key isn't valid. Copy it from your customer portal again (a change of plan gives a new key): " + PORTAL)
             return 1
-        print("Saved. This computer has the %s plan." % plan.capitalize() if plan != "unverified" else
+        print("Saved. This computer has the %s plan." % plans.called(plan) if plan != "unverified" else
               "Saved. Polar couldn't be reached to check it, so Rehearse checks it again later.")
         return 0
     from . import running
     plan = plans.current(home)
     print("Polar couldn't be reached to check this computer's key. Everything works meanwhile." if plan == "unverified" else
-          "This computer has the %s plan." % plan.capitalize())
+          "This computer has the %s plan." % plans.called(plan))
     for feature, name in (("phone", "Approving from your phone, which rings"), ("phones", "More than one phone"), ("programs", "Programs and tests without a limit"),
                           ("tests", "Nothing happens unless the tests pass"), ("websites", "Websites that programs may use"), ("postgres", "Postgres"),
                           ("rules", "Rules and checks of your own"), ("budgets", "A budget for every agent together"), ("wait", "Time to change your mind"), ("undo", "Undo"),
                           ("grants", "Grants for a while"), ("escalation", "Escalation"), ("advice", "Advice from an AI of your own"),
                           ("policies", "Approval policies on pull requests"), ("alerts", "Alerts in Slack, Teams or a webhook")):
-        print("  %-42s %s%s" % (name, "yes" if plans.includes(plan, feature) else "comes with %s" % plans.NEEDS[feature].capitalize(),
+        print("  %-42s %s%s" % (name, "yes" if plans.includes(plan, feature) else "comes with %s" % plans.called(plans.NEEDS[feature]),
                                 ". Until then they run %d times a day" % running.TASTE if feature == "programs" and not plans.includes(plan, feature) else ""))
     return 0
 

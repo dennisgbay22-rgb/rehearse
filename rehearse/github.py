@@ -1348,7 +1348,7 @@ def licence_text(problem):
         return ("This private repository has a licence key that isn't valid, so changes can be reviewed here but not applied. Copy the "
                 "key from [your customer portal](%s) into the repository secret `REHEARSE_LICENSE_KEY` again: a change of plan gives a "
                 "new key. If your plan has ended, here is %s." % (PORTAL, " and ".join(links) or SITE))
-    trial = (" Start a 7-day free trial of %s, then" % " or ".join(links)) if links else " Get a licence at %s, then" % SITE
+    trial = (" Start a 14-day free trial of %s, then" % " or ".join(links)) if links else " Get a licence at %s, then" % SITE
     return ("Rehearse is free on public repositories. This private repository has no licence key, so changes can be reviewed here "
             "but not applied.%s add the key as the repository secret `REHEARSE_LICENSE_KEY`." % trial)
 

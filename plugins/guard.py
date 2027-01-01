@@ -33,9 +33,21 @@ def path(name, conversation):
     return os.path.join(folder(name), hashlib.sha256(conversation.encode("utf-8")).hexdigest()[:32] + ".json")
 
 
+def patiently(do, *args):
+    """do(*args), again for up to three seconds where Windows refuses it because somebody else has the file in hand, which is over in a moment."""
+    end = time.monotonic() + 3
+    while True:
+        try:
+            return do(*args)
+        except PermissionError:
+            if os.name != "nt" or time.monotonic() > end:
+                raise
+            time.sleep(0.01)
+
+
 def read(file):
     try:
-        with open(file, "rb") as f:
+        with patiently(open, file, "rb") as f:
             return json.loads(f.read().decode("utf-8"))
     except (OSError, ValueError):
         return None
@@ -46,7 +58,7 @@ def write(file, note):
     new = "%s.%d" % (file, os.getpid())
     with open(new, "w", encoding="utf-8") as f:
         json.dump(note, f)
-    os.replace(new, file)
+    patiently(os.replace, new, file)
 
 
 def switch(file, on, where=None):

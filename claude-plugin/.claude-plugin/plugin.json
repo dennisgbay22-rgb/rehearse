@@ -40,7 +40,7 @@
     "licence_key": {
       "type": "string",
       "title": "Licence key",
-      "description": "Only for a paid plan (Pro, Team or Enterprise). Leave it empty on the free plan.",
+      "description": "Only for a paid plan (Pro, Team or Production Control). Leave it empty on the free plan.",
       "sensitive": true
     },
     "page": {

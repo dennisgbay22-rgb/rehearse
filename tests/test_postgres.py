@@ -642,7 +642,7 @@ class ThePlan(PostgresCase):
     def test_it_comes_with_every_paid_plan(self):
         code, said = self.serve("free", SERVER.url)
         self.assertEqual(code, 1, said)
-        self.assertIn("Postgres comes with the Pro plan. Start its 7-day free trial at %s, then run `rehearse key`" % github.CHECKOUT["pro"], said)
+        self.assertIn("Postgres comes with the Pro plan. Start its 14-day free trial at %s, then run `rehearse key`" % github.CHECKOUT["pro"], said)
         for plan in ("pro", "team", "enterprise"):
             code, said = self.serve(plan, SERVER.url)
             self.assertEqual((code, "comes with" in said), (0, False), said)

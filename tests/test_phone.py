@@ -477,6 +477,19 @@ class FromThePhone(InOneProcess):
         until(lambda: len(self.push.got) == 3)
         until(lambda: not self.phones()["phones"][0]["alerts"])
 
+    def test_changes_to_the_list_at_the_same_time_are_all_kept(self):
+        """A phone asks for alerts while another one is paired, and a third has been switched off."""
+        book = phone.Book(self.home)
+        for n in range(8):
+            book.add("Phone %d" % n, b"k" * 32)
+        each = [threading.Thread(target=book.change, args=(p["id"],), kwargs={"push": n}) for n, p in enumerate(book.phones())]
+        each += [threading.Thread(target=book.add, args=("New %d" % n, b"k" * 32)) for n in range(8)]
+        for t in each:
+            t.start()
+        for t in each:
+            t.join()
+        self.assertEqual([p.get("push") for p in book.phones()], list(range(8)) + [None] * 8)
+
     def test_the_relay_sees_nothing_but_sealed_messages(self):
         if self.relay.passed is None:
             self.skipTest("the real relay tells nobody what it passes on, not even a test")

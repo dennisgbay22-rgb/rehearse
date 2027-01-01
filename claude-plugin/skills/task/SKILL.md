@@ -1,4 +1,5 @@
 ---
+name: task
 description: Do a job as a rehearsal. Claude works through all of it, and every change (files, database, web requests, email) is held back until the user approves it on a review page. Use this only when the user asks for a rehearsal, or asks to hold changes back until they have looked at them. The rehearsal doesn't see this conversation, so put the whole job in the arguments, with everything it needs to know.
 argument-hint: the job, in your own words
 context: fork

@@ -236,6 +236,8 @@ class Alerts:
                     if kind == "phone":
                         url, body["topic"] = url.rsplit("/", 1)
                     self._send(url, body)
+            except Exception:  # noqa: BLE001 - what goes wrong with one alert must not keep the next ones from coming
+                self.failed += 1
             finally:
                 self._queue.task_done()
 

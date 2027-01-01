@@ -49,16 +49,39 @@ def write(path, text):
         f.write(text)
 
 
+SECURITY = """# Security policy
+
+This plugin stands between an AI and real systems, so a flaw in it could let something happen that nobody approved. Please report one privately first, not in a public issue.
+
+## Supported versions
+
+The newest one, which is always the one in this repository.
+
+## Reporting a vulnerability
+
+- **On GitHub (preferred):** [report it in Rehearse's main repository](https://github.com/dennisgbay22-rgb/rehearse/security/advisories/new). Every plugin is put together there.
+- **By email:** write to Dennis Norman Brown at [dennisgbay22@gmail.com](mailto:dennisgbay22@gmail.com), with "rehearse security" in the subject.
+
+Include the plugin's version, the app and its version, and the shortest way to show the problem. You will get a reply, and credit in the changelog if you want it. Please give a fix the chance to ship before you publish the details.
+
+## What counts
+
+Above all: a change that becomes real without a yes, a secret that the AI gets to see, and a program that gets past its wall. [Rehearse's security policy](https://github.com/dennisgbay22-rgb/rehearse/blob/main/SECURITY.md) has the whole list, and the limits that are known.
+"""
+
+
 def licences(out):
-    """Both, in every plugin: the public one, and the one that comes with a paid plan."""
+    """All three, in every plugin: the public one, the one for trying it at work, and the one that comes with a paid plan. And where to report a flaw."""
     shutil.copyfile(os.path.join(ROOT, "LICENCE.md"), os.path.join(out, "LICENSE.md"))
-    with open(os.path.join(ROOT, "COMMERCIAL.md"), encoding="utf-8") as f:
-        text = f.read()
-    for here, there in (("](LICENCE.md)", "](LICENSE.md)"), ("](README.md#pricing)", "](https://dennisgbay22-rgb.github.io/rehearse/#pricing)")):
-        if here not in text:
-            raise SystemExit("COMMERCIAL.md has no %s any more" % here)
-        text = text.replace(here, there)
-    write(os.path.join(out, "COMMERCIAL.md"), text)
+    for name in ("COMMERCIAL.md", "TRIAL.md"):
+        with open(os.path.join(ROOT, name), encoding="utf-8") as f:
+            text = f.read()
+        for here, there in (("](LICENCE.md)", "](LICENSE.md)"), ("](README.md#pricing)", "](https://dennisgbay22-rgb.github.io/rehearse/#pricing)")):
+            if here not in text:
+                raise SystemExit("%s has no %s any more" % (name, here))
+            text = text.replace(here, there)
+        write(os.path.join(out, name), text)
+    write(os.path.join(out, "SECURITY.md"), SECURITY)
 
 
 def build(out):

@@ -9,6 +9,7 @@ import shutil
 import socket
 import ssl
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -237,7 +238,47 @@ try:
 except OSError as e:
     print("vsock", errno.errorcode[e.errno])
 """ % ((250, 321, 298, 323) if x86 else (219, 280, 241, 282)))
-        self.assertEqual(said.split(), "keyctl -1 EPERM bpf -1 EPERM perf -1 EPERM userfaultfd -1 EPERM io_uring -1 ENOSYS vsock EPERM".split())
+        self.assertEqual(said.split(), "keyctl -1 EPERM bpf -1 EPERM perf -1 EPERM userfaultfd -1 EPERM io_uring -1 ENOSYS vsock EAFNOSUPPORT".split())
+
+    @unittest.skipUnless(LINUX and wall._syscalls(), "about Linux on a processor that the filter knows")
+    def test_only_the_kinds_of_sockets_that_programs_use(self):
+        code, said = self.py("""import socket, errno
+def attempt(name, *kind):
+    try:
+        for s in [socket.socket(*kind)] if name != "pair" else socket.socketpair(*kind): s.close()
+        print(name, "opens")
+    except OSError as e:
+        print(name, errno.errorcode[e.errno])
+attempt("local", 1, 1); attempt("internet", 2, 1); attempt("names", 2, 2); attempt("pair", 1, 1)
+attempt("cards", 16, 3, 0); attempt("firewall", 16, 3, 12); attempt("crypto", 38, 5); attempt("raw", 17, 3)
+print(len(socket.if_nameindex()) > 0)
+""")
+        self.assertEqual(said.split(), "local opens internet opens names opens pair opens cards opens firewall EAFNOSUPPORT crypto EAFNOSUPPORT raw EAFNOSUPPORT True".split())
+
+    @unittest.skipUnless(LINUX and wall._syscalls(), "about Linux on a processor that the filter knows")
+    def test_the_filter_itself_for_every_kind_there_is(self):
+        """The kernel here may not have a kind at all and refuse it anyway. So the filter is read as the kernel reads it."""
+        k, arch = (0, 0xC000003E) if os.uname().machine == "x86_64" else (1, 0xC00000B7)
+        steps = list(struct.iter_unpack("<HBBI", wall._syscalls()))
+
+        def verdict(call, *args, arch=arch):
+            data, at, a = struct.pack("<IIQ6Q", call, arch, 0, *(tuple(args) + (0,) * 6)[:6]), 0, None
+            while True:
+                code, yes, no, value = steps[at]
+                if code == 0x06:
+                    return value & 0xFFFF if value >> 16 == 5 else "allowed" if value == 0x7FFF0000 else value
+                at += 1
+                if code == 0x20:
+                    a = struct.unpack_from("<I", data, value)[0]
+                else:
+                    at += yes if (a == value if code == 0x15 else a >= value) else no
+
+        for call in (wall.SOCKET[k], wall.SOCKETPAIR[k]):
+            self.assertEqual({kind for kind in range(64) if verdict(call, kind, 1) == "allowed"}, {1, 2, 10, 16})
+            self.assertEqual({part for part in range(32) if verdict(call, 16, 3, part) == "allowed"}, {0})
+            self.assertEqual({verdict(call, kind, 1) for kind in range(64) if kind not in (1, 2, 10, 16)}, {97})
+        self.assertEqual([verdict(c[k]) for c in wall.REFUSED], [c[2] for c in wall.REFUSED])
+        self.assertEqual((verdict(0), verdict(0, arch=0x40000003)), ("allowed", 1))  # reading a file, and the calls of a 32-bit program
 
     def test_ordinary_programs_work(self):
         for command, said in (("%s -c \"import multiprocessing as m; print(sum(m.Pool(2).map(abs, [-1, -2])))\"" % PY, "3"),
@@ -699,7 +740,7 @@ class WithoutAPlan(Rehearsed):
             shown = self.changes()["free_runs"]  # the person sees it too, before they end
             self.assertEqual((shown["left"], shown["of"], shown["plan"], shown["wanted"]), (left, 5, "Pro", False))
         text, err = self.tool("run_program", command="echo again")
-        self.assertTrue(err and "today's runs are used up" in text and "from midnight on" in text and "Start its 7-day free trial" in text, text)
+        self.assertTrue(err and "today's runs are used up" in text and "from midnight on" in text and "Start its 14-day free trial" in text, text)
         self.assertTrue(self.changes()["free_runs"]["wanted"])
         with open(os.path.join(self.home, "programs.json"), "w", encoding="utf-8") as f:
             json.dump({"day": "2020-01-01", "runs": 99}, f)

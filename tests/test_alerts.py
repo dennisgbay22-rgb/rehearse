@@ -186,6 +186,22 @@ class Sending(unittest.TestCase):
         self.assertEqual((len(hooks.got), b.failed), (1, 1))  # asking again won't help
 
 
+    def test_one_that_goes_wrong_does_not_stop_the_next(self):
+        """Whatever it is: the thread that sends them has to live on."""
+        class Phones:
+            told = []
+
+            def tell(self, alert):
+                self.told.append(alert["title"])
+                if len(self.told) == 1:
+                    raise PermissionError(13, "Access is denied", "phones.json")
+        a = alerts.Alerts([("paired", Phones())], where="here")
+        for n in range(3):
+            a.say("asked", str(n), ["y"])
+        a.close()
+        self.assertEqual((Phones.told, a.failed), (["Rehearse: 0", "Rehearse: 1", "Rehearse: 2"], 1))
+
+
 class WithAnAgent(RehearseCase):
     def more_env(self):
         self.hooks = Hooks()

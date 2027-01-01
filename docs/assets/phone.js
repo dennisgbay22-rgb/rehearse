@@ -115,7 +115,7 @@ function welcome(trouble) {
     "<ol><li>On the computer where your AI works, open Rehearse’s review page. Type <code>/rehearse:review</code> in your AI app (in Codex, <code>$rehearse:review</code>), or <code>rehearse review</code> in a terminal.</li><li>Press <strong>On your phone</strong>, at the top, and then <strong>Pair my phone</strong>.</li><li>" +
     (onItsOwn ? "Type or paste the code that stands below the picture." : "Point this phone’s camera at the picture that it shows, and open the page that the camera finds.") + "</li></ol>" +
     (onItsOwn ? form : "<details" + (byHand ? " open" : "") + "><summary>Can’t scan it? Use the code instead</summary>" + form + "</details>") +
-    '<p class="muted">New to Rehearse? <a href="./">See what it does</a>. Approving from a phone comes with the <a href="./#pricing">Pro plan</a>, and the first 7 days are free.</p>');
+    '<p class="muted">New to Rehearse? <a href="./">See what it does</a>. Approving from a phone comes with the <a href="./#pricing">Pro plan</a>, and the first 14 days are free.</p>');
   $("back").hidden = !adding;
 }
 

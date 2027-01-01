@@ -671,11 +671,15 @@ more with `--max-file`. Moving a file deletes the old one only once the new one 
 
 ## Rehearse Enterprise
 
-For companies that run agents against production: everything above, plus
+For companies that run agents against production. It comes with the plan [Production Control](#pricing), and adds to everything above:
 
 - **Sign-in with your identity provider** (Okta, Microsoft Entra ID, Google Workspace, Auth0, Keycloak and any
   OpenID Connect provider). Serve the review page to your team over HTTPS; every approval carries the person's name,
   and only the approvers you name can apply.
+- **Only the tools you approved.** Each tool of the servers behind Rehearse is kept as it was when you looked at it. One that is new, or that
+  changes later, isn't offered to your agents until you approve it.
+- **Secrets straight from your own vault,** such as 1Password or HashiCorp Vault. Rehearse asks for one only when a request to the secret's own host
+  uses it, and your agents never see it.
 - **An audit trail for your SIEM.** Every staged change, approval, discard, refusal, drift and sign-in, chained by
   hashes so a missing or edited record shows, to Splunk, Datadog, Elastic, any syslog collector (JSON or CEF) or a
   webhook.
@@ -686,20 +690,23 @@ For companies that run agents against production: everything above, plus
   change, and there is a record of who said yes.
 
 It is a separate package that plugs into Rehearse, for customers only.
-[Start the 7-day free trial](https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE?theme=dark), [begin your subscription](https://buy.polar.sh/polar_cl_fjyl1Q0IdKOLl9i30uqKPiOAXHNUTpJz5Z2SZ1yHe2I?theme=dark), or
-[write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) for a call first or other terms.
+[Start the 14-day free trial](https://buy.polar.sh/polar_cl_IPnnQRYE5spFlewqzgE1PBp9WJsNwF8155wVv1IwHSE?theme=dark), [begin your subscription](https://buy.polar.sh/polar_cl_fjyl1Q0IdKOLl9i30uqKPiOAXHNUTpJz5Z2SZ1yHe2I?theme=dark), or
+[write to us](mailto:dennisgbay22@gmail.com?subject=Rehearse%20Enterprise) for a call first, for other terms, or
+for a key that lasts 30 days when your security team wants a longer look.
 
 ## Pricing
 
 The local tool is free for personal use, and everything on public repositories is free, for companies too. For anything else,
 companies need a plan.
-Start a paid plan with a **7-day free trial**, or subscribe right away. The trial needs a card, and the plan's price is charged when
-the 7 days end unless you cancel first. Without a trial, the first month is charged at once.
+Start a paid plan with a **14-day free trial**, or subscribe right away. The trial needs a card, and the plan's price is charged when
+the 14 days end unless you cancel first. Without a trial, the first month is charged at once.
 
-| | Free | Pro | Team | Enterprise |
+**Trying the free version at work is allowed.** A company may use it for up to 31 days to find out whether it fits, [without a plan](TRIAL.md).
+
+| | Free | Pro | Team | Production Control |
 |---|---|---|---|---|
-| Price | $0 | **$69** a month | **$399** a month | Custom, from **$1,500** a month |
-| Who | Personal and noncommercial use, and companies on public repositories | Up to 5 people | Your whole company | Your whole company |
+| Price | $0 | **$69** a month | **$399** a month | From **$2,000** a month |
+| Who | Personal and noncommercial use, and companies on public repositories | Up to 5 people | Your whole company | Your whole company, inside your own network |
 | Local tool and review page | ✅ | ✅ commercial use | ✅ commercial use | ✅ commercial use |
 | Files of any kind, conditions, "what if", checks against an API's own description | ✅ | ✅ | ✅ | ✅ |
 | GitHub on public repositories, with every GitHub feature | ✅ | ✅ | ✅ | ✅ |
@@ -717,6 +724,8 @@ the 7 days end unless you cancel first. Without a trial, the first month is char
 | Alerts in Slack, Microsoft Teams or any webhook | | | ✅ | ✅ |
 | Escalation, grants for a while, and a second opinion from your own AI | | | ✅ | ✅ |
 | Sign-in with your identity provider (SSO), team review over HTTPS | | | | ✅ |
+| Only the tools you approved, and one that changes later waits for you | | | | ✅ |
+| Secrets straight from your own vault, such as 1Password or HashiCorp Vault | | | | ✅ |
 | Audit trail for your SIEM (Splunk, Datadog, Elastic, syslog and CEF) | | | | ✅ |
 | Runs inside your network, with licences that work offline | | | | ✅ |
 | Support | | | Priority | Custom terms |
@@ -731,12 +740,12 @@ After checkout, your licence key is in [your customer portal](https://polar.sh/r
 - **On a computer**, run `rehearse key` followed by your key. `rehearse key` alone shows what your plan has.
 - **If you change plans**, your portal has a new key. Put it in the same places.
 
-Keys are checked directly with Polar, and if Polar can't be reached, your work isn't blocked. Enterprise customers can ask for a
+Keys are checked directly with Polar, and if Polar can't be reached, your work isn't blocked. With Production Control you can ask for a
 signed licence instead, which is never checked over the network. On GitHub, put it in the step's `env` as `REHEARSE_LICENSE`, and the
 package's folder in `enterprise-path`.
 
 **Questions about your plan, or something that doesn't work?** Write to [dennisgbay22@gmail.com](mailto:dennisgbay22@gmail.com).
-Team and Enterprise customers are answered first. **Any other question?** Ask it in the [discussions](https://github.com/dennisgbay22-rgb/rehearse/discussions). Everyone can read
+Team and Production Control customers are answered first. **Any other question?** Ask it in the [discussions](https://github.com/dennisgbay22-rgb/rehearse/discussions). Everyone can read
 along there, so never post keys or customers' data.
 
 ## Limits of this version

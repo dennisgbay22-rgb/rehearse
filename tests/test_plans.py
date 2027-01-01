@@ -67,7 +67,7 @@ class OnAComputer(unittest.TestCase):
         for key, plan in (("PRO-1", "pro"), ("TEAM-1", "team"), ("ENT-1", "enterprise")):
             code, said = self.run_cli("key", key)
             self.assertEqual((code, plans.current(self.home)), (0, plan))
-            self.assertIn("has the %s plan" % plan.capitalize(), said)
+            self.assertIn("has the %s plan" % plans.called(plan), said)
             self.assertNotIn(key, self.run_cli("key")[1])  # never shown again
         if os.name != "nt":
             self.assertEqual(stat.S_IMODE(os.stat(os.path.join(self.home, "key.json")).st_mode), 0o600)
@@ -183,7 +183,7 @@ class OnPullRequests(GitHubFlow):
         self.assertEqual(self.as_plan("PRO-1", "/rehearse apply 6"), 0, self.said())
         self.assertEqual(self.as_plan("PRO-1", "/rehearse what if 1.id=5"), 0, self.said())
         self.assertEqual(self.as_plan("PRO-1", "/rehearse undo 6"), 1)
-        self.assertIn("Undo comes with the Team plan. Start its 7-day free trial at %s." % github.CHECKOUT["team"], self.said())
+        self.assertIn("Undo comes with the Team plan. Start its 14-day free trial at %s." % github.CHECKOUT["team"], self.said())
         self.assertEqual(self.branch_file("unrelated.txt"), "independent\n")
         self.assertEqual(self.as_plan("", "/rehearse undo 6"), 1)
         self.fake.files[("main", ".github/rehearse.json")] = json.dumps({"code_owners": True})
@@ -217,7 +217,7 @@ class TheWords(unittest.TestCase):
         lamps = re.findall(r'<li data-from="(\w+)"(?: data-feature="(\w+)")?>(.*?)</li>', page)
         for plan, feature, text in lamps:
             self.assertIn(plan, plans.ORDER)
-            self.assertEqual(re.findall("<em>(.*?)</em>", text), [] if plan == "free" else [plan.capitalize()], text)
+            self.assertEqual(re.findall("<em>(.*?)</em>", text), [] if plan == "free" else [{"enterprise": "Production"}.get(plan, plan.capitalize())], text)
             if feature:
                 self.assertEqual(plan, plans.NEEDS[feature], text)
         self.assertEqual(set(plans.NEEDS) - {f for _, f, _ in lamps}, {"websites"})  # stands beside the programs

@@ -474,7 +474,7 @@ function renderGraces() {
   $("waitBox").title = andList(nums(good)) + " can't be taken back afterwards. " + (good.length > 1 ? "They wait" : "It waits") + " that long, and can still be stopped. The rest happens at once." + (w.fixed ? " Your rules ask for this." : "");
   $("waitOffer").hidden = !(askedToWait && w.offer);
   if (askedToWait && w.offer) $("waitOffer").innerHTML = "<strong>Time to change your mind</strong> comes with the " + esc(w.offer.plan) + " plan: " + andList(nums(good)) + " would wait " + long(w.seconds) +
-    " first, with a button that still stops " + (good.length > 1 ? "them" : "it") + '. <a href="' + payAt(w.offer.url) + '" target="_blank" rel="noreferrer">Start its 7-day free trial</a>, then ' + keyHow() + ".";
+    " first, with a button that still stops " + (good.length > 1 ? "them" : "it") + '. <a href="' + payAt(w.offer.url) + '" target="_blank" rel="noreferrer">Start its 14-day free trial</a>, then ' + keyHow() + ".";
 }
 
 const onPhone = !!window.REHEARSE_PHONE;  // this page is open on a paired phone, which decides about changes and nothing else
@@ -503,7 +503,7 @@ function codeSVG(rows) {
   return '<svg class="code" viewBox="0 0 ' + n + " " + n + '" shape-rendering="crispEdges" role="img" aria-label="A code for the camera of your phone"><path d="' + d + '"/></svg>';
 }
 function phonesHTML(p) {
-  const q = p.pairing || {}, trial = (o, what) => '<p class="offer">' + what + " with the " + esc(o.plan) + ' plan. <a href="' + payAt(o.url) + '" target="_blank" rel="noreferrer">Start its 7-day free trial</a>, then ' + keyHow() + ".</p>";
+  const q = p.pairing || {}, trial = (o, what) => '<p class="offer">' + what + " with the " + esc(o.plan) + ' plan. <a href="' + payAt(o.url) + '" target="_blank" rel="noreferrer">Start its 14-day free trial</a>, then ' + keyHow() + ".</p>";
   let h = '<h2 tabindex="-1" autofocus>Approve from your phone</h2>', buttons = '<button class="quiet" id="phonesClose">Close</button>';
   const trouble = q.why ? '<p class="warn">' + esc(q.why) + "</p>" : "";
   if (q.state === "waiting") {
@@ -654,7 +654,7 @@ function blocked() {
 }
 
 function upsell() {
-  return "Undoing it for you comes with the " + esc(data.undo_needs.plan) + ' plan. <a href="' + payAt(data.undo_needs.url) + '" target="_blank" rel="noreferrer">Start its 7-day free trial</a>, then ' + keyHow() + ".";
+  return "Undoing it for you comes with the " + esc(data.undo_needs.plan) + ' plan. <a href="' + payAt(data.undo_needs.url) + '" target="_blank" rel="noreferrer">Start its 14-day free trial</a>, then ' + keyHow() + ".";
 }
 function backable() { return ((data.partway || {}).ids || []).filter((i) => byId(i) && (byId(i).undo || {}).can); }
 function partwayHTML() {
@@ -801,8 +801,8 @@ function renderRuns() {
     runs.map(runHTML).join("") + "</ol></div>" +
     (free ? '<p class="offer">' + (free.left ? "Without a plan, programs run " + free.of + " times a day. " + (free.left === 1 ? "One run is" : free.left + " runs are") + " left today."
       : "Today’s " + free.of + " free runs are used up. Programs run again from midnight on, and everything else goes on as always.") +
-      " With the " + esc(free.plan) + ' plan there is no limit. <a href="' + payAt(free.url) + '" target="_blank" rel="noreferrer">Start its 7-day free trial</a>, then ' + keyHow() + ".</p>" : "") +
-    (askedForPlan && t.offer ? '<p class="offer">Applying only what passes the tests comes with the ' + esc(t.offer.plan) + ' plan. <a href="' + payAt(t.offer.url) + '" target="_blank" rel="noreferrer">Start its 7-day free trial</a>, then ' + keyHow() + ".</p>" :
+      " With the " + esc(free.plan) + ' plan there is no limit. <a href="' + payAt(free.url) + '" target="_blank" rel="noreferrer">Start its 14-day free trial</a>, then ' + keyHow() + ".</p>" : "") +
+    (askedForPlan && t.offer ? '<p class="offer">Applying only what passes the tests comes with the ' + esc(t.offer.plan) + ' plan. <a href="' + payAt(t.offer.url) + '" target="_blank" rel="noreferrer">Start its 14-day free trial</a>, then ' + keyHow() + ".</p>" :
       testsFirst() ? '<p class="offer">When you apply, ' + andList(gates().names.map((c) => "<code>" + esc(c) + "</code>")) + (gates().names.length > 1 ? " run" : " runs") + " once more, on exactly the changes that you have ticked. If " + (gates().names.length > 1 ? "one of them" : "it") + " fails, nothing happens.</p>" : "");
 }
 async function openRun(n) {

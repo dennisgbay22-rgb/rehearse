@@ -153,7 +153,7 @@ class WhatThePlansCost(unittest.TestCase):
 
     def test_every_page_says_the_same(self):
         home = self.plans("index.html")
-        self.assertEqual({name: len(links) for name, (_, links) in home.items()}, {"Free": 0, "Pro": 2, "Team": 2, "Enterprise": 2})
+        self.assertEqual({name: len(links) for name, (_, links) in home.items()}, {"Free": 0, "Pro": 2, "Team": 2, "Production Control": 2})
         shown = [p for p in os.listdir(os.path.join(ROOT, "docs")) if p.endswith(".html") and self.plans(p)]
         self.assertIn("claude-code.html", shown)
         for page in shown:
@@ -165,6 +165,19 @@ class WhatThePlansCost(unittest.TestCase):
             self.assertEqual([x for x in links if x not in readme], [], name)
             if name.lower() in CHECKOUT:  # the trial that Rehearse itself offers
                 self.assertIn(CHECKOUT[name.lower()], links)
+
+    def test_every_page_says_the_same_about_trials(self):
+        """How long one lasts, and that companies may try the free version at work: nowhere anything else."""
+        said = {}
+        for folder in ("docs", ".", "claude-plugin", "rehearse"):
+            for name in sorted(os.listdir(os.path.join(ROOT, folder))):
+                if name.endswith((".html", ".md", ".py")) and name != "CHANGELOG.md":
+                    with open(os.path.join(ROOT, folder, name), encoding="utf-8") as f:
+                        said[os.path.join(folder, name)] = set(re.findall(r"(\d+)-day (?:free )?trial|cancel within (\d+) days", f.read()))
+        self.assertEqual({days for found in said.values() for pair in found for days in pair if days}, {"14"}, {k: v for k, v in said.items() if v})
+        for page in [p for p in os.listdir(os.path.join(ROOT, "docs")) if p.endswith(".html") and self.plans(p)]:
+            with open(os.path.join(ROOT, "docs", page), encoding="utf-8") as f:
+                self.assertIn("blob/main/TRIAL.md", f.read(), page)
 
 
 class TheVersion(unittest.TestCase):
@@ -283,6 +296,16 @@ class InOneFolder(Alone):
         said = self.ok("rehearse_review")  # nothing is waiting, so nothing opens
         self.assertTrue(said.startswith("Nothing is waiting for the user.\nWhat has been decided so far"), said)
         self.assertEqual(len(self.addresses()), 1)
+        said = self.ok("rehearse_review", user_asked=True)  # the person finds it whenever they ask for it
+        self.assertTrue(said.startswith("The review page is open in the user's browser. Nothing is waiting for the user.\nWhat has been decided so far"), said)
+        self.assertEqual(len(self.addresses()), 2)
+
+    def test_the_page_opens_before_the_first_job(self):
+        """Nobody has to give a job first to pair a phone there."""
+        self.assertEqual(self.ok("rehearse_review", user_asked=True), "The review page is open in the user's browser. Nothing is waiting for the user.")
+        self.as_a_person()
+        shown = self.changes()
+        self.assertEqual((shown["units"], bool(shown["phones"])), ([], True))
 
     def test_claude_is_never_told_where_the_page_is(self):
         said = [self.ok("write_file", path="a.txt", content="x\n"), self.ok("rehearse_status"), self.ok("rehearse_review")]

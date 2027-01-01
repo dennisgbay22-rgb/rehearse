@@ -102,6 +102,10 @@ class TheLicences(unittest.TestCase):
                         self.assertTrue(os.path.exists(os.path.join(folder, name)), name)
                 self.assertIn("(LICENSE.md)", guide)
                 self.assertIn("(COMMERCIAL.md)", guide)
+                with open(os.path.join(folder, "SECURITY.md"), encoding="utf-8") as f:
+                    flaw = f.read()
+                self.assertIn("https://github.com/dennisgbay22-rgb/rehearse/security/advisories/new", flaw)
+                self.assertIn("mailto:dennisgbay22@gmail.com", flaw)
 
 
 class TheLock(unittest.TestCase):

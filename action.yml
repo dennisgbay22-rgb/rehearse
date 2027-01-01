@@ -1,5 +1,5 @@
 name: 'Rehearse: Approve AI Agent Changes'
-description: "Your AI agent's changes become one checklist on the pull request. Approve with /rehearse apply: real, in order, exactly once."
+description: "Every change your AI agent makes waits in one checklist on the pull request. Approve with /rehearse apply: once, in order."  # no apostrophe: the Marketplace leaves it out
 author: Dennis Norman Brown
 branding:
   icon: check-square

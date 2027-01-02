@@ -1,6 +1,6 @@
 # Rehearse commercial licence
 
-Copyright 2026 Dennis Norman Brown. This version came with Rehearse 1.0.0, in January 2027.
+Copyright 2026 Dennis Norman Brown. This version came with Rehearse 1.0.1, in January 2027.
 
 Rehearse's public licence, the [PolyForm Noncommercial License 1.0.0](LICENCE.md), allows noncommercial use only. This
 licence comes with every paid [plan](README.md#pricing). It gives you, the person or company with the plan, the right to use

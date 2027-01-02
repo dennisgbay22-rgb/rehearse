@@ -153,7 +153,7 @@ class BigFiles:
     def _copy(self, source, rel):
         """Stage a copy of a file, as it is or as this rehearsal has made it. Returns (the change, whether it changes
         anything, the source's name)."""
-        given = source.strip() if isinstance(source, str) else ""
+        given = self._a_path(source) if isinstance(source, str) else ""
         real, drop = os.path.realpath(given), os.path.realpath(self.drop)
         if os.path.isabs(given) and real.startswith(drop + os.sep):  # something the agent made with its own tools
             name, path, staged = os.path.basename(real), real, None

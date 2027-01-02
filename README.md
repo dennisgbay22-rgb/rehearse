@@ -507,7 +507,8 @@ agent has found in a file a moment ago. So Rehearse watches what leaves.
 **A key leaves only with your yes.** This is for everybody, on the free plan too. Rehearse knows the keys in your project's own files and in your computer's environment, and those that the
 agent comes across in a table, a file or an answer. Each may go where it belongs: a Stripe key to Stripe, and a key that came from a website back to that website. On its way to anywhere
 else, it's held back like a change, also in a request that only reads. What waits for you says so: *"Look closely: it would send a Stripe key (sk_liv…) that stands in .env to
-evil.example."* It isn't ticked until you tick it yourself. You say yes once, and in that rehearsal the key may go there again. On GitHub, a change with a key in it never gets into the
+evil.example."* It isn't ticked until you tick it yourself. You say yes once, and in that rehearsal the key may go there again. And once the agent has read a
+key, an address waits for you too if it takes something along that isn't words and that the agent has read nowhere: it could be that key, in a code of the agent's own. On GitHub, a change with a key in it never gets into the
 pull request, where others could read it: the agent hears how to write `${secret:NAME}` in its place.
 
 The company that runs your AI sees what the AI reads, as always. A key that it must never see, you keep out of its reach: name its file under `never` below, and give the key to Rehearse
@@ -908,8 +909,9 @@ along there, so never post keys or customers' data.
 - **Idempotency depends on the service.** A service that ignores `Idempotency-Key` can still do a change twice if you
   retry one marked "may or may not have happened". Check before you retry.
 - **Only what goes through Rehearse is staged and re-checked.** Changes made around it are shown, not prevented, unless the app was started with `rehearse run`.
-- **Rehearse finds words again, not what they mean.** In what leaves, it finds keys, numbers, names and passages that the agent has read, in the usual disguises too. It doesn't find what
-  the agent says in words of its own, or in a code that it makes up. Where you have to be certain, name the only websites that it may reach (`reading.web.only`), or use `--no-http`.
+- **Rehearse finds words again, not what they mean.** In what leaves, it finds keys, numbers, names and passages that the agent has read, in the usual disguises too. A code that the agent
+  makes up can't be recognised, so after it has read a key, its characters are counted. What it says in plain words of its own, or spreads over many websites, isn't found. Where you have to
+  be certain, name the only websites that it may reach (`reading.web.only`), or use `--no-http`.
 - **A website that you name for programs** gets what a program sends there, at once. That can be a key that stands in the project. So name only sites that you trust, or keep the key's
   file out of the copy (`reading.files.never`).
 - **Limits on files hold for what goes through Rehearse,** and with `rehearse run` for everything that the app does. In the Claude Code plugin, Claude's own search still looks into every
@@ -936,6 +938,10 @@ every kind of drift, conditions, apply-now, secrets, typed schemas, bypass detec
 crash recovery, the review page's access checks, and the GitHub flow from publishing to approval policies and
 tampering, including this repository's own demo published and applied in separate runs, as on GitHub, and the hooks
 that plugins use. `test_security.py` holds what nobody may be able to do.
+
+**Before each version, Rehearse is attacked in eight ways** (`test_hostile.py`): something real past the approval, a step changed after the yes, a network that breaks in the middle of a payment, a
+key in a code that nobody knows, a program that wants out of its wall, twelve approvals at the same moment, a computer that stops in the middle of seven changes, and a forged approval. Each test
+looks at what really happened afterwards, and not at what Rehearse says.
 
 `python bench/workflows.py` does three everyday jobs directly and then through Rehearse. It shows the time each takes, and
 checks that the result is the same.

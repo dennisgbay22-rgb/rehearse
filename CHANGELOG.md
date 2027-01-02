@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.0.1
+
+Rehearse was attacked on purpose in eight ways, and what didn't hold is repaired. Please update. The eight attacks are in `tests/test_hostile.py` and run with every version from now on.
+
+- **The same change could happen twice.** When the program that had a rehearsal open was too busy to answer for a second, `rehearse review` opened it once more. Then there were two review
+  pages that knew nothing of each other, and a yes on both did the same thing twice. Now the system itself lets only one program have a rehearsal open.
+- **Two rehearsals of one folder don't take each other's work away.** If you approved both at the same moment, both could say that their changes were applied, and one version of a file was gone
+  without a word. Now one goes after the other. The second sees what the first has changed, and nothing of it happens before you have looked at it again.
+- **Stop counts from the moment you press it.** What waits a while after your yes could still go out, although you had pressed Stop in time, if the agent kept Rehearse busy just then, for example
+  with a slow website. Whoever sits at the review page also goes before the agent now.
+- **Done means done.** When a service answered a change with "send it to this other address" (HTTP 301, 307 or 308, as from `http://` to `https://`), it was shown as done, although nothing had
+  happened. Now it is shown as not done, with the address. The same goes for undoing, and a company's own check that leads to a page to sign in on isn't taken for a yes.
+- **Half an answer goes nowhere.** If the line breaks in the middle of an answer, the change is done, and nothing after it uses the half that arrived. A page that is cut off isn't taken for the whole.
+- **What may have happened already isn't ticked by itself** any more, after you open the page again. You look there first, and tick it yourself.
+- **A key in a code that nobody knows.** Rehearse finds a key in the usual disguises. An agent could invent one of its own. So once it has read a key, Rehearse also counts: an address that takes more
+  than a few characters along that are no words, and that the agent has read nowhere, waits for your yes. [What that can't do](README.md#limits-of-this-version)
+- **A program behind the wall can't take the whole computer.** It is stopped when it runs more than 3,000 programs at a time (or more than half of what the system allows your account, as on a Mac), or takes nearly all of the memory or of the room on the disk.
+- **On a Mac, too, everything that a program has started ends with it,** also a helper that went its own way.
+- **Nobody writes an approval into a file.** An approval that waits for its time has a seal, made with a key that is never on the disk. After a restart of the computer you are asked again.
+- **What only claims to read waits for you.** That is a tool of another server that says so, although it is called `delete_customer` or gets an `UPDATE`. And it is a GET that sets something off: an
+  address of Zapier or IFTTT, one like `/orders/5/cancel`, and those where a computer in the cloud gives out its own keys.
+- **Nothing keeps you waiting for ever.** A statement may take 30 seconds in the rehearsal, and a website that sends one letter at a time is given up.
+- **After a power cut** the record of what was under way is there, and a file that was half written is taken away.
+- **A Mac finds a file under a name with other capitals too.** Rehearse goes by the name that the disk has for it now. Before, an agent on a Mac could miss a rule of yours that
+  names a folder, by writing its name with other capitals. And it could read Rehearse's own records that way, if you had put them into the project's folder. They lie in your home folder
+  unless you have chosen another place.
+- Two rehearsals that begin in the same second can't get the same name. And with Python 3.9 and 3.10, an agent that sends two SQL statements at once gets a clear answer.
+- On Linux, `rehearse run` also works with a program that `uv` keeps in your home folder behind a link, as its Pythons are. Before, the wall couldn't be built for those.
+- On Windows, a path to another computer (`\\\\server\\share`) is refused before Windows looks there and signs in as you.
+
 ## 1.0.0
 
 Everything that Rehearse did, it still does, in the same way. What is new is about who says yes, what an agent may read, and whose rules count.

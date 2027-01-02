@@ -9,9 +9,15 @@ record of what waits first, so it can never happen twice. If this computer was a
 changes wait for a person again: nobody expects yesterday's email to go out when they open their laptop.
 
 The agent's app may be closed meanwhile, and Rehearse with it. keeper.py sees the approval through then.
+
+Stop counts from the moment it is pressed, also while an agent keeps Rehearse busy. And the record of what waits has a seal, made with a key that is never
+written down: an approval that somebody has put into the file by hand, past the review page, isn't one.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
 import threading
 import time
 
@@ -42,6 +48,14 @@ class Grace:
     keeper = None   # the program that goes on when this one is closed: keeper.py
     _clock = None
     _going = None   # what waited and is happening at this moment
+    seal_key = b""
+
+    def _seal(self, g):
+        what = json.dumps([self.state["session"], {k: v for k, v in g.items() if k != "seal"}], sort_keys=True, default=str)
+        return hmac.new(self.seal_key, what.encode("utf-8", "surrogatepass"), hashlib.sha256).hexdigest()
+
+    def _approved_here(self, g):
+        return hmac.compare_digest(str(g.get("seal")), self._seal(g))
 
     # how long
 
@@ -90,6 +104,7 @@ class Grace:
         g = {"id": "g%d" % self.state["graces"], "ids": list(ids), "since": now, "until": now + seconds, "accept": sorted(accept), "force": [i for i in ids if i in force],
              "versions": {i: self.version(self.units[i]) for i in ids}, "by": events.current(), "tests": list(tests) if self._files_in(ids) else [],
              "fixed": seconds <= self._governance().wait}
+        g["seal"] = self._seal(g)
         all_of_them.append(g)
         self.state.pop("graced", None)
         self.save()
@@ -111,7 +126,9 @@ class Grace:
             while more:
                 out |= more
                 more = {i for i in g["ids"] if i not in out and any(d in out for d in self.deps(self.units[i]))}
-            g["ids"] = [i for i in g["ids"] if i not in out]
+            if out:
+                g["ids"] = [i for i in g["ids"] if i not in out]
+                g["seal"] = self._seal(g)
             gone |= out
         if gone:
             self.state["grace"] = [g for g in self.state["grace"] if g["ids"]]
@@ -120,17 +137,34 @@ class Grace:
 
     # changing one's mind
 
+    @property
+    def _stops(self):
+        return self.__dict__.setdefault("_being_stopped", [])
+
+    def _stopped(self, i):
+        """Whether somebody is stopping this at the moment. They may still wait for their turn."""
+        now = [s for s in list(self._stops) if s["ids"] is None or i in s["ids"]]
+        for s in now:
+            s["caught"].add(i)
+        return bool(now)
+
     def call_off(self, ids=None, actor=None):
         """Somebody changed their mind. These go back on the list as if nobody had approved them: all of them, or some."""
-        with self.lock, events.acting(actor or events.current() or events.person()):
-            gone = self._let_go(self.waiting_to_happen() if ids is None else ids)
-            for i in gone:
-                self._note(self.units[i], "stopped", "back on the list: %s changed their mind" % ((events.current() or {}).get("name") or "somebody"))
-            if gone:
-                self.state.pop("graced", None)
-                self.save()
-                events.emit("apply.called_off", session=self.state["session"], changes=self._numbers_of(gone))
-            return {"stopped": gone}
+        mine = {"ids": None if ids is None else set(ids), "caught": set()}
+        self._stops.append(mine)  # from here on it counts
+        try:
+            with self.lock, events.acting(actor or events.current() or events.person()):
+                gone = self._let_go(self.waiting_to_happen() if ids is None else ids)
+                gone += [i for i in sorted(mine["caught"], key=lambda i: self.units[i]["n"]) if i not in gone and self.units[i]["status"] in PENDING]
+                for i in gone:
+                    self._note(self.units[i], "stopped", "back on the list: %s changed their mind" % ((events.current() or {}).get("name") or "somebody"))
+                if gone:
+                    self.state.pop("graced", None)
+                    self.save()
+                    events.emit("apply.called_off", session=self.state["session"], changes=self._numbers_of(gone))
+                return {"stopped": gone}
+        finally:
+            self._stops.remove(mine)
 
     def hurry(self, actor=None):
         """Don't wait any longer, where it isn't the rules that say so."""
@@ -197,7 +231,7 @@ class Grace:
     def _go_ahead(self, gid, at_once=False):
         with self.lock:
             g = next((x for x in self.state.get("grace") or [] if x["id"] == gid), None)
-            if g is None:
+            if g is None or any([self._stopped(i) for i in g["ids"]]):  # whoever is stopping it has the next turn
                 return None
             self.state["grace"] = [x for x in self.state["grace"] if x is not g]  # first, so that nothing can make it happen twice
             numbers = self._numbers_of(g["ids"])
@@ -222,15 +256,17 @@ class Grace:
         self.state["graced"] = {"at": time.time(), "why": "late", "changes": numbers, "until": g["until"]}
         self.save()
         for i in g["ids"]:
-            self._note(self.units[i], "waiting", "nothing was running at %s, when the time was up" % at(g["until"]))
+            self._note(self.units[i], "waiting", "nothing was running at %s, when the time was up" % at(g["until"]) if time.time() > g["until"] else
+                       "Rehearse was closed while it waited")
         events.emit("apply.stopped", session=self.state["session"], reason="this computer was asleep or Rehearse was closed when the time was up", changes=numbers,
                     late=True)
 
     def _grace_after_load(self):
-        """What waited when Rehearse was closed goes on if its time isn't up yet."""
+        """What waited when Rehearse was closed goes on if its time isn't up yet, and if it was approved here: keeper.py knows the key to the seal. After a
+        restart of the computer nobody does, so the person is asked again."""
         with self.lock:
             for g in list(self.state.get("grace") or []):
-                if time.time() - g["until"] > LATE:
+                if time.time() - g["until"] > LATE or not self._approved_here(g):
                     self.state["grace"].remove(g)
                     self._too_late(g, self._numbers_of(g["ids"]))
         self.watch_the_clock()

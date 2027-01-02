@@ -463,9 +463,8 @@ class Programs:
     def _stage_copy(self):
         if "_the_copy" not in self.__dict__:
             throw_away(self._stage_folder())
-            ours = os.path.normcase(os.path.realpath(self.home))
-            self._the_copy = Copy(self.root, self._stage_folder(), lambda name, st: stat.S_ISDIR(st.st_mode) and os.path.normcase(
-                os.path.join(self.root, name)) == ours or not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode) or stat.S_ISLNK(st.st_mode)),
+            self._the_copy = Copy(self.root, self._stage_folder(), lambda name, st: stat.S_ISDIR(st.st_mode) and self._is_ours(
+                os.path.join(self.root, name)) or not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode) or stat.S_ISLNK(st.st_mode)),
                 self.wall.same_place)
         return self._the_copy
 
@@ -720,7 +719,10 @@ class Programs:
                     raise ToolError("%s: no such folder" % now.folder)
                 now.began = time.time()
                 now.ran = self._behind_the_wall(now.command, now.folder, now.seconds, now.stop, now.printed)
-                if now.ran.refused_why:  # by another wall than ours, which has looked at what it did
+                if now.ran.hungry:  # it may have filled the disk, so nothing of it stays. The next run makes a new copy
+                    self.__dict__.pop("_the_copy", None)
+                    throw_away(self._stage_folder())
+                elif now.ran.refused_why:  # by another wall than ours, which has looked at what it did
                     self._stage_copy.put_back()
                 else:
                     self._gather(now)
@@ -786,12 +788,12 @@ class Programs:
             raise ToolError(now.problem)
         ran, output = now.ran, plain(now.ran.output)
         self.saw(["programs"], shortened(output))
-        ended = "was stopped after %s" if ran.stopped else "was ended after %s, because its time was up (`seconds` gives it more)" if ran.late else (
+        ended = "was stopped after %s. " + ran.hungry if ran.hungry else "was stopped after %s" if ran.stopped else "was ended after %s, because its time was up (`seconds` gives it more)" if ran.late else (
             "ended well (exit code 0) after %s" if ran.code == 0 else "failed (exit code " + str(ran.code) + ") after %s")
-        said = ["`%s` %s, in a copy of the workspace that has your staged changes in it." % (now.command, ended % lasted(ran.seconds)),
+        said = ["`%s` %s" % (now.command, ended % lasted(ran.seconds)) + ("" if ran.hungry else ", in a copy of the workspace that has your staged changes in it."),
                 shortened(output).strip() or "(It printed nothing.)"]
         kept = self._keep(now, said)
-        if ran.refused_why:  # the reason is for the person, on the page
+        if ran.refused_why or ran.hungry:  # the reason is for the person, on the page
             said.append("Nothing that it changed is kept.")
         if ran.refused:
             said.append("It wanted to reach %s, which it may not. The user has allowed programs only %s." % (
@@ -832,11 +834,15 @@ class Programs:
         if len(now.new) + len(now.gone) > MOST_FILES:
             said.append("It changed more than %d files, which is more than a person can look at. None of them is kept." % MOST_FILES)
             return []
-        units = []
+        units, other_names = [], set()
         for name, blob, mode, was in now.new + [(name, None, None, was) for name, was in now.gone]:
             try:
-                if self._rel(name) != name:
-                    raise ToolError("it leads somewhere else")
+                real = self._rel(name)
+                if real != name:
+                    other_names.add(real)
+                    raise ToolError("on this disk that is the same file as %s" % real if real.casefold() == name.casefold() else "it leads somewhere else")
+                if blob is None and name in other_names:  # only the capitals of its name have changed, and it isn't deleted for that
+                    continue
                 staged = self._staged_file(name)
                 if (staged["payload"]["final_blob"] if staged else None) != (was[1] if was and was[0] == "staged" else None):
                     raise ToolError("it was changed in the rehearsal meanwhile")

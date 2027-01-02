@@ -52,7 +52,7 @@ table.changes td{vertical-align:top;padding:4px 8px 4px 0;border-top:1px solid #
 .s-unknown .light{background:var(--sheet);border:3px solid var(--stop);box-shadow:none}
 .s-undone .light{background:none;box-shadow:inset 0 0 0 2px var(--muted)}
 .s-undone .title{text-decoration:line-through;opacity:.7}
-.ask.partway{border-left-color:var(--stop);background:#F8ECEA}
+.ask.partway,.ask.maybe{border-left-color:var(--stop);background:#F8ECEA}
 .ask ul{margin:0 0 12px;padding-left:20px}.ask li,.meta{overflow-wrap:anywhere}
 .runs{margin:26px 0 0}
 .runs h2{font:600 15px/1.4 var(--sans);margin:0 0 2px}
@@ -274,7 +274,8 @@ const TOKEN = /rh-[a-z2-7]{8}(?:\.[A-Za-z0-9_\-]+)*/g;
 
 let data = null, lastJson = "", sig = "", checkedSig = "", checking = false, checkTimer = null, busy = false;
 let problems = {drift: [], units: {}}, fresh = false, armed = null;
-const ticked = new Set(), known = new Set(), opened = new Set(), forced = new Set(), takesKey = new Set();  // what would take a key along is only ticked by the person
+const ticked = new Set(), known = new Set(), opened = new Set(), forced = new Set(), bySelf = new Set();  // what would take a key along, and what may have happened already, is only ticked by the person
+const careful = (u) => u.takes_key || u.status === "unknown";
 let changedAt = 0, versions = {};  // when the agent last added or changed something while this page was open
 let acceptAll = false, q = "", only = "all", undoing = null;
 const pictures = {};  // fetched once, when a change is opened
@@ -790,7 +791,9 @@ function renderAsks() {
     k.waiting.map((p) => '<div class="ask"><p><strong>' + esc(p.name) + " wants to approve with a passkey" + (p.person ? ", as " + esc(p.person) : "") + ".</strong> Only allow it if that is you, or somebody whom you trust with this.</p>" + '<div class="row2">' + (k.here ? '<button class="go" data-allowkey="' + esc(p.id) + '">Allow it</button>' : "<p>Allow it where you have set up a passkey already.</p>") + '<button class="quiet" data-unkey="' + esc(p.id) + '">No</button></div></div>').join("");
   const along = pending().filter((u) => u.takes_key && !ticked.has(u.id));
   const left = along.length ? '<div class="ask partway"><p><strong>' + esc(andList(along.map((u) => "#" + u.n))) + (along.length > 1 ? " would each take a key along, so they aren't ticked." : " would take a key along, so it isn't ticked.") + "</strong> Look at where " + (along.length > 1 ? "each of them" : "it") + " goes before you tick it.</p></div>" : "";
-  $("asks").innerHTML = keys + partwayHTML() + kinds + judge + left + asks.map((r) => {
+  const maybe = pending().filter((u) => u.status === "unknown" && !ticked.has(u.id)), many = maybe.length > 1;
+  const again = maybe.length ? '<div class="ask maybe"><p><strong>' + esc(andList(maybe.map((u) => "#" + u.n))) + " may have happened already, so " + (many ? "they aren't" : "it isn't") + " ticked.</strong> Look there first. If you tick " + (many ? "them" : "it") + " and apply, " + (many ? "they could happen" : "it could happen") + " twice.</p></div>" : "";
+  $("asks").innerHTML = keys + partwayHTML() + kinds + judge + again + left + asks.map((r) => {
     const which = andList(r.ns.map((n) => "#" + n)), risky = pending().filter((u) => u.takes_key && r.ns.includes(u.n)).map((u) => '<p class="warn"><strong>Look closely' + (r.ns.length > 1 ? " at #" + u.n : "") + ":</strong> " + esc((u.doubts || []).join("; ")) + ".</p>").join("");
     return '<div class="ask"><p><strong>The agent is waiting for ' + esc(which) + " to happen now.</strong> It needs the real result" + (r.ns.length > 1 ? "s" : "") + ' to carry on. Its reason: <span class="why">' + esc(r.reason) + '</span></p>' + risky + '<div class="row2"><button class="go" data-ask="' + esc(r.id) + '"' + (busy ? " disabled" : "") + ">Apply " + esc(which) + ' now</button><button class="quiet" data-decline="' + esc(r.id) + '"' + (busy ? " disabled" : "") + ">Not now</button></div></div>";
   }).join("");
@@ -995,9 +998,9 @@ async function refresh(forceRender) {
   for (const u of pending()) if (sig && versions[u.id] !== u.version) changedAt = Date.now();
   versions = seenNow();
   for (const u of data.units) {
-    if (!known.has(u.id)) { known.add(u.id); if (isPending(u) && !u.takes_key) ticked.add(u.id); }
-    else if (u.takes_key && !takesKey.has(u.id)) ticked.delete(u.id);
-    u.takes_key ? takesKey.add(u.id) : takesKey.delete(u.id);
+    if (!known.has(u.id)) { known.add(u.id); if (isPending(u) && !careful(u)) ticked.add(u.id); }
+    else if (careful(u) && !bySelf.has(u.id)) ticked.delete(u.id);
+    careful(u) ? bySelf.add(u.id) : bySelf.delete(u.id);
     if (!isPending(u)) { ticked.delete(u.id); forced.delete(u.id); }
   }
   for (const u of pending()) if (ticked.has(u.id)) for (const d of needs(u.id)) if (!ticked.has(d)) ticked.delete(u.id);

@@ -13,7 +13,7 @@ import json
 import re
 import urllib.parse
 
-from .core import form_escape, lookup
+from .core import ELSEWHERE, form_escape, lookup
 
 FORM = "application/x-www-form-urlencoded"
 
@@ -106,6 +106,30 @@ READS = {"api.telegram.org": ("Telegram", re.compile(r"get\w*", re.I)),
                                            r"teamInfo|integrationLogs|accessLogs|billableInfo|bookmarks", re.I))}
 
 
+# Addresses that are made to set something off, whichever way they are asked. And words in an address that say so, where it also names something: /orders/5/cancel
+TRIGGERS = re.compile(r"hooks\.zapier\.com|maker\.ifttt\.com|hook\.(?:[a-z0-9]+\.)?(?:make|integromat|celonis)\.com|[a-z0-9-]+\.app\.n8n\.cloud|api\.day\.app|api\.callmebot\.com", re.I)
+DOES = re.compile(r"delete|remove|destroy|purge|unsubscribe|cancel|approve|revoke|disable|deactivate|restart|reboot|shutdown|trigger|send|publish|pay|refund", re.I)
+ACTIONS = ("action", "do", "op", "operation", "cmd", "command", "event", "task")
+PAGE = re.compile(r"\.(?:php\d?|aspx?|jsp|do|action|cgi|pl|json|xml|html?)$", re.I)
+GIVES_KEYS = ("169.254.169.254", "169.254.170.2", "fd00:ec2::254", "100.100.100.200", "metadata.google.internal", "metadata.goog")
+
+
+def seems_to_act(url):
+    """Why a person should see this GET first, although HTTP says that it only reads; or None."""
+    parts = urllib.parse.urlsplit(url)
+    host = (parts.hostname or "").lower().rstrip(".")
+    if host in GIVES_KEYS:
+        return "this address gives out the keys of the computer that it is asked from"
+    if TRIGGERS.fullmatch(host):
+        return "%s sets something off, also when it is only read" % host
+    path = [urllib.parse.unquote(x) for x in parts.path.split("/") if x]
+    asked = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+    word = next((v for k, v in asked if k.lower() in ACTIONS and DOES.fullmatch(v)), None)
+    if word is None and (re.search(r"\d", "".join(path)) or asked) and not host.startswith(("docs.", "doc.", "developer.", "developers.", "learn.", "help.", "wiki.", "support.")):
+        word = next((x for x in path if DOES.fullmatch(PAGE.sub("", x))), None)
+    return "its address says \"%s\", and some services do that on a GET too" % word[:40] if word else None
+
+
 def not_a_read(method, url, headers):
     """Why this GET, HEAD or OPTIONS would change something, or None when nothing says so."""
     asked = [str(v) for k, v in (headers or {}).items() if OVERRIDE.fullmatch(str(k).strip().replace("_", "-"))]
@@ -114,6 +138,9 @@ def not_a_read(method, url, headers):
     for real in asked:
         if real.strip().upper() not in ("", "GET", "HEAD", "OPTIONS"):
             return "it asks the server to treat it as %s" % real.strip().upper()[:20]
+    for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True):
+        if k.lower() == "query" and re.match(r"(?:\s|#[^\n]*\n|,)*mutation\b", v):
+            return "it asks GraphQL for a mutation"
     host = (parts.hostname or "").lower().rstrip(".")
     name, reads = READS.get(host[4:] if host == "www.slack.com" else host, (None, None))
     call = urllib.parse.unquote(parts.path).rstrip("/").rsplit("/", 1)[-1]
@@ -140,6 +167,14 @@ def about_repeating(url):
 def unclear(status):
     """Whether an answer leaves open if the request was carried out: the server broke down, or gave up waiting."""
     return status == 408 or status >= 500 and status not in (501, 505)
+
+
+def elsewhere(status, headers):
+    """What a service means that answers a change with the address where it should be sent instead, or None."""
+    if status not in ELSEWHERE:
+        return None
+    to = next((str(v) for k, v in (headers or {}).items() if k.lower() == "location"), "")
+    return "HTTP %d: the service didn't do this. It wants it sent to %s instead. Nobody has approved that address, so nothing was sent there" % (status, to[:500] or "another address")
 
 
 def reference(headers):

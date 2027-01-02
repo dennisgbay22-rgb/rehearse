@@ -51,10 +51,12 @@ These limits are known:
   said. A company can run the relay itself.
 - **Whoever holds your unlocked phone** can approve with it. Remove a lost phone on the computer; from then on it opens nothing.
 - **The kernel.** Programs behind the wall use the same one as everything else. If you run code from people who mean you harm, use a virtual machine as well.
-- **Tools an agent has outside Rehearse** can change things directly. Rehearse shows such changes at review, but can't
-  prevent them.
-- **Reads are real.** An agent can put what it has read into the address of a page it asks for. For work with private
-  data, start Rehearse with `--no-http`, or on a network that only reaches the hosts you choose.
+- **Tools an agent has outside Rehearse** can change things directly, and Rehearse's own files with them. Rehearse shows such changes at review,
+  but can't prevent them, unless the app was started with `rehearse run`.
+- **Reads are real.** An agent can put what it has read into the address of a page it asks for. A key waits for your yes then, also in
+  disguise, and after the agent has read one, so does anything that isn't words. What it says in plain words goes out. For work with private
+  data, name the only websites that it may read (`reading.web.only`), start Rehearse with `--no-http`, or use a network that only reaches the
+  hosts you choose.
 - **A token in the agent's hands.** In GitHub Actions, an agent that holds a token that can write to the repository can
   act without Rehearse. Check out with `persist-credentials: false`, as [the example](examples/github/agent.yml) does,
   and keep the token out of the agent's environment.

@@ -704,7 +704,7 @@ class PRSession(Session):
                 raise Refusal("%s isn't marked as a tool that only reads. If it is one, name it in REHEARSE_READ_TOOLS, in the "
                               "approval workflow's env" % r["tool"])
 
-    def save(self):
+    def save(self, sure=False):
         if self.live and self.ref:
             if self._outside() == self.told and time.time() - self.told_at < 30:
                 return  # nothing yet that the branch has to know at once

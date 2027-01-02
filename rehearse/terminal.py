@@ -13,6 +13,7 @@ import sys
 import time
 
 from . import wall
+from .hunger import Hunger, end_all
 
 # Runs behind the wall, between it and an app that has a terminal. Ctrl+C has to reach the app alone, and not the wall around it: so the app is
 # a group of its own, the one that the terminal belongs to. And an app that puts itself to sleep (Ctrl+Z) is woken again, because there is no
@@ -40,33 +41,41 @@ def there():
     return os.name != "nt" and sys.stdin.isatty() and sys.stdout.isatty()
 
 
-def attend(line, env, fds=(), cwd=None):
+def attend(line, env, fds=(), cwd=None, hunger=None):
     """Run an app until it ends. Returns how it ended (wall.Ran)."""
-    return _until_it_ends(_with_a_terminal if there() else _as_it_is, line, env, fds, cwd)
+    return _until_it_ends(_with_a_terminal if there() else _as_it_is, line, env, fds, cwd, hunger)
 
 
-def without(line, env, fds=(), cwd=None):
+def without(line, env, fds=(), cwd=None, hunger=None):
     """The same for an app that nobody types into, also where there is a terminal."""
-    return _until_it_ends(_as_it_is, line, env, fds, cwd)
+    return _until_it_ends(_as_it_is, line, env, fds, cwd, hunger)
 
 
-def _until_it_ends(how, line, env, fds, cwd):
+def _until_it_ends(how, line, env, fds, cwd, hunger):
     began = time.monotonic()
-    code = how(line, env, fds, cwd)
-    return wall.Ran(code, b"", time.monotonic() - began)
+    if hunger is None and os.name != "nt":
+        hunger = Hunger(cwd or os.curdir)
+    ran = wall.Ran(how(line, env, fds, cwd, hunger), b"", time.monotonic() - began)
+    ran.hungry = hunger.why if hunger else None
+    return ran
 
 
-def _as_it_is(line, env, fds, cwd):
-    more = {} if os.name == "nt" else {"pass_fds": fds, "preexec_fn": wall._limits, "start_new_session": True}
+def _as_it_is(line, env, fds, cwd, hunger):
+    more = {} if os.name == "nt" else {"pass_fds": fds, "preexec_fn": hunger.begin, "start_new_session": True}
     p = subprocess.Popen(line, env=env, cwd=cwd, **more)
+    if hunger:
+        hunger.watch(p, _end)
     try:
         return p.wait()
     finally:  # also after Ctrl+C, or a signal that ends Rehearse
-        _end(p)
+        _end(p, hunger)
 
 
-def _end(p):
+def _end(p, hunger=None):
     """End it with whatever it has left running, as far as the system knows that it belongs to it."""
+    if p.poll() is None:
+        wall.end_inside(p)
+    end_all(p.pid, hunger.own if hunger else ())
     try:
         os.killpg(p.pid, signal.SIGKILL)
     except (AttributeError, ProcessLookupError, PermissionError):
@@ -75,7 +84,7 @@ def _end(p):
     p.wait()
 
 
-def _with_a_terminal(line, env, fds, cwd):
+def _with_a_terminal(line, env, fds, cwd, hunger):
     import fcntl
     import pty
     import termios
@@ -90,10 +99,11 @@ def _with_a_terminal(line, env, fds, cwd):
             pass
 
     def take_it():
-        wall._limits()
+        hunger.begin()
         fcntl.ioctl(0, termios.TIOCSCTTY, 0)
     same_size()
     p = subprocess.Popen(line, stdin=theirs, stdout=theirs, stderr=theirs, env=env, cwd=cwd, pass_fds=fds, start_new_session=True, preexec_fn=take_it)
+    hunger.watch(p, _end)
     os.close(theirs)
     before, resized = termios.tcgetattr(here), signal.signal(signal.SIGWINCH, same_size)
     try:
@@ -102,7 +112,7 @@ def _with_a_terminal(line, env, fds, cwd):
     finally:
         termios.tcsetattr(here, termios.TCSAFLUSH, before)
         signal.signal(signal.SIGWINCH, resized)
-        _end(p)
+        _end(p, hunger)
         os.close(ours)
     return p.wait()
 

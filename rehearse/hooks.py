@@ -59,7 +59,7 @@ def _run(hook, message, env, cwd):
 
         def ask():
             try:
-                box.append(fetch("POST", hook["url"], {"Content-Type": "application/json"}, data, timeout=seconds, stay=True))
+                box.append(fetch("POST", hook["url"], {"Content-Type": "application/json"}, data, timeout=seconds, stay=True, follow=False))  # a page to sign in on isn't a yes
             except Exception as e:  # noqa: BLE001 - whatever it was, it wasn't a yes
                 box.append(e)
         t = threading.Thread(target=ask, daemon=True)  # a clock of its own: an answer that trickles in never meets a socket's

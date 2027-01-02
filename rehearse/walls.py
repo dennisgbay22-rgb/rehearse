@@ -182,7 +182,7 @@ class Outside:
             line = self.command + ["run", at]
             # the wall itself ends a program whose time is up, and gets a little longer to say so
             env = environment(self.secrets)
-            ran = attend(line, env) if attend else _gathered(line, env, None if seconds is None else seconds + 20, stop, on_output)
+            ran = attend(line, env) if attend else _gathered(line, env, None if seconds is None else seconds + 20, stop, on_output, job["files"], self.forks or 1)
             return self._heard(job["answer"], ran)
         finally:
             shutil.rmtree(private, ignore_errors=True)
@@ -195,7 +195,7 @@ class Outside:
                 raise ValueError
         except (OSError, ValueError):
             if ran.stopped:
-                ran.refused_why = "It was stopped before %s was done with it." % (self.name or "the wall")
+                ran.refused_why = ran.hungry or "It was stopped before %s was done with it." % (self.name or "the wall")
                 return ran
             raise NoWall("%s ended without saying how the program went, so nothing of it is kept.%s" % (
                 self.name or "The wall", " It printed: " + ran.output.decode("utf-8", "replace").strip()[-300:] if ran.output.strip() else ""))
@@ -234,10 +234,11 @@ def _windows_environment(home):
                 REHEARSAL="1", NO_COLOR="1", PYTHONDONTWRITEBYTECODE="1", GIT_TERMINAL_PROMPT="0")
 
 
-def _gathered(line, env, seconds, stop, on_output):
+def _gathered(line, env, seconds, stop, on_output, folder, copies):
     """Run the wall and gather what it prints."""
     if os.name != "nt":
-        return wall._watch(line, env, [], None, 10 ** 9 if seconds is None else seconds, stop, on_output)
+        from .hunger import Hunger
+        return wall._watch(line, env, [], None, 10 ** 9 if seconds is None else seconds, stop, on_output, Hunger(folder, copies))
     began, kept, state = time.monotonic(), [b""], {"late": False, "stopped": False}
     p = subprocess.Popen(line, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, creationflags=0x00000200)
 

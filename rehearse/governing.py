@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 
 from . import budgets, engines, events, hooks, plans, reading, rules, triage
-from .core import APPLIED, APPLYING, PENDING, SKIPPED, STAGED, UNKNOWN, ToolError, fill_email, fill_request, fill_sql, sha, substitute
+from .core import APPLIED, APPLYING, PENDING, SKIPPED, STAGED, UNKNOWN, ToolError, _strings, fill_email, fill_request, fill_sql, sha, substitute
 
 
 def _names(ns):
@@ -132,12 +133,30 @@ class Governing:
         asks = self._ask_first(g, parts)
         if self._same_read(kind, payload) in self._let:
             return why
-        why += self._leaks(kind, payload, marks) + asks
+        keys = self._leaks(kind, payload, marks)
+        why += keys + ([] if keys else self._of_its_own(kind, payload, limits)) + asks
         why += ["the rule \"%s\" asks for a person%s" % (r.name, ": " + r.why.rstrip(".") if r.why else "") for r in fitting
                 if r.do == "ask" and any(x in str(r.source.get("when")) for x in ("carries", "outside"))]
         if no and self._place(kind, payload) not in self._let:
             why.append(no.text[:1].lower() + no.text[1:])
         return why
+
+    def _of_its_own(self, kind, payload, limits):
+        """Once the agent has read a key: an address that takes along what nobody can read might be that key, in a code that it has invented."""
+        if self.marks is None or self.marks.has_read is None:
+            return []
+        if kind == "web":
+            body = payload.get("body")
+            asked = [(payload["url"], [payload["url"], payload.get("headers"), body if isinstance(body, str) or body is None else json.dumps(body, default=str)])]
+        else:  # a tool that reads a website for the agent
+            asked = [(x, [x]) for x in _strings(payload["args"]) if re.match(r"https?://", x, re.I)]
+        for url, out in asked:
+            host = reading.site(url)[0]
+            if limits.vouched(url) or self._place(kind, payload) in self._let or not self.marks.made_up([x for x in out if x], host):
+                continue
+            return ["the agent has read a key (it %s), and this address takes something along to %s that isn't words and that it has read nowhere. That could be the key in a code of its own" % (
+                reading.came_from(self.marks.has_read), host)]
+        return []
 
     def _ask_first(self, g, parts):
         """OPA's or Cedar's word on a read, before it is real. A clear no stops it here. Returns why it waits for somebody, where that is what it

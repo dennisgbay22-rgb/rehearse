@@ -22,6 +22,7 @@ import unittest
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 
 import standin_apps
 from helpers import DIRECT, ROOT, FakeAPI
@@ -703,6 +704,27 @@ class WhatItNeedsToo(Case):
         self.assertEqual(inside.program_folders(os.path.join(top, "bin", "app")), [os.path.join(top, "bin"), os.path.join(top, "lib/node_modules")])
         self.assertEqual(inside.program_folders(os.path.join(top, "bin", "tool")), [os.path.join(top, "bin"), os.path.join(top, "tool/bin")])
         self.assertEqual(inside.program_folders("/usr/bin/env"), [])
+        os.symlink(os.path.join(top, "tool"), os.path.join(top, "now"))  # a folder on the way is a link
+        self.assertEqual(inside.program_folders(os.path.join(top, "now", "bin", "real")), [os.path.join(top, "now/bin"), os.path.join(top, "tool/bin")])
+
+    def test_an_app_that_lies_where_uv_keeps_its_pythons(self):
+        """Among the tools in the person's home folder, and the way to it leads over a link with a whole path in it."""
+        home = os.path.join(self.tmp, "person")
+        real, name, app = (os.path.join(home, p) for p in (".local/share/uv/python/thing-3.9.25/bin/app", ".local/share/uv/python/thing-3.9", ".local/bin/app"))
+        for p in (real, app):
+            os.makedirs(os.path.dirname(p))
+        with open(real, "w") as f:
+            f.write("#!/bin/sh\necho \"here $1\"; echo made > made.txt\n")
+        os.chmod(real, 0o755)
+        os.symlink(os.path.dirname(os.path.dirname(real)), name)
+        os.symlink(os.path.join(name, "bin", "app"), app)
+        self.env["HOME"] = home
+        with mock.patch.dict(os.environ, HOME=home):
+            self.assertEqual(inside.program_folders(app), [])
+        for path in (app, os.path.join(name, "bin", "app")):
+            out, said, ended = self.run_app("", "--new", command=[path, "I am"]).end()
+            self.assertEqual((out.strip(), ended), ("here I am", 0), said)
+            self.assertIn("1 change is waiting", said)
 
 
 class AI(BaseHTTPRequestHandler):

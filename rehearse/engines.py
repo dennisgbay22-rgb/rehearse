@@ -201,7 +201,7 @@ class Policy:
             if left <= 0:
                 raise PolicyError("no answer within %d seconds" % self.seconds)
             try:
-                status, _, text, found = fetch("POST", address, {"Content-Type": "application/json"}, json.dumps({"input": q}, default=str), timeout=max(left, 0.1), stay=True)
+                status, _, text, found = fetch("POST", address, {"Content-Type": "application/json"}, json.dumps({"input": q}, default=str), timeout=max(left, 0.1), stay=True, follow=False)
             except Exception as e:  # noqa: BLE001 - whatever it was, it wasn't an answer
                 raise PolicyError(str(getattr(e, "reason", None) or e))
             if status != 200 or not isinstance(found, dict):

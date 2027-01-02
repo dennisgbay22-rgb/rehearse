@@ -9,13 +9,10 @@ from __future__ import annotations
 import json
 import os
 import re
-import socket
-import ssl
 import time
-import urllib.error
 
 from . import events, plans, services
-from .core import (APPLIED, MASK, SECRET_HEADERS, SecretError, fetch, file_hash, fill_request, fill_secrets, mask_secrets,
+from .core import (APPLIED, MASK, SECRET_HEADERS, CutOff, SecretError, alone, fetch, file_hash, fill_request, fill_secrets, mask_secrets,
                    within)
 from .mcpclient import UpstreamError, result_text
 
@@ -149,18 +146,20 @@ class Undoing:
         self.save()
         try:
             if u["kind"] == "file":
-                if plan["before"] is None:
-                    os.unlink(plan["path"])
-                else:
-                    os.makedirs(os.path.dirname(plan["path"]), exist_ok=True)
-                    self.store.take(plan["before"], plan["path"], plan["mode"] or 0o644)
+                with alone(self.home, self.root, "file", 5):
+                    plan = self._undo_plan(u)  # as it is at this very moment
+                    if plan["before"] is None:
+                        os.unlink(plan["path"])
+                    else:
+                        os.makedirs(os.path.dirname(plan["path"]), exist_ok=True)
+                        self.store.take(plan["before"], plan["path"], plan["mode"] or 0o644)
                 self._manifest_note(u["payload"]["path"])
             elif u["kind"] == "web":
                 error = self._undo_web(u, plan)
             else:
                 res = self.ask(plan["server"], plan["tool"], plan["args"], timeout=300)
                 error = (result_text(res)[:500] or "the tool reported an error") if res.get("isError") else None
-        except (OSError, UpstreamError, SecretError) as e:
+        except (OSError, UpstreamError, SecretError, services.CannotUndo) as e:
             error = str(e)
         u.pop("undoing", None)
         if error is None:
@@ -175,12 +174,16 @@ class Undoing:
         headers = dict(sent["headers"], **{services.repeat_header(sent["url"]): "rehearse-%s-%s-undo%s" % (
             self.state["session"], u["id"], "-%d" % (refused + 1) if refused else "")})
         try:
-            status, _, text, parsed = fetch(sent["method"], sent["url"], headers, sent["body"], timeout=60, stay=bool(sent.get("stay")))
-        except (urllib.error.URLError, socket.timeout, ssl.SSLError, ValueError) as e:
+            status, rh, text, parsed = fetch(sent["method"], sent["url"], headers, sent["body"], timeout=60, stay=bool(sent.get("stay")), longest=300)
+        except CutOff as e:
+            if not 200 <= e.status < 300:
+                return "no complete answer came back (%s), so it may or may not have been undone" % e
+            return None
+        except (OSError, ValueError) as e:
             return "no complete answer came back (%s), so it may or may not have been undone" % getattr(e, "reason", e)
         if status in (404, 410):  # it is already gone
             return None
-        no = services.refused(sent["url"], parsed)
+        no = services.elsewhere(status, rh) or services.refused(sent["url"], parsed)
         if status >= 400:
             no = "HTTP %d: %s" % (status, mask_secrets(text, self.secrets).strip()[:400])
             if services.unclear(status):

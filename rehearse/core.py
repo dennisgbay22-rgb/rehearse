@@ -11,7 +11,10 @@ other's references, which a plain text search finds.
 from __future__ import annotations
 
 import base64
+import contextlib
+import errno
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -20,10 +23,13 @@ import socketserver
 import time
 import sqlite3
 import ssl
+import sys
 import tempfile
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import weakref
 from http.server import ThreadingHTTPServer
 
 from . import __version__
@@ -543,6 +549,21 @@ def sqlite_authorizer(action, *_):
     return sqlite3.SQLITE_OK
 
 
+SQL_SECONDS = 30
+
+
+def in_time(conn, seconds=SQL_SECONDS):
+    """From now on, a statement on this connection may take so long. One that never ends would keep everybody waiting, the person who wants to stop it too."""
+    end = time.monotonic() + seconds
+    conn.set_progress_handler(lambda: time.monotonic() > end, 20000)
+    return conn
+
+
+def sql_problem(e, seconds=SQL_SECONDS):
+    """SQLite's error in words."""
+    return "it took longer than %d seconds, so it was stopped" % seconds if str(e) == "interrupted" else str(e)
+
+
 def sqlite_ro(path):
     """A connection that cannot change the database."""
     conn = sqlite3.connect("file:%s?mode=ro" % urllib.parse.quote(os.path.abspath(path).replace(os.sep, "/")),
@@ -555,7 +576,7 @@ def sqlite_ro(path):
         conn = sqlite3.connect(path, timeout=10)
         conn.execute("PRAGMA query_only = 1")
     conn.set_authorizer(sqlite_authorizer)
-    return conn
+    return in_time(conn)
 
 
 def norm_row(row):
@@ -647,15 +668,21 @@ def same_server(old, new):
     return a == b or (a[1] == b[1] and (a[0], a[2], b[0], b[2]) == ("http", 80, "https", 443))
 
 
+ELSEWHERE = (301, 307, 308)  # "not here, send it there": whoever asks for a change gets this instead of it
+
+
 class _Redirects(urllib.request.HTTPRedirectHandler):
     """Redirects are followed, but another site never gets what was meant for the first one. It gets none of the request's
     own headers, which can hold a password or a key; and a request that carries a ${secret:...} isn't followed there at
-    all, because the address itself can hold it. The redirect is then the answer."""
+    all, because the address itself can hold it. The redirect is then the answer. So it is for a change that is asked to go
+    somewhere else: Python would look at the new address instead, and take what it sees there for the change."""
 
-    def __init__(self, stay=False):
-        self.stay = stay
+    def __init__(self, stay=False, follow=True):
+        self.stay, self.follow = stay, follow
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not self.follow or code in ELSEWHERE and req.get_method() not in ("GET", "HEAD"):
+            return None
         if same_server(req.full_url, newurl):
             return super().redirect_request(req, fp, code, msg, headers, newurl)
         if self.stay or not newurl.lower().startswith(("http://", "https://")):
@@ -707,13 +734,13 @@ def _trust_system_list(ctx):
                 continue
 
 
-def _opener(url, stay=False):
+def _opener(url, stay=False, follow=True):
     """Local addresses are reached directly; everything else goes the way the system is set up (HTTPS_PROXY,
     NO_PROXY), with tls_context's trust: the system's certificates, and REHEARSE_CA_BUNDLE as well when set."""
     host = (urllib.parse.urlsplit(url).hostname or "").lower()
     if host in LOCAL_HOSTS:
-        return urllib.request.build_opener(urllib.request.ProxyHandler({}), _Redirects(stay))
-    return urllib.request.build_opener(urllib.request.HTTPSHandler(context=tls_context()), _Redirects(stay))
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}), _Redirects(stay, follow))
+    return urllib.request.build_opener(urllib.request.HTTPSHandler(context=tls_context()), _Redirects(stay, follow))
 
 
 def strip_password(url):
@@ -772,9 +799,53 @@ def ping_review(session_dir, timeout=1.0):
     return None
 
 
-def fetch(method, url, headers=None, body=None, timeout=30, stay=False):
+class CutOff(ConnectionError):
+    """An answer that broke off in the middle. status: what it had said by then."""
+
+    def __init__(self, status):
+        super().__init__("the answer broke off in the middle")
+        self.status = status
+
+
+def _all_of(answer, status):
+    """What an answer says. Its first half alone isn't taken for the whole."""
+    try:
+        raw = answer.read(MAX_BODY + 1)
+    except http.client.IncompleteRead:
+        raise CutOff(status) from None
+    left = getattr(answer, "length", None)
+    if left and len(raw) <= MAX_BODY:
+        raise CutOff(status)
+    return raw
+
+
+def fetch(method, url, headers=None, body=None, timeout=30, stay=False, follow=True, longest=None):
     """One real HTTP request: (status, headers, text, parsed JSON or None). With stay=True (it carries a secret), a
-    redirect to another site is the answer rather than followed."""
+    redirect to another site is the answer rather than followed; with follow=False every one is. timeout: how long there may be silence.
+    longest: how long it may take altogether, twice that if nothing is said. A server that sends a letter every now and then would keep everybody waiting."""
+    box, longest = [], longest or 2 * timeout
+
+    def go():
+        try:
+            box.append((_fetch(method, url, headers, body, timeout, stay, follow), None))
+        except BaseException as e:  # noqa: BLE001 - it is raised where it was asked for
+            box.append((None, e))
+    thread = threading.Thread(target=go, daemon=True, name="rehearse-request")
+    try:
+        thread.start()
+    except RuntimeError:  # no threads in a web page (the live demo)
+        go()
+    else:
+        thread.join(longest)
+    if not box:
+        raise TimeoutError("not within %d seconds" % longest)
+    answer, error = box[0]
+    if error is not None:
+        raise error
+    return answer
+
+
+def _fetch(method, url, headers, body, timeout, stay, follow):
     why = bad_address(url)
     if why:  # before anything is sent, so it certainly did not happen
         raise ValueError("The address can't be used: %s." % why)
@@ -793,10 +864,19 @@ def fetch(method, url, headers=None, body=None, timeout=30, stay=False):
             data = as_text(body).encode("utf-8")
     req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
-        resp = _opener(url, stay).open(req, timeout=timeout)
-        status, raw, rh = resp.status, resp.read(MAX_BODY + 1), dict(resp.headers)
-    except urllib.error.HTTPError as e:
-        status, raw, rh = e.code, e.read(MAX_BODY + 1), dict(e.headers or {})
+        try:
+            resp = _opener(url, stay, follow).open(req, timeout=timeout)
+            status, rh = resp.status, dict(resp.headers)
+        except urllib.error.HTTPError as e:
+            resp, status, rh = e, e.code, dict(e.headers or {})
+        with resp:
+            raw = _all_of(resp, status)
+    except http.client.InvalidURL as e:
+        raise ValueError("The address can't be used: %s" % e) from None
+    except http.client.HTTPException as e:
+        if isinstance(e, OSError):
+            raise
+        raise ConnectionError("what came back isn't an answer that can be read (%s)" % type(e).__name__) from None
     text = raw[:MAX_BODY].decode("utf-8", "replace")
     try:
         parsed = json.loads(text) if text.strip() else None
@@ -823,11 +903,36 @@ def patiently(do, *args, seconds=3):
             time.sleep(0.01)
 
 
-def atomic_write(path, data, mode=0o600, name=None):
+def _on_the_disk(path):
+    """Wait until the disk knows a file by its new name too, and not only what is in it. Otherwise a power cut in the next seconds can bring back the file
+    that was there before."""
+    try:
+        if WINDOWS:
+            with open(path, "r+b") as f:
+                os.fsync(f.fileno())
+            return
+        fd = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        if sys.platform == "darwin":  # a Mac's disk keeps what it was told in a memory of its own, until it is asked like this
+            import fcntl
+            with open(path, "rb") as f:
+                fcntl.fcntl(f.fileno(), fcntl.F_FULLFSYNC)
+    except (OSError, AttributeError):  # not every disk can say so
+        pass
+
+
+TEMPORARY = ".rehearse-tmp-"
+
+
+def atomic_write(path, data, mode=0o600, name=None, sure=False):
     """Write a file so that a crash leaves either the old content or the new, never a mix. data is bytes, or a file to
-    copy; with name(sha256) given, that says where it goes, None for nowhere. Returns the content's SHA-256."""
+    copy; with name(sha256) given, that says where it goes, None for nowhere. Returns the content's SHA-256. sure: it is there even if the power
+    fails the moment after."""
     directory = os.path.dirname(os.path.abspath(path))
-    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".rehearse-tmp-")
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=TEMPORARY)
     digest = hashlib.sha256()
     try:
         with os.fdopen(fd, "wb") as f:
@@ -839,6 +944,8 @@ def atomic_write(path, data, mode=0o600, name=None):
         os.chmod(tmp, mode)
         to = name(digest.hexdigest()) if name else path
         patiently(os.replace, tmp, to) if to else os.unlink(tmp)
+        if sure and to:
+            _on_the_disk(to)
         return digest.hexdigest()
     except BaseException:
         try:
@@ -848,10 +955,177 @@ def atomic_write(path, data, mode=0o600, name=None):
         raise
 
 
+def sweep(folder):
+    """Take away what was left of a file that was being written there when Rehearse was killed."""
+    try:
+        for e in list(os.scandir(folder)):
+            if e.name.startswith(TEMPORARY) and e.is_file(follow_symlinks=False) and time.time() - e.stat(follow_symlinks=False).st_mtime > 2:
+                os.unlink(e.path)
+    except OSError:
+        pass
+
+
 def within(path, root):
     """Whether a file's folder is really inside root, links followed."""
     folder, root = (os.path.normcase(os.path.realpath(p)) for p in (os.path.dirname(path), root))
     return folder == root or folder.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def spelled(path):
+    """A full path without links, with the names that the disk itself has for it. A Mac finds a file under a name with other capitals too, and so does a disk
+    of Windows' that Linux uses. Whatever decides by names has to look at the name that is there. (On Windows, realpath does this.)"""
+    if os.name == "nt":
+        return path
+    done, parts = os.sep, [p for p in path.split(os.sep) if p]
+    for i, part in enumerate(parts):
+        at, other = os.path.join(done, part), part.swapcase()
+        try:
+            here = os.lstat(at)
+        except OSError:  # from here on nothing is there yet
+            return os.path.join(done, *parts[i:])
+        try:
+            if not part.isascii() or other != part and os.path.samestat(os.lstat(os.path.join(done, other)), here):
+                names = os.listdir(done)
+                if part not in names:
+                    at = os.path.join(done, next((n for n in names if _same(os.path.join(done, n), here)), part))
+        except OSError:  # the usual case: there is no such name
+            pass
+        done = at
+    return done
+
+
+def _same(path, st):
+    try:
+        return os.path.samestat(os.lstat(path), st)
+    except OSError:
+        return False
+
+
+class Busy(Exception):
+    """Another program has this rehearsal open."""
+
+
+_held = {}  # the rehearsals that this program has open: {folder: [the file that says so, how often]}
+
+
+def let_go(folder):
+    """This program has it open no longer. (Windows deletes no folder in which a file is open.)"""
+    folder = os.path.realpath(folder)
+    mine = _held.get(folder)
+    if mine:
+        mine[1] -= 1
+        if not mine[1]:
+            del _held[folder]
+            mine[0].close()
+
+
+def hold(folder, patience=0, by=None):
+    """Take a rehearsal for this program alone, for as long as `by` lives in it. If two had it open, each would know only of its own approvals, and the same
+    change could happen twice. The system lets go of it when the program ends, however it ends. Raises Busy after `patience` seconds."""
+    folder, end = os.path.realpath(folder), time.monotonic() + patience
+    if folder in _held:
+        _held[folder][1] += 1
+        if by is not None:
+            weakref.finalize(by, let_go, folder)
+        return
+    try:
+        f = open(os.path.join(folder, "open"), "a+b")
+    except OSError:  # nothing can be written there, so nothing can be approved there either
+        return
+    while True:
+        try:
+            if WINDOWS:
+                import msvcrt
+                f.seek(1 << 30)  # Windows lets nobody read what is locked. There is nothing at this place, so a backup program isn't in the way
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _held[folder] = [f, 1]
+            if by is not None:
+                weakref.finalize(by, let_go, folder)
+            return
+        except ImportError:  # no such thing here (the live demo in a web page)
+            return
+        except OSError as e:
+            if e.errno not in (errno.EAGAIN, errno.EACCES, errno.EDEADLK, errno.EWOULDBLOCK):
+                return  # a disk that knows no locks, such as some of those in a network
+            if time.monotonic() > end:
+                f.close()
+                raise Busy("another Rehearse has this rehearsal open") from None
+            time.sleep(0.1)
+
+
+@contextlib.contextmanager
+def alone(home, folder, what="round", patience=15):
+    """Two rehearsals of the same folder can be approved at the same moment. Then one after the other looks whether something has changed, and writes: so the
+    second one sees what the first has done, and neither loses its work in silence. If the first takes longer than `patience` seconds, because it waits for a
+    website perhaps, the second goes on. Each file is still compared and written in one turn of its own."""
+    f, end = None, time.monotonic() + patience
+    try:
+        os.makedirs(os.path.join(home, "locks"), mode=0o700, exist_ok=True)
+        f = open(os.path.join(home, "locks", hashlib.sha256((what + ":" + os.path.normcase(os.path.realpath(folder))).encode("utf-8", "surrogatepass")).hexdigest()[:32]), "a+b")
+        while True:
+            try:
+                if WINDOWS:
+                    import msvcrt
+                    f.seek(1 << 30)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as e:
+                if e.errno not in (errno.EAGAIN, errno.EACCES, errno.EDEADLK, errno.EWOULDBLOCK) or time.monotonic() > end:
+                    break
+                time.sleep(0.01)
+    except (ImportError, OSError):  # no such thing here, or nothing can be written there
+        pass
+    try:
+        yield
+    finally:
+        if f is not None:
+            f.close()  # and the lock goes with it
+
+
+def is_open(folder):
+    """Whether another program has this rehearsal open."""
+    if ping_review(folder):
+        return True
+    if os.path.realpath(folder) in _held:
+        return False
+    try:
+        hold(folder)
+    except Busy:
+        return True
+    let_go(folder)
+    return False
+
+
+class Turns:
+    """A rehearsal's lock. Whoever sits at the review page, and the clock, go before the agent, however many calls it makes at once."""
+
+    def __init__(self):
+        self._lock, self._waiting, self._count = threading.RLock(), 0, threading.Lock()
+
+    def __enter__(self):
+        if not self._lock.acquire(blocking=False):
+            with self._count:
+                self._waiting += 1
+            try:
+                self._lock.acquire()
+            finally:
+                with self._count:
+                    self._waiting -= 1
+        return self
+
+    def __exit__(self, *_):
+        self._lock.release()
+
+    def let_others_first(self, seconds=30):
+        end = time.monotonic() + seconds
+        while self._waiting and time.monotonic() < end:
+            time.sleep(0.002)
 
 
 class Store:
@@ -913,8 +1187,8 @@ class Store:
         with open(self.path(h), "rb") as f:
             atomic_write(path, f, mode, name=intact)
 
-    def save(self, state):
-        atomic_write(self.state_path, json.dumps(state, indent=1, ensure_ascii=False).encode("utf-8"))
+    def save(self, state, sure=False):
+        atomic_write(self.state_path, json.dumps(state, indent=1, ensure_ascii=False).encode("utf-8"), sure=sure)
 
     def load(self):
         with patiently(open, self.state_path, "rb") as f:

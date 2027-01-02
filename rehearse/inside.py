@@ -188,22 +188,27 @@ def app_for(words):
 
 
 def program_folders(path):
-    """What has to be shown for this program to run, where it isn't in one of the system's own folders: the folders on the way to it, links followed."""
-    out, at = [], path
+    """What has to be shown for this program to run, where the wall doesn't show it anyway: the folders on the way to it, links followed."""
+    out, at, home = [], path, wall.home_folder()
+    there = wall.SYSTEM + tuple(wall.tools(home))
+
+    def show(at):
+        if any(wall.inside(at, x) for x in there + tuple(out)):
+            return  # It is in sight. Where a link lies on the way to it, as with the Pythons of uv, the wall couldn't even show it a second time
+        parts = at.split("/")
+        if "node_modules" in parts:  # a program for Node needs what lies beside it there
+            out.append("/".join(parts[:parts.index("node_modules") + 1]))
+        else:
+            folder, own = os.path.dirname(at), os.path.join(home, ".claude", "local")  # where an older Claude Code lies, apart from everything else in there
+            first = os.path.relpath(at, home).split("/")[0] if wall.inside(at, home) else None
+            out.append(own if wall.inside(at, own) else at if folder in ("/", home) or first in wall.PRIVATE else folder)
     for _ in range(10):
-        if not any(wall.inside(at, x) for x in wall.SYSTEM):
-            parts = at.split("/")
-            if "node_modules" in parts:  # a program for Node needs what lies beside it there
-                out.append("/".join(parts[:parts.index("node_modules") + 1]))
-            else:
-                folder, home = os.path.dirname(at), wall.home_folder()
-                first = os.path.relpath(at, home).split("/")[0] if wall.inside(at, home) else None
-                own = os.path.join(home, ".claude", "local")  # where an older Claude Code lies, apart from everything else in there
-                out.append(own if wall.inside(at, own) else at if folder in ("/", home) or first in wall.PRIVATE else folder)
+        show(at)
         if not os.path.islink(at):
             break
         at = os.path.normpath(os.path.join(os.path.dirname(at), os.readlink(at)))
-    return list(dict.fromkeys(out))
+    show(os.path.realpath(path))  # a folder on the way can be a link too
+    return out
 
 
 # looking at the copy while programs are at work in it

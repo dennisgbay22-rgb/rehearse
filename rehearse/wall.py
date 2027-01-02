@@ -22,6 +22,8 @@ import sys
 import tempfile
 import time
 
+from .hunger import Hunger, end_all
+
 KEPT = 1024 * 1024  # of a program's output: the beginning and, above all, the end
 
 # what a program may read of the system
@@ -64,6 +66,7 @@ class Ran:
 
     def __init__(self, code, output, seconds, late=False, stopped=False):
         self.code, self.output, self.seconds, self.late, self.stopped = code, output, seconds, late, stopped
+        self.hungry = None  # why it was stopped, if it took too much of this computer (hunger.py)
         self.said, self.refused_why, self.drawn = [], None, None  # what another wall says about it (walls.py), why nothing of it may be kept, which fork counts
 
 
@@ -207,8 +210,9 @@ def run(command, copy, own_home, seen_as, folder=".", seconds=120, shown=(), hid
         command, seen, more = way.behind_the_wall(command)
         shown = list(shown) + seen
     line, files, env = (_bubblewrap if linux else _seatbelt)(command, copy, own_home, seen_as, folder, shown, hide, environ, more)
+    end_all(None, (copy, own_home))  # what a Rehearse that was killed has left running in here
     try:
-        return _watch(line, env, [f.fileno() for f in files], None if linux else os.path.join(copy, folder), seconds, stop, on_output)
+        return _watch(line, env, [f.fileno() for f in files], None if linux else os.path.join(copy, folder), seconds, stop, on_output, Hunger(copy, own=(copy, own_home)))
     finally:
         for f in files:
             f.close()
@@ -219,43 +223,46 @@ def attended(command, copy, own_home, seen_as, folder, shown, hide, more, attend
     ports: its doors, where the wall can't keep this computer's own ports out of sight."""
     linux = system() == "linux"
     line, files, env = (_bubblewrap if linux else _seatbelt)(command, copy, own_home, seen_as, folder, shown, hide, None, more, tuple(ports))
+    end_all(None, (copy, own_home))
     try:
-        return attend(line, env, [f.fileno() for f in files], None if linux else os.path.join(copy, folder))
+        return attend(line, env, [f.fileno() for f in files], None if linux else os.path.join(copy, folder), Hunger(copy, own=(copy, own_home)))
     finally:
         for f in files:
             f.close()
 
 
-def _limits():
-    import resource
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-
-
-def _watch(line, env, fds, cwd, seconds, stop, on_output):
+def _watch(line, env, fds, cwd, seconds, stop, on_output, hunger):
     began, head, tail, cut, late, stopped = time.monotonic(), b"", b"", False, False, False
     p = subprocess.Popen(line, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, cwd=cwd, pass_fds=fds,
-                         start_new_session=True, preexec_fn=_limits)
+                         start_new_session=True, preexec_fn=hunger.begin)
     try:
         with selectors.DefaultSelector() as wait:
             wait.register(p.stdout, selectors.EVENT_READ)
-            gone = None
+            gone, closed = None, False
             while True:
                 now = time.monotonic()
                 if now - began > seconds:
                     late = True
                     break
-                if stop is not None and stop.is_set():
+                if stop is not None and stop.is_set() or hunger.too_much():
                     stopped = True
                     break
                 if p.poll() is not None:  # a program that it left running can still hold the line, for a moment
                     gone = gone or now
-                    if now - gone > 2:
+                    if closed or now - gone > 2:
                         break
-                if not wait.select(0.2):
+                if closed:  # it says no more, and most are at their end then. But it can go on working
+                    try:
+                        p.wait(0.05)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    continue
+                if not wait.select(0.05):
                     continue
                 data = os.read(p.stdout.fileno(), 65536)
                 if not data:
-                    break
+                    closed = True
+                    continue
                 if on_output:
                     on_output(data)
                 if len(head) < KEPT // 4:
@@ -265,14 +272,33 @@ def _watch(line, env, fds, cwd, seconds, stop, on_output):
                     if len(tail) > KEPT * 2:
                         tail, cut = tail[-KEPT:], True
     finally:
-        _end(p)
+        _end(p, hunger)
     if len(tail) > KEPT:
         tail, cut = tail[-KEPT:], True
-    return Ran(p.returncode, head + (b"\n[... some of the output is left out here ...]\n" if cut else b"") + tail, time.monotonic() - began, late, stopped)
+    ran = Ran(p.returncode, head + (b"\n[... some of the output is left out here ...]\n" if cut else b"") + tail, time.monotonic() - began, late, stopped)
+    ran.hungry = hunger.why
+    return ran
 
 
-def _end(p):
-    try:  # on Linux everything behind the wall ends with it
+def end_inside(p):
+    """On Linux everything behind the wall ends with its first process. Among thousands that go on multiplying, that one has to get its turn first."""
+    try:
+        with open("/proc/%d/task/%d/children" % (p.pid, p.pid), encoding="ascii") as f:
+            first = [int(x) for x in f.read().split()]
+    except (OSError, ValueError):
+        return
+    for pid in first:
+        for do in (lambda: os.sched_setscheduler(pid, os.SCHED_FIFO, os.sched_param(1)), lambda: os.kill(pid, signal.SIGKILL)):
+            try:
+                do()
+            except (OSError, AttributeError):
+                continue
+
+
+def _end(p, hunger):
+    end_inside(p)
+    end_all(p.pid, hunger.own)
+    try:
         os.killpg(p.pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
         pass

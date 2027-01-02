@@ -14,7 +14,7 @@ import webbrowser
 
 from . import __version__
 from . import budgets, plans, plugins, updates
-from .core import APPLYING, PENDING, file_title, parse_secrets, ping_review, strip_password, visible
+from .core import APPLYING, PENDING, Busy, file_title, is_open, parse_secrets, ping_review, strip_password, visible
 from .ready import budget as _budget, covered, governance, governed, needs, servers, wait, websites, within_plan
 
 def _home():
@@ -577,8 +577,22 @@ def cmd_review(args):
         return 0
     from .session import Session
     envs = servers(args.servers)[1] if args.servers else {}
-    session = Session(home=home, session_dir=target, upstream_env=envs, review_port=args.port,
-                      log=lambda m: None, secret_hosts=_secret_hosts(args.secret), plugin_args=args)
+    until = time.time() + 20
+    while True:
+        try:
+            session = Session(home=home, session_dir=target, upstream_env=envs, review_port=args.port,
+                              log=lambda m: None, secret_hosts=_secret_hosts(args.secret), plugin_args=args)
+            break
+        except Busy:  # another Rehearse has it open, and is only too busy to answer. Two pages for one rehearsal would know nothing of each other
+            info = ping_review(target, timeout=5)
+            if info:
+                print(info["url"])
+                _open(info["url"], args.no_open)
+                return 0
+            if time.time() > until:
+                print("Another Rehearse has this rehearsal open, and doesn't answer. Close the app that it belongs to, or wait a moment, and try again.", file=sys.stderr)
+                return 1
+            time.sleep(0.2)
     print("Reviewing %s" % target)
     print(session.review.url)
     if updates.line(session.home):
@@ -624,7 +638,7 @@ def cmd_sessions(args):
         counts = {}
         for u in st.get("units", {}).values():
             counts[u["status"]] = counts.get(u["status"], 0) + 1
-        live = " (open now)" if ping_review(d) else ""
+        live = " (open now)" if is_open(d) else ""
         summary = ", ".join("%d %s" % (n, s) for s, n in sorted(counts.items())) or "empty"
         print("%s  %s  %s%s" % (st["session"], summary, st.get("workspace", ""), live))
     return 0
@@ -634,7 +648,7 @@ def cmd_clean(args):
     cutoff = time.time() - args.keep_days * 86400
     removed = 0
     for d, st in _sessions(_home()):
-        if _waiting(st) or ping_review(d):
+        if _waiting(st) or is_open(d):
             continue
         if os.path.getmtime(os.path.join(d, "state.json")) > cutoff:
             continue

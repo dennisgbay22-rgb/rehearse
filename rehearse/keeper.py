@@ -73,7 +73,7 @@ def handed_over(session):
     return {"path": [here] + [p for p in sys.path if p != here and p not in away], "words": dict(WORDS), "key": review.key, "port": review.port,
             "once": review.once, "plugin_args": args, "shown": {k: v for k, v in session.changes().items() if k == "key_how"},
             "session": dict(session._given, home=session.home, session_dir=session.dir, upstream_env=session.upstream_env, secret_hosts=session.secrets,
-                            tests=session.tests, websites=session.websites, wait=session.wait, programs=session.programs, wall=session.wall_given)}
+                            tests=session.tests, websites=session.websites, wait=session.wait, programs=session.programs, wall=session.wall_given, seal_key=session.seal_key.hex())}
 
 
 # the second program's end
@@ -97,7 +97,7 @@ def go_on(given, quiet=60):
     if not _anything_waits(given["session"]["session_dir"]):
         return
     from . import plans, plugins
-    from .core import WORDS
+    from .core import WORDS, Busy
     from .session import Session
     WORDS.update(given["words"])
     os.environ["REHEARSE_NO_UPDATE_CHECK"] = "1"
@@ -109,8 +109,11 @@ def go_on(given, quiet=60):
 
         def changes(self):
             return dict(super().changes(), **given["shown"])
-    session = Kept(review_port=given["port"], review_key=given["key"], plugin_args=argparse.Namespace(**given["plugin_args"]), kept=True, watch_outside=False,
-                   **given["session"])
+    try:
+        session = Kept(review_port=given["port"], review_key=given["key"], plugin_args=argparse.Namespace(**given["plugin_args"]), kept=True, watch_outside=False,
+                       **given["session"])
+    except Busy:  # somebody has opened it in the meantime
+        return
     last = time.time()
     while time.time() - last < quiet:
         time.sleep(0.5)

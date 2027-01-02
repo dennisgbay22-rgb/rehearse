@@ -28,11 +28,11 @@ from .apis import Apis
 from .applying import Applying, gits_own
 from .bigfiles import BigFiles, about, from_base64, part_of
 from .conditions import ConditionError, otherwise, parse as parse_condition
-from .core import (APPLIED, APPLYING, DISCARDED, KINDS, MASK, MB, PENDING, ROWS_KEEP, SECRET_HEADERS, SECRET_RE,
+from .core import (APPLIED, APPLYING, Busy, DISCARDED, KINDS, MASK, MB, PENDING, ROWS_KEEP, SECRET_HEADERS, SECRET_RE,
                    SKIPPED, STAGED, UNKNOWN, WORDS, as_text, atomic_write, bad_address, bases_in, fetch, file_hash, file_title,
-                   fill_email, fill_request, fill_secrets, fill_sql_text, look_alikes, lookup, mask_secrets, new_token, ping_review, read_rows,
-                   refs_in, rows_changed, SecretError, sha, split_ref, sqlite_authorizer, sqlite_ro, Store,
-                   strip_password, substitute, text_in, ToolError)
+                   fill_email, fill_request, fill_secrets, fill_sql_text, hold, in_time, is_open, look_alikes, lookup, mask_secrets, new_token, ping_review, read_rows,
+                   refs_in, rows_changed, SecretError, sha, spelled, split_ref, sql_problem, sqlite_authorizer, sqlite_ro, Store,
+                   strip_password, substitute, sweep, text_in, ToolError, Turns)
 from .governing import Governing
 from .grace import Grace
 from .keeper import Keeper
@@ -59,6 +59,8 @@ CHANGING_INSIDE = re.compile(r"\b(insert\s+into|update\s+\S+\s+set|delete\s+from
                              re.I | re.S)
 READ_NAME = re.compile(r"^(get|list|search|read|describe|view|find|fetch|query|show|lookup|count|inspect|retrieve)"
                        r"([_\-.]|$)", re.I)
+WRITE_NAME = re.compile(r"^(delete|remove|drop|destroy|purge|erase|wipe|create|insert|update|write|send|post|publish|pay|refund|charge|transfer|cancel|revoke|deploy|merge|approve|"
+                        r"kill|stop|restart|reset)([_\-.]|(?-i:(?=[A-Z]))|$)", re.I)
 
 INSTRUCTIONS = """Rehearse stands between you and the real world. Reads are real. Changes you make (writing files, \
 database writes, web requests that change something, emails, and other tools' actions) are staged: you see them as \
@@ -105,6 +107,16 @@ def _looks_like_a_change(value):
     return bool(re.match(r"(select|with|explain|show|pragma|begin|start)\b", text, re.I) and CHANGING_INSIDE.search(text))
 
 
+def _writes_in_sql(value):
+    """The same where a server says that its tool only reads, so that somebody who searches for "update my CV" isn't held up: only a whole statement counts."""
+    if not isinstance(value, str):
+        return False
+    text = re.sub(r"--[^\n]*|/\*.*?\*/", " ", value, flags=re.S).strip().lstrip("( \n\t")
+    if CHANGING_INSIDE.match(text[:20000]) or re.match(r"(mutation\b\s*[\w({]|(call|exec|execute)\s+[\w.]+\s*[(;]|grant\s+[\w\s,]+\s+(on|to)\b)", text, re.I):
+        return True
+    return bool(re.match(r"(with|select|explain)\b", text, re.I) and (len(text) > 20000 or CHANGING_INSIDE.search(text)))
+
+
 def workflow_run(environ=None):
     """The GitHub Actions job this runs in, or None. On a runner that keeps its files, a session belongs to the job that
     made it: another job is another task, often for another pull request."""
@@ -130,20 +142,21 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                  read_tools=(), write_tools=(), http=True, email=True, new=False, session_dir=None, review_port=0,
                  start_review=True, log=None, secret_hosts=None, apply_now=True, watch_outside=True,
                  database=None, plugin_args=None, shared_budget=(), undo_rules=None, apis=(),
-                 max_file=None, agent=None, programs=True, tests=(), websites=None, wait=0, review_key=None, kept=False, wall=None, beside=None):
+                 max_file=None, agent=None, programs=True, tests=(), websites=None, wait=0, review_key=None, kept=False, wall=None, beside=None, seal_key=None):
         self._made = {k: v for k, v in locals().items() if k not in ("self", "__class__")}  # to make another one like it (forks.py)
         self.beside = beside  # the rehearsal that this one is a fork's own copy of. Nobody hears about it until it joins that one
         self.max_file = int(max_file * MB) if max_file else self.max_file
         self.apis, self._doubted, self._shapes = Apis(apis), set(), {}
         if undo_rules:
             self.undo_web, self.undo_tools = services.read_rules(undo_rules)
-        self.lock = threading.RLock()
+        self.lock = Turns()
         self.log = log or (lambda msg: print("rehearse: " + msg, file=sys.stderr, flush=True))
         self.home = os.path.abspath(home or default_home())
         os.makedirs(os.path.join(self.home, "sessions"), mode=0o700, exist_ok=True)
         self.http, self.email = http, email
         self.tests, self.websites = [t.strip() for t in tests if t.strip()], dict(websites or {})
         self.wait, self._given = wait, {"database": database, "undo_rules": undo_rules}  # for keeper.py, which never writes them down
+        self.seal_key = bytes.fromhex(seal_key) if seal_key else secrets.token_bytes(32)  # nor this: see grace.py
         self.read_tools, self.write_tools = set(read_tools), set(write_tools)
         self.upstream_env = dict(upstream_env or {})
         self.upstreams = {}
@@ -160,6 +173,8 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
         self.protocol_version = "2025-06-18"
         if session_dir:
             self.dir = os.path.abspath(session_dir)
+            if not self.on_github and beside is None:
+                hold(self.dir, patience=10 if kept else 0, by=self)  # the keeper's turn comes when the first program is gone, which takes a moment
             self.store = Store(self.dir)
             self.state = self.store.load()
             if not self.on_github:  # opened later, by itself: what the agent's app asked for still holds
@@ -194,9 +209,16 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                 self.save()
                 self.log("resuming the changeset in %s" % self.dir)
             else:
-                sid = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
-                self.dir = os.path.join(self.home, "sessions", sid)
-                os.makedirs(self.dir, mode=0o700)
+                while True:
+                    sid = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
+                    self.dir = os.path.join(self.home, "sessions", sid)
+                    try:
+                        os.makedirs(self.dir, mode=0o700)
+                        break
+                    except FileExistsError:  # another one began in this very second, and has drawn the same four letters
+                        if not os.path.isdir(self.dir):
+                            raise
+                hold(self.dir, by=self)
                 self.store = Store(self.dir)
                 self.state = {"version": 1, "session": sid, "started": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                               "workspace": root, "sqlite": db, "database": shown, "upstreams": ups,
@@ -263,8 +285,9 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
     def _prepare_state(self):
         """A hook for sessions loaded from elsewhere (a pull request) to fix up paths."""
 
-    def save(self):
-        self.store.save(self.state)
+    def save(self, sure=False):
+        """sure: it's on the disk even if the power fails a moment later."""
+        self.store.save(self.state, sure)
 
     def _database_address(self, given):
         """The database's URL as it was given, with its password. The session's own has none."""
@@ -289,6 +312,10 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                 return None
             if ping_review(os.path.join(sessions, sid)):  # another Rehearse is serving it right now
                 return None
+            try:
+                hold(os.path.join(sessions, sid), by=self)
+            except Busy:  # or it has it open, and is too busy to answer
+                return None
             return os.path.join(sessions, sid)
         return None
 
@@ -302,6 +329,7 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
             changed = True
             if u["kind"] == "file":
                 path = os.path.join(self.state["workspace"], u["payload"]["path"])
+                sweep(os.path.dirname(path))
                 current = file_hash(path)
                 if current == u["payload"].get("applying_hash"):
                     u["status"] = APPLIED
@@ -351,7 +379,7 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
         for name in os.listdir(os.path.join(self.home, "sessions")):
             folder = os.path.join(self.home, "sessions", name)
             left = [x for x in (os.path.join(folder, "stage"), os.path.join(folder, "inside")) if os.path.isdir(x)]
-            if folder != self.dir and left and not ping_review(folder):
+            if folder != self.dir and left and not is_open(folder):
                 for x in left:
                     throw_away(x)
 
@@ -689,8 +717,8 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
         if names & self.read_tools:
             return True
         ann = entry["spec"].get("annotations") or {}
-        if ann.get("readOnlyHint") is True:
-            return True
+        if ann.get("readOnlyHint") is True:  # it says so. Where its own name or this call says something else, a person looks at it
+            return not WRITE_NAME.match(entry["upstream_name"]) and not any(map(_writes_in_sql, (args or {}).values()))
         if ann.get("readOnlyHint") is False or ann.get("destructiveHint") is True:
             return False
         return bool(READ_NAME.match(entry["upstream_name"])) and not any(map(_looks_like_a_change, (args or {}).values()))
@@ -798,6 +826,7 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                 self._program_first(args or {})
             except ToolError as e:
                 return {"content": [{"type": "text", "text": str(e)}], "isError": True}
+        self.lock.let_others_first()
         with self.lock:
             before = {u["id"]: u["updated"] for u in self.units.values()}
             told = []
@@ -850,31 +879,49 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
 
     # files
 
+    def _a_path(self, path):
+        """A path as it was given, before anything looks where it leads."""
+        p = path.strip()
+        if p.startswith("file://"):
+            p = urllib.parse.unquote(p[7:])
+        if "\0" in p:
+            raise ToolError("no path has a character like that in it")
+        if os.name == "nt" and re.match(r"[\\/]{2}", p) and not os.path.normcase(p).startswith(os.path.normcase(self.root)):
+            raise ToolError("%s is outside the workspace (%s)" % (path, self.root))  # Windows would sign in to that other computer as this person, only to look
+        return p
+
     def _rel(self, path, allow_root=False):
         if not isinstance(path, str) or not path.strip():
             raise ToolError("give a path")
         if bases_in(path) & set(self.state["tokens"]):
             raise ToolError("a file path cannot contain a reference; choose a fixed name")
-        p = path.strip()
-        if p.startswith("file://"):
-            p = urllib.parse.unquote(p[7:])
-        real = os.path.realpath(p if os.path.isabs(p) else os.path.join(self.root, p))
-        nr, root = os.path.normcase(real), os.path.normcase(self.root)
+        p = self._a_path(path)
+        real, top = spelled(os.path.realpath(p if os.path.isabs(p) else os.path.join(self.root, p))), self._on_disk()[0]
+        nr, root = os.path.normcase(real), os.path.normcase(top)
         if nr != root and not nr.startswith(root.rstrip(os.sep) + os.sep):
             raise ToolError("%s is outside the workspace (%s)" % (path, self.root))
         if self._is_ours(real):
             raise ToolError("%s belongs to Rehearse itself" % path)
-        rel = os.path.relpath(real, self.root).replace(os.sep, "/")
+        rel = os.path.relpath(real, top).replace(os.sep, "/")
         if rel == ".":
             if allow_root:
                 return "."
             raise ToolError("give a file path, not the workspace itself")
         return rel
 
+    def _on_disk(self):
+        """The workspace and Rehearse's own folder, as the disk spells them."""
+        now = (self.root, self.home)
+        if self.__dict__.get("_spelled", (None,))[0] != now:
+            self._spelled = (now, tuple(spelled(os.path.realpath(p)) for p in now))
+        return self._spelled[1]
+
     def _is_ours(self, real):
         """Rehearse's own folder (its changesets and the review page's key) is never part of the workspace."""
-        home = os.path.normcase(os.path.realpath(self.home))
-        nr = os.path.normcase(real)
+        top, home = self._on_disk()
+        if real.startswith(self.root.rstrip(os.sep) + os.sep):
+            real = os.path.join(top, real[len(self.root.rstrip(os.sep)) + 1:])
+        home, nr = os.path.normcase(home), os.path.normcase(real)
         return nr == home or nr.startswith(home.rstrip(os.sep) + os.sep)
 
     def _readable(self, rel):
@@ -1060,8 +1107,8 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
             msg = str(e).lower()
             if "readonly" in msg or "read-only" in msg:
                 return "write", None, None, None, 0, []
-            raise ToolError("SQL error: %s" % e)
-        except (sqlite3.DatabaseError, sqlite3.ProgrammingError, ValueError, OverflowError) as e:
+            raise ToolError("SQL error: %s" % sql_problem(e))
+        except (sqlite3.DatabaseError, sqlite3.Warning, ValueError, OverflowError) as e:  # a Warning is what Python 3.9 and 3.10 say to two statements at once
             raise ToolError("SQL error: %s" % e)
         finally:
             conn.close()
@@ -1161,7 +1208,7 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
         self._charge("sql")
         if not st["shadow"]:
             self._make_shadow()
-        conn, asked = sqlite3.connect(self._shadow(), isolation_level=None, timeout=10), reading.Asked()
+        conn, asked = in_time(sqlite3.connect(self._shadow(), isolation_level=None, timeout=10)), reading.Asked()
         conn.set_authorizer(asked)
         try:
             conn.execute("BEGIN")
@@ -1172,8 +1219,8 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
             rowcount, lastrowid = rows_changed(conn, cur, sql, before), cur.lastrowid
             self._may_stage_sql(sql, rowcount, params)
             conn.execute("COMMIT")
-        except (sqlite3.DatabaseError, sqlite3.ProgrammingError, ValueError, OverflowError) as e:
-            raise ToolError("SQL error: %s" % e)
+        except (sqlite3.DatabaseError, sqlite3.Warning, ValueError, OverflowError) as e:
+            raise ToolError("SQL error: %s" % sql_problem(e))
         finally:
             conn.close()
         u = self._db_unit()
@@ -1278,7 +1325,8 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
             raise ToolError("The address can't be used: %s." % why)
         if self._points_at_review(req["url"]):
             raise ToolError("Rehearse's own review page cannot be reached from here.")
-        if method in SAFE_METHODS:
+        acts = services.seems_to_act(req["url"]) if method == "GET" and not self.limits().vouched(req["url"]) else None
+        if method in SAFE_METHODS and not acts:
             if when:
                 raise ToolError("conditions are for changes; a read happens now")
             hidden = services.not_a_read(method, req["url"], req["headers"])
@@ -1316,9 +1364,12 @@ class Session(Applying, Grace, Governing, Undoing, WhatIf, BigFiles, Programs):
                 req["undo_body"] = undo_body
         self._charge("web")
         u = self._new_unit("web", "%s %s" % (method, req["url"]), req, token=True)
-        text = self._held_back(u, held) + self._staged_text(u, self._described(u, about[2] if about else None))
+        text = ("This GET isn't made at once, because %s. It waits for the user like a change.\n" % acts if acts else "") + self._held_back(u, held) + \
+            self._staged_text(u, self._described(u, about[2] if about else None))
+        if acts:
+            u["doubts"] = [acts]
         if about and about[0]:
-            u["doubts"] = ["it doesn't fit the API's description: " + x for x in about[0]]
+            u["doubts"] = u.get("doubts", []) + ["it doesn't fit the API's description: " + x for x in about[0]]
         if about and about[1]:
             text += "\nNote: the service may refuse this: " + "; ".join(about[1])
         self.save()

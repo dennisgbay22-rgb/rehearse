@@ -32,9 +32,9 @@ from email.message import EmailMessage
 
 from . import budgets, events, services
 from .conditions import ConditionError, evaluate as evaluate_condition
-from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, MASK, PENDING, SKIPPED, UNKNOWN, WORDS, NoAnswer, as_text,
-                   atomic_write, fetch, file_hash, fill_email, fill_request, fill_secrets, fill_sql, mask_secrets,
-                   read_rows, refs_in, rows_changed, SecretError, sha, split_ref, sqlite_authorizer, sqlite_ro, substitute, text_in,
+from .core import (APPLIED, APPLYING, CONFLICT, DISCARDED, FAILED, MASK, PENDING, SKIPPED, SQL_SECONDS, UNKNOWN, WORDS, CutOff, NoAnswer, alone, as_text,
+                   atomic_write, fetch, file_hash, fill_email, fill_request, fill_secrets, fill_sql, in_time, mask_secrets,
+                   read_rows, refs_in, rows_changed, SecretError, sha, split_ref, sql_problem, sqlite_authorizer, sqlite_ro, substitute, text_in,
                    tls_context, Unresolved, visible, within)
 from .mcpclient import UpstreamError, result_text, result_value
 from .rules import RuleError
@@ -436,12 +436,13 @@ class Applying:
                 close()
                 raise Unresolved(missing)
             try:
+                in_time(conn, 4 * SQL_SECONDS)  # the same took less in the rehearsal
                 before = conn.total_changes
                 cur = conn.execute(sql, params)
                 _, rows, digest, n = read_rows(cur)
                 rowcount, lastrowid = rows_changed(conn, cur, sql, before), cur.lastrowid
             except (sqlite3.Error, ValueError, OverflowError) as e:
-                issues.append({"statement": i, "sql": s["sql"], "message": "Statement %d fails now: %s" % (i, e)})
+                issues.append({"statement": i, "sql": s["sql"], "message": "Statement %d fails now: %s" % (i, sql_problem(e, 4 * SQL_SECONDS))})
                 fatal = True
                 break
             loose = s.get("volatile") or tainted
@@ -551,7 +552,11 @@ class Applying:
         req = next((r for r in self.state.get("requests", []) if r["id"] == request), None) if request else None
         return list(dict.fromkeys(list(ids) + req["units"])) if req else ids
 
-    def _apply(self, ids, accept=(), force=(), request=None, seen=None, by_rule=False, tests=(), proof=None, wait="over"):
+    def _apply(self, ids, *a, **k):
+        with alone(self.home, self.root):  # what another rehearsal of this folder does at this moment is done first
+            return self._round(ids, *a, **k)
+
+    def _round(self, ids, accept=(), force=(), request=None, seen=None, by_rule=False, tests=(), proof=None, wait="over"):
         accept, force = set(accept or ()), set(force or ())
         with self.lock:
             ids = self._with_request(ids, request)
@@ -626,6 +631,11 @@ class Applying:
             try:
                 for k, uid in enumerate(order):
                     u = self.units[uid]
+                    if self._going and uid in self._going["ids"] and self._stopped(uid):  # somebody has just changed their mind about what waited
+                        report["not_applied"] = order[k:]
+                        for i in order[k:]:
+                            self._stopped(i)
+                        break
                     if not self._apply_one(u, conns.pop(uid, None), uid in force):
                         report["stopped"] = {"id": uid, "n": u["n"], "status": u["status"], "error": u["error"]}
                         report["not_applied"] = order[k + 1:]
@@ -736,7 +746,8 @@ class Applying:
         try:
             kind = u["kind"]
             if kind == "file":
-                result = self._apply_file(u, resolve, force)
+                with alone(self.home, self.root, "file", 5):
+                    result = self._apply_file(u, resolve, force)
             elif kind == "db":
                 result = self._apply_db(u, conn, resolve, force)
             elif kind == "web":
@@ -754,7 +765,7 @@ class Applying:
         except Unknown as e:
             u["status"], u["error"] = UNKNOWN, str(e)
         except Exception as e:  # noqa: BLE001
-            started = u["status"] == APPLYING
+            started = u["status"] == APPLYING and not (u["kind"] == "file" and file_hash(os.path.join(self.root, u["payload"]["path"])) == u["payload"]["old"])  # a file that is as it was
             u["status"] = UNKNOWN if started else FAILED
             u["error"] = "%s: %s" % (type(e).__name__, e) + (" (it may or may not have happened)" if started else "")
         else:
@@ -770,7 +781,7 @@ class Applying:
         before = u["status"]
         u["status"] = APPLYING
         try:
-            self.save()
+            self.save(sure=True)
         except BaseException:
             u["status"] = before
             raise
@@ -888,9 +899,14 @@ class Applying:
             # because services such as Stripe answer a repeated key with the first answer, even once the cause is fixed
             headers[repeat] = "rehearse-%s-%s%s" % (self.state["session"], u["id"], "-%d" % (u["refused"] + 1) if u.get("refused") else "")
         self._underway(u)
+        broke = False
         try:
             status, rh, text, parsed = fetch(sent["method"], sent["url"], headers, sent["body"], timeout=60,
-                                            stay=bool(sent.get("stay")))
+                                            stay=bool(sent.get("stay")), longest=300)
+        except CutOff as e:
+            if not 200 <= e.status < 300:
+                raise Unknown("No complete answer came back (%s), so it may or may not have happened. %s" % (e, services.about_repeating(sent["url"])))
+            status, rh, text, parsed, broke = e.status, {}, "", None, True  # it did happen, and only what it gave back is lost
         except urllib.error.URLError as e:
             reason = e.reason
             if isinstance(reason, (ConnectionRefusedError, socket.gaierror, ssl.SSLCertVerificationError)):
@@ -918,7 +934,9 @@ class Applying:
             if status not in (409, 425):  # those can be about an earlier try that is still under way
                 u["refused"] = u.get("refused", 0) + 1
             raise Failed(said)
-        no = services.refused(sent["url"], parsed)  # some services say no with HTTP 200
+        if broke:
+            return {"status": status, "note": "It happened, but the answer broke off, so nothing after it can use what it said."}
+        no = services.elsewhere(status, rh) or services.refused(sent["url"], parsed)  # some services say no with HTTP 200
         if no:
             u["refused"] = u.get("refused", 0) + 1
             raise Failed(no)

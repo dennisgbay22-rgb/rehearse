@@ -9,8 +9,10 @@ read in this rehearsal (in its memory, and never on the disk) and looks for it i
     carries   What a change has in it from the customers' table, a file or a website: for the person to see, and for their rules.
     limits    Which files, tables, websites and tools an agent may read at all, or not without asking.
 
-Found is what leaves as it is, and in the usual disguises: base64, hex, percent signs, backwards, with other characters in between. An agent
-that invents a code of its own isn't caught by that. Who has to be certain limits the websites with `only`.
+Found is what leaves as it is, and in the usual disguises: base64, hex, percent signs, backwards, with other characters in between. Nobody can
+know every code that an agent could invent. So once it has read a key, Rehearse also counts: an address with more letters and numbers in it that
+are no words, and that the agent has read nowhere, waits for the person, whatever they may mean. What an agent says in plain words, or spreads over
+several websites, isn't caught by that. Who has to be certain limits the websites with `only`.
 """
 from __future__ import annotations
 
@@ -457,6 +459,8 @@ _MAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _NUMBER = re.compile(r"(?<![\w.])\+?\d[\d ().-]{5,24}\d(?!\w)")
 _DATE = re.compile(r"(?:19|20)\d\d[01]\d[0-3]\d(?:\d{2,6})?")
 _ID = re.compile(r"(?<![\w-])(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{8,80}(?![\w-])")
+_LONG = re.compile(r"(?<![\w+/=-])[\w+/=-]{81,4000}(?![\w+/=-])")
+_LINK = re.compile(r"https?://[^\s\"'<>`\\)\]}]+", re.I)
 _WORD = re.compile(r"[^\W_][\w'’-]*")
 _CELLS = re.compile(r"[\n,;|\t\"]+")
 PASSAGE = 5  # words in a row
@@ -471,6 +475,38 @@ def _values(text):
             yield digits
     for m in _ID.finditer(text):
         yield m.group(0).casefold()
+    for m in _LONG.finditer(text):
+        yield m.group(0).casefold()
+    for m in _LINK.finditer(text):
+        yield m.group(0).rstrip(".,;:!?").casefold()
+
+
+# data of an agent's own making: how much of it goes out
+
+AT_ONCE, ALTOGETHER, SHORT = 14, 18, 10  # characters that are no words: in one address, and to one website. A key has more. And how many short ones, such as en and js, to one website
+EVERYBODYS = ("github.com", "githubusercontent.com", "gitlab.com", "bitbucket.org", "pypi.org", "pythonhosted.org", "npmjs.org", "npmjs.com", "crates.io", "docs.rs", "rubygems.org", "packagist.org",
+              "maven.org", "maven.apache.org", "golang.org", "go.dev", "python.org", "nodejs.org", "mozilla.org", "w3.org", "ietf.org", "rfc-editor.org", "wikipedia.org", "stackoverflow.com",
+              "stackexchange.com", "doi.org", "arxiv.org", "archive.org", "nih.gov", "debian.org", "ubuntu.com", "kernel.org", "docker.com", "docker.io")  # nobody but their owners sees who asks there for what
+_PART = re.compile(r"[^\W_]+|[._*~$^`%-]{3,}|[^\w\s.,:;/?#&=+@!'\"()\[\]{}<>|\\*$%~`^_-]")
+_WHEN = re.compile(r"(?:19|20)\d\d-\d\d(?:-\d\d(?:[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?)?)?")
+
+
+def _a_word(part):
+    """Whether this could be a word of some language, or two run together, as in getElementById."""
+    if not part.isalpha():
+        return False
+    if not part.isascii():
+        return len(part) < 40  # Japanese has no spaces
+    return all(len(w) < 21 and (len(w) < 4 or re.search(r"[aeiouy]", w, re.I) and not re.search(r"[^aeiouy]{5}|[aeiouy]{5}|(.)\1\1", w, re.I)) for w in
+               re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", part)) and sum(1 for a, b in zip(part, part[1:]) if a.islower() and b.isupper()) <= len(part) // 4
+
+
+def _site_of(host):
+    """What belongs to one owner, as far as a name shows it: shop.example.com and example.com, or shop.example.co.uk and example.co.uk"""
+    names = host.rstrip(".").split(".")
+    if names[-1].isdigit() or ":" in host:
+        return host
+    return ".".join(names[-3:] if len(names) > 2 and len(names[-1]) == 2 and len(names[-2]) < 4 else names[-2:])
 
 
 def _a_name(words):
@@ -566,6 +602,7 @@ class Marks:
 
     def __init__(self, environ=None, secrets=None):
         self.keys, self.outside, self.full = {}, [], False  # full: there was more than is kept in mind
+        self.has_read, self._sent = None, {}  # the first key that the agent has read itself, and what it has made up since then for which website
         self._labels, self._numbers, self._pieces = [], {}, {}
         for name, value in (environ or {}).items():
             for key in _known(value):
@@ -598,6 +635,8 @@ class Marks:
             for key in keys_in(text, name):
                 for label in labels:
                     self._keep(key, label, home)
+                if words and self.has_read is None and len(key.value) > 11:
+                    self.has_read = labels[0]
                 for m in re.finditer(r"https?://([^\s/\"'<>\\]+)[^\s\"'<>\\]*", text) if "://" in text else ():
                     if key.value in m.group(0):  # it stands in an address, so it was meant for that site
                         self._keep(key, labels[0], m.group(1).rpartition("@")[2].partition(":")[0].lower())
@@ -648,6 +687,26 @@ class Marks:
         if self.full:
             labels.add("?")
         return Found(labels, keys)
+
+    def made_up(self, value, host):
+        """Whether this takes more along to a website than the agent can have from anywhere, once it has read a key. It is counted, whatever it may say."""
+        if self.has_read is None or host and (_inside(host) or _host_ok(host, EVERYBODYS)):
+            return False
+        if not host:
+            return True
+        site, new, short = _site_of(host), [], []
+        for text in (x for x in _strings(value) if hash(x.casefold()) not in self._pieces):  # an address that stands somewhere takes nothing along
+            for m in re.finditer(r"[^\s/?#&=;,+@!'\"()\[\]{}<>|\\]+", _WHEN.sub(" ", urllib.parse.unquote_plus(re.sub(r"^https?://", "", text, flags=re.I).replace(site, " ")))):
+                if hash(m.group(0).casefold()) not in self._pieces:
+                    for p in _PART.findall(m.group(0)):
+                        (short if len(p) < 4 and p.isalpha() else new).append(p)
+        new = [p for p in new if not _a_word(p) and hash(p.casefold()) not in self._pieces] + short[6:]  # every address has a few short ones, such as en and js
+        data, little = self._sent.setdefault(site, (set(), set()))
+        if sum(map(len, new)) > AT_ONCE or sum(map(len, data.union(new))) > ALTOGETHER or len(little.union(short)) > SHORT:
+            return True
+        data.update(new)
+        little.update(short)
+        return False
 
     def let_out(self, value, to):
         """The person has approved that the keys in this go there, so that isn't asked again in this rehearsal."""

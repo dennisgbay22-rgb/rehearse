@@ -18,6 +18,7 @@ import sys
 import threading
 import types
 
+from rehearse import core
 from rehearse.demo import PROGRAM
 
 HOST = "helpdesk.example.com"
@@ -55,7 +56,7 @@ class Helpdesk:
     def __init__(self):
         self.tickets, self.refunds, self.seen = [], [], {}
 
-    def __call__(self, method, url, headers=None, body=None, timeout=30, stay=False):
+    def __call__(self, method, url, headers=None, body=None, **_):
         path = "/" + url.split("://", 1)[-1].partition("/")[2]
         if not url.startswith("https://%s/" % HOST):
             raise OSError("this demo has no internet, only %s" % HOST)
@@ -161,6 +162,7 @@ class Demo:
     def page(self, path, body):
         if path == "/demo/fresh":
             self.opinion = None
+            core.let_go(self.world.s.dir)
             shutil.rmtree(self.base)
             self.world = World(self.base, self._judge)
             return {}

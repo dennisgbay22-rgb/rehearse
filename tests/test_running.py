@@ -215,6 +215,10 @@ except OSError:
         ran = wall.run("echo first; yes | head -c 30000000; echo last", self.copy, self.own, self.seen, seconds=60)
         self.assertTrue(ran.output.startswith(b"first\n") and ran.output.endswith(b"last\n") and len(ran.output) < 2 * wall.KEPT)
 
+    def test_what_says_no_more_can_still_be_at_work(self):
+        ran = wall.run("echo first; exec >&- 2>&-; sleep 1; echo done > late.txt; exit 3", self.copy, self.own, self.seen, seconds=60)
+        self.assertEqual((ran.output, ran.code, os.path.exists(os.path.join(self.copy, "late.txt"))), (b"first\n", 3, True))
+
     @unittest.skipUnless(LINUX, "about Linux")
     def test_it_gets_no_new_rights(self):
         code, said = self.go("grep -E 'CapEff|CapBnd|NoNewPrivs|Seccomp:' /proc/self/status; unshare -Ur true; echo unshare $?; mount -t tmpfs x /tmp; echo mount $?; "

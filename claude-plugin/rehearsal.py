@@ -198,6 +198,7 @@ class Rehearsal(Session, Searching):
             self.alerts.close()
         for up in list(self.upstreams.values()) + ([self.db_backend] if hasattr(self.db_backend, "close") else []):
             up.close()
+        core.let_go(self.dir)
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def _too_big(self, size, name):
